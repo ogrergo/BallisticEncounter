@@ -1,6 +1,6 @@
 //! Dessin du monde, en formes simples. Unités : mètres.
 
-use ballistic_core::{ArrowState, Config, Shot, Vec2 as V, World};
+use ballistic_core::{Arrow, ArrowState, Config, Shot, Vec2 as V, World};
 use macroquad::prelude::*;
 
 pub const BACKGROUND: Color = Color::new(0.92, 0.92, 0.89, 1.0);
@@ -16,13 +16,37 @@ fn v(p: V) -> Vec2 {
     vec2(p.x, p.y)
 }
 
-pub fn terrain(world: &World, cfg: &Config) {
-    let bottom = cfg.kill_y;
-    for (a, b) in world.terrain.segments() {
+/// Au-delà des extrémités du terrain, le sol continue à plat jusqu'à cette distance (m) :
+/// aucune caméra ne voit de bord.
+const HORIZON: f32 = 5000.0;
+/// Profondeur du remplissage du sol (m).
+const DEPTH: f32 = 500.0;
+
+pub fn terrain(world: &World) {
+    let t = &world.terrain;
+    let first = t.points[0];
+    let last = t.points[t.points.len() - 1];
+    let left = V::new(first.x - HORIZON, first.y);
+    let right = V::new(last.x + HORIZON, last.y);
+    let segments = std::iter::once((left, first))
+        .chain(t.segments())
+        .chain(std::iter::once((last, right)));
+    for (a, b) in segments {
         let (a, b) = (v(a), v(b));
+        let bottom = a.y.min(b.y) - DEPTH;
         draw_triangle(a, b, vec2(b.x, bottom), GROUND);
         draw_triangle(a, vec2(b.x, bottom), vec2(a.x, bottom), GROUND);
         draw_line(a.x, a.y, b.x, b.y, LINE * 2.0, INK);
+    }
+}
+
+/// Trace légère du dernier tir.
+pub fn trail(points: &[V], px: f32) {
+    let w = (LINE * 0.5).max(px * 1.5);
+    let color = Color::new(QUIET.r, QUIET.g, QUIET.b, 0.35);
+    for pair in points.windows(2) {
+        let (a, b) = (v(pair[0]), v(pair[1]));
+        draw_line(a.x, a.y, b.x, b.y, w, color);
     }
 }
 
@@ -40,17 +64,18 @@ pub fn target(world: &World, debug: bool) {
     }
 }
 
-pub fn arrows(world: &World, cfg: &Config) {
-    for arrow in &world.arrows {
+pub fn arrows(arrows: &[Arrow], cfg: &Config, px: f32) {
+    for arrow in arrows {
         if arrow.state == ArrowState::Gone {
             continue;
         }
-        draw_arrow(v(arrow.tail(cfg)), v(arrow.pos));
+        draw_arrow(v(arrow.tail(cfg)), v(arrow.pos), px);
     }
 }
 
-fn draw_arrow(tail: Vec2, tip: Vec2) {
-    draw_line(tail.x, tail.y, tip.x, tip.y, LINE, INK);
+/// Flèche de la queue à la pointe ; le trait garde au moins 2 pixels de large.
+fn draw_arrow(tail: Vec2, tip: Vec2, px: f32) {
+    draw_line(tail.x, tail.y, tip.x, tip.y, LINE.max(px * 2.0), INK);
     let dir = (tip - tail).normalize_or_zero();
     let side = vec2(-dir.y, dir.x);
     let base = tip - dir * 0.15;
@@ -76,7 +101,7 @@ fn draw_arrow(tail: Vec2, tip: Vec2) {
 }
 
 /// Stickman avec son arc. `shot` = réglage en cours, pour bander l'arc.
-pub fn archer(world: &World, cfg: &Config, shot: Option<Shot>) {
+pub fn archer(world: &World, cfg: &Config, shot: Option<Shot>, px: f32) {
     let feet = v(world.archer.pos);
     let h = cfg.archer_height;
     let hip = feet + vec2(0.0, h * 0.5);
@@ -120,6 +145,6 @@ pub fn archer(world: &World, cfg: &Config, shot: Option<Shot>) {
 
     // Flèche encochée pendant la visée.
     if shot.is_some() {
-        draw_arrow(nock, nock + dir * cfg.arrow_length);
+        draw_arrow(nock, nock + dir * cfg.arrow_length, px);
     }
 }

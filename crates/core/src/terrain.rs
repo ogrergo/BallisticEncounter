@@ -1,7 +1,9 @@
 use crate::{Config, Rng, Vec2};
 use core::f32::consts::TAU;
 
-/// Sol de la map : une polyligne de gauche à droite, à pas régulier.
+/// Sol : une polyligne de gauche à droite, à pas régulier.
+///
+/// Elle couvre la map plus `terrain_extension` de chaque côté.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Terrain {
     pub points: Vec<Vec2>,
@@ -35,14 +37,26 @@ impl Terrain {
     }
 
     fn from_fn(cfg: &Config, f: impl Fn(f32) -> f32) -> Self {
-        let n = libm::ceilf(cfg.map_width / cfg.terrain_step) as usize;
+        let start = -cfg.terrain_extension;
+        let end = cfg.map_width + cfg.terrain_extension;
+        let n = libm::ceilf((end - start) / cfg.terrain_step) as usize;
         let points = (0..=n)
             .map(|i| {
-                let x = (i as f32 * cfg.terrain_step).min(cfg.map_width);
+                let x = (start + i as f32 * cfg.terrain_step).min(end);
                 Vec2::new(x, f(x))
             })
             .collect();
         Self { points }
+    }
+
+    /// Abscisse du premier point.
+    pub fn min_x(&self) -> f32 {
+        self.points[0].x
+    }
+
+    /// Abscisse du dernier point.
+    pub fn max_x(&self) -> f32 {
+        self.points[self.points.len() - 1].x
     }
 
     /// Hauteur du sol à l'abscisse `x` (interpolation linéaire, bornée à la map).
@@ -64,6 +78,19 @@ impl Terrain {
     pub fn segments(&self) -> impl Iterator<Item = (Vec2, Vec2)> + '_ {
         self.points.windows(2).map(|w| (w[0], w[1]))
     }
+
+    /// Segments du sol qui recouvrent l'intervalle [x0, x1] (dans n'importe quel ordre).
+    pub fn segments_between(&self, x0: f32, x1: f32) -> impl Iterator<Item = (Vec2, Vec2)> + '_ {
+        let (lo, hi) = if x0 <= x1 { (x0, x1) } else { (x1, x0) };
+        let first = self.points.partition_point(|p| p.x < lo).saturating_sub(1);
+        let last = self
+            .points
+            .partition_point(|p| p.x <= hi)
+            .min(self.points.len() - 1);
+        self.points[first..=last.max(first)]
+            .windows(2)
+            .map(|w| (w[0], w[1]))
+    }
 }
 
 #[cfg(test)]
@@ -71,11 +98,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn terrain_spans_the_map() {
+    fn terrain_extends_past_the_map() {
         let cfg = Config::default();
         let t = Terrain::generate(&mut Rng::new(1), &cfg);
-        assert_eq!(t.points.first().unwrap().x, 0.0);
-        assert_eq!(t.points.last().unwrap().x, cfg.map_width);
+        assert_eq!(t.min_x(), -cfg.terrain_extension);
+        assert_eq!(t.max_x(), cfg.map_width + cfg.terrain_extension);
+    }
+
+    #[test]
+    fn segments_between_covers_the_interval() {
+        let cfg = Config::default();
+        let t = Terrain::generate(&mut Rng::new(2), &cfg);
+        let segs: Vec<_> = t.segments_between(10.3, 12.7).collect();
+        assert!(segs.first().unwrap().0.x <= 10.3);
+        assert!(segs.last().unwrap().1.x >= 12.7);
+        assert!(segs.len() <= 4);
+        // Intervalle donné à l'envers, ou réduit à un point.
+        assert_eq!(t.segments_between(12.7, 10.3).count(), segs.len());
+        assert_eq!(t.segments_between(5.5, 5.5).count(), 1);
     }
 
     #[test]
@@ -96,6 +136,6 @@ mod tests {
         let cfg = Config::default();
         let t = Terrain::from_fn(&cfg, |x| x);
         assert!((t.height_at(10.5) - 10.5).abs() < 1e-5);
-        assert_eq!(t.height_at(-5.0), 0.0);
+        assert_eq!(t.height_at(-1000.0), t.min_x());
     }
 }

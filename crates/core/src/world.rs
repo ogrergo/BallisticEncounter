@@ -207,7 +207,10 @@ impl World {
                     arrow.pos = new_pos;
                     arrow.vel = vel;
                     arrow.angle = vel.angle();
-                    if new_pos.x < 0.0 || new_pos.x > cfg.map_width || new_pos.y < cfg.kill_y {
+                    let outside = new_pos.x < self.terrain.min_x()
+                        || new_pos.x > self.terrain.max_x()
+                        || new_pos.y < cfg.kill_y;
+                    if outside {
                         arrow.state = ArrowState::Gone;
                         events.push(Event::OutOfBounds { arrow: i });
                     }
@@ -229,7 +232,7 @@ impl World {
             }
         };
 
-        for (a, b) in self.terrain.segments() {
+        for (a, b) in self.terrain.segments_between(p0.x, p1.x) {
             if let Some(t) = segment_segment(p0, p1, a, b) {
                 consider(t, Hit::Ground);
             }
@@ -405,9 +408,16 @@ mod tests {
         let cfg = Config::default();
         let mut w = flat_world(&cfg, 90.0);
         w.archer.pos = Vec2::new(1.0, 0.0);
+        // Terrain prolongé de 50 m seulement : un tir à 45° vers la gauche
+        // (portée d'environ 125 m) en sort.
+        let cfg = Config {
+            terrain_extension: 50.0,
+            ..cfg
+        };
+        w.terrain = Terrain::flat(&cfg, 0.0);
         w.fire(
             Shot {
-                angle: 3.0,
+                angle: 3.0 * core::f32::consts::FRAC_PI_4,
                 power: 1.0,
             },
             &cfg,
@@ -418,6 +428,25 @@ mod tests {
             Some(Event::OutOfBounds { arrow: 0 })
         ));
         assert_eq!(w.arrows[0].state, ArrowState::Gone);
+    }
+
+    #[test]
+    fn long_shot_lands_beyond_the_map_edge() {
+        let cfg = Config::default();
+        let mut w = flat_world(&cfg, 50.0);
+        w.archer.pos = Vec2::new(cfg.map_width - 10.0, 0.0);
+        w.fire(
+            Shot {
+                angle: FRAC_PI_4,
+                power: 1.0,
+            },
+            &cfg,
+        );
+        let events = run(&mut w, &cfg);
+        let Some(Event::HitGround { at, .. }) = events.last().copied() else {
+            panic!("la flèche devrait se planter dans le prolongement : {events:?}");
+        };
+        assert!(at.x > cfg.map_width);
     }
 
     #[test]
