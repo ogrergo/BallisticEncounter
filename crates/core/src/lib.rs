@@ -7,12 +7,14 @@
 //! Tout est déterministe : même graine et mêmes tirs donnent le même résultat.
 
 mod config;
+mod game;
 mod geom;
 mod rng;
 mod terrain;
 mod world;
 
 pub use config::Config;
+pub use game::{Match, Phase};
 pub use geom::{Aabb, Vec2};
 pub use rng::Rng;
 pub use terrain::Terrain;
