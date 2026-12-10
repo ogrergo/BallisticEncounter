@@ -6,3 +6,5 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+# Fonctions mathématiques en Rust pur : mêmes résultats en natif et en WASM.
+libm = "0.2"
