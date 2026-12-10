@@ -12,14 +12,14 @@
         return decoder.decode(new Uint8Array(wasm_memory.buffer, ptr, len));
     }
 
-    // Adresse du serveur : ?server=..., sinon BALLISTIC_SERVER (config.js),
-    // sinon un serveur local quand la page est servie en local.
+    // Adresse du serveur : ?server=..., sinon un serveur local quand la page
+    // est servie en local, sinon BALLISTIC_SERVER (config.js).
     function serverUrl() {
         var param = new URLSearchParams(window.location.search).get("server");
         if (param) return param;
-        if (typeof BALLISTIC_SERVER === "string" && BALLISTIC_SERVER) return BALLISTIC_SERVER;
         var host = window.location.hostname;
         if (host === "localhost" || host === "127.0.0.1") return "ws://" + host + ":9000/ws";
+        if (typeof BALLISTIC_SERVER === "string" && BALLISTIC_SERVER) return BALLISTIC_SERVER;
         return "";
     }
 

@@ -33,8 +33,8 @@ cargo run -p ballistic-server      # serveur en ligne sur ws://localhost:9000/ws
 Pour jouer en ligne en local : lancer le serveur, `./serve.sh`, puis ouvrir
 deux onglets sur http://localhost:8000 (le jeu cherche le serveur sur
 `ws://localhost:9000/ws`, ou à l'adresse donnée par `?server=...`). Le site
-publié utilise l'adresse de la variable GitHub `BALLISTIC_SERVER`
-(Settings → Secrets and variables → Actions → Variables).
+publié utilise le serveur Render indiqué dans `web/config.js` (la variable
+GitHub `BALLISTIC_SERVER`, si elle est définie, le remplace au déploiement).
 
 Le serveur se déploie avec le `Dockerfile` à la racine. L'hébergeur fournit le
 port dans la variable `PORT`.
