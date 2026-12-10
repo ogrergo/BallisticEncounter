@@ -1,6 +1,6 @@
 //! Caméra : ce que montre l'écran, en mètres.
 
-use ballistic_core::{Config, World};
+use ballistic_core::{Config, Side, World};
 use macroquad::prelude::*;
 
 /// Largeur visible pendant la visée (m).
@@ -17,11 +17,16 @@ pub struct View {
 }
 
 impl View {
-    /// Cadrage serré autour de l'archer, un peu décalé vers l'avant.
-    pub fn aiming(world: &World, cfg: &Config) -> Self {
-        let bow = world.archers[0].bow(cfg);
+    /// Cadrage serré autour de l'archer `who`, un peu décalé vers l'adversaire.
+    pub fn aiming(world: &World, who: usize, cfg: &Config) -> Self {
+        let archer = &world.archers[who];
+        let bow = archer.bow(cfg);
+        let ahead = match archer.side {
+            Side::Left => AIM_VIEW_WIDTH * 0.2,
+            Side::Right => -AIM_VIEW_WIDTH * 0.2,
+        };
         Self {
-            center: vec2(bow.x + AIM_VIEW_WIDTH * 0.2, bow.y + 2.0),
+            center: vec2(bow.x + ahead, bow.y + 2.0),
             width: AIM_VIEW_WIDTH,
         }
     }

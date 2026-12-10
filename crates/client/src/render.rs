@@ -1,6 +1,6 @@
 //! Dessin du monde, en formes simples. Unités : mètres.
 
-use ballistic_core::{Archer, Arrow, ArrowState, Config, Shot, Vec2 as V, World};
+use ballistic_core::{Archer, Arrow, ArrowState, Config, Shot, Side, Vec2 as V, World};
 use macroquad::prelude::*;
 
 pub const BACKGROUND: Color = Color::new(0.92, 0.92, 0.89, 1.0);
@@ -102,8 +102,9 @@ fn draw_arrow(tail: Vec2, tip: Vec2, px: f32) {
     );
 }
 
-/// Stickman avec son arc. `shot` = réglage en cours, pour bander l'arc.
-pub fn archer(archer: &Archer, cfg: &Config, shot: Option<Shot>, px: f32) {
+/// Stickman avec son arc. `shot` = réglage en cours, pour bander l'arc ;
+/// sans réglage, l'arc est tenu au repos, tourné vers l'adversaire.
+pub fn archer(archer: &Archer, cfg: &Config, shot: Option<Shot>, color: Color, px: f32) {
     let feet = v(archer.pos);
     let h = cfg.archer_height;
     let hip = feet + vec2(0.0, h * 0.5);
@@ -111,12 +112,16 @@ pub fn archer(archer: &Archer, cfg: &Config, shot: Option<Shot>, px: f32) {
     let head = feet + vec2(0.0, h * 0.9);
 
     // Jambes, corps, tête.
-    draw_line(hip.x, hip.y, feet.x - 0.2, feet.y, LINE, INK);
-    draw_line(hip.x, hip.y, feet.x + 0.2, feet.y, LINE, INK);
-    draw_line(hip.x, hip.y, neck.x, neck.y, LINE, INK);
-    draw_circle_lines(head.x, head.y, h * 0.09, LINE, INK);
+    draw_line(hip.x, hip.y, feet.x - 0.2, feet.y, LINE, color);
+    draw_line(hip.x, hip.y, feet.x + 0.2, feet.y, LINE, color);
+    draw_line(hip.x, hip.y, neck.x, neck.y, LINE, color);
+    draw_circle_lines(head.x, head.y, h * 0.09, LINE, color);
 
-    let (angle, power) = shot.map_or((0.3, 0.0), |s| (s.angle, s.power));
+    let rest = match archer.side {
+        Side::Left => 0.3,
+        Side::Right => std::f32::consts::PI - 0.3,
+    };
+    let (angle, power) = shot.map_or((rest, 0.0), |s| (s.angle, s.power));
     let dir = vec2(angle.cos(), angle.sin());
     let side = vec2(-dir.y, dir.x);
     let shoulder = v(archer.bow(cfg)) + vec2(0.0, 0.25);
@@ -131,7 +136,7 @@ pub fn archer(archer: &Archer, cfg: &Config, shot: Option<Shot>, px: f32) {
         let p = grip + side * (half * t) - dir * (bend * t * t);
         if let Some(q) = prev {
             let q: Vec2 = q;
-            draw_line(q.x, q.y, p.x, p.y, LINE * 1.3, INK);
+            draw_line(q.x, q.y, p.x, p.y, LINE * 1.3, color);
         }
         prev = Some(p);
     }
@@ -142,11 +147,56 @@ pub fn archer(archer: &Archer, cfg: &Config, shot: Option<Shot>, px: f32) {
     draw_line(tip_b.x, tip_b.y, nock.x, nock.y, LINE * 0.4, QUIET);
 
     // Bras : l'un tient l'arc, l'autre tire la corde.
-    draw_line(shoulder.x, shoulder.y, grip.x, grip.y, LINE, INK);
-    draw_line(shoulder.x, shoulder.y, nock.x, nock.y, LINE, INK);
+    draw_line(shoulder.x, shoulder.y, grip.x, grip.y, LINE, color);
+    draw_line(shoulder.x, shoulder.y, nock.x, nock.y, LINE, color);
 
     // Flèche encochée pendant la visée.
     if shot.is_some() {
         draw_arrow(nock, nock + dir * cfg.arrow_length, px);
     }
+}
+
+/// Points de vie : une pastille par PV au-dessus de la tête.
+pub fn hp_pips(archer: &Archer, cfg: &Config, px: f32) {
+    let r = (0.12_f32).max(px * 4.0);
+    let gap = r * 2.6;
+    let y = archer.pos.y + cfg.archer_height + 0.5 + r;
+    let n = cfg.archer_hp as i32;
+    for i in 0..n {
+        let x = archer.pos.x + (i as f32 - (n - 1) as f32 / 2.0) * gap;
+        if (i as u8) < archer.hp {
+            draw_circle(x, y, r, ACCENT);
+        } else {
+            draw_circle_lines(x, y, r, r * 0.3, QUIET);
+        }
+    }
+}
+
+/// Bouton texte en coordonnées écran. Renvoie vrai s'il est cliqué.
+pub fn button(label: &str, center: Vec2, width: f32) -> bool {
+    let h = 56.0;
+    let rect = Rect::new(center.x - width / 2.0, center.y - h / 2.0, width, h);
+    let hover = rect.contains(Vec2::from(mouse_position()));
+    let fill = if hover {
+        Color::new(1.0, 1.0, 1.0, 1.0)
+    } else {
+        Color::new(1.0, 1.0, 1.0, 0.75)
+    };
+    draw_rectangle(rect.x, rect.y, rect.w, rect.h, fill);
+    draw_rectangle_lines(rect.x, rect.y, rect.w, rect.h, 2.0, INK);
+    let size = measure_text(label, None, 30, 1.0);
+    draw_text(
+        label,
+        center.x - size.width / 2.0,
+        center.y + size.offset_y / 2.0 - 2.0,
+        30.0,
+        INK,
+    );
+    hover && is_mouse_button_pressed(MouseButton::Left)
+}
+
+/// Texte centré horizontalement, en coordonnées écran.
+pub fn centered_text(text: &str, y: f32, size: f32, color: Color) {
+    let m = measure_text(text, None, size as u16, 1.0);
+    draw_text(text, (screen_width() - m.width) / 2.0, y, size, color);
 }
