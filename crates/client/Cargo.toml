@@ -1,0 +1,15 @@
+[package]
+name = "ballistic-client"
+description = "Client du jeu (macroquad), natif ou WebAssembly."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "client"
+path = "src/main.rs"
+
+[dependencies]
+ballistic-core = { path = "../core" }
+# Sans la feature "audio" : le site n'a besoin que du chargeur gl.js.
+macroquad = { version = "0.4", default-features = false }

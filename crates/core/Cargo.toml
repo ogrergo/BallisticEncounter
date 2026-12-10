@@ -1,0 +1,8 @@
+[package]
+name = "ballistic-core"
+description = "Règles, physique et terrain du jeu. Aucune dépendance au moteur."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
