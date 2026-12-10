@@ -1,0 +1,81 @@
+/// Réglages du jeu. Unités : mètres, secondes, axe Y vers le haut.
+///
+/// Toutes les constantes d'équilibrage sont ici, pour pouvoir régler le jeu
+/// sans toucher au reste du code.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Config {
+    /// Accélération de la gravité (m/s²).
+    pub gravity: f32,
+    /// Pas de simulation (s).
+    pub dt: f32,
+
+    /// Largeur de la map (m).
+    pub map_width: f32,
+    /// Hauteur moyenne du sol (m).
+    pub ground_base: f32,
+    /// Amplitude maximale des collines (m).
+    pub hill_amplitude: f32,
+    /// Écart horizontal entre deux points du terrain (m).
+    pub terrain_step: f32,
+    /// Sous cette hauteur, une flèche est considérée comme sortie (m).
+    pub kill_y: f32,
+
+    /// Vitesse d'une flèche à puissance 0 (m/s).
+    pub arrow_speed_min: f32,
+    /// Vitesse d'une flèche à puissance 1 (m/s).
+    pub arrow_speed_max: f32,
+    /// Longueur d'une flèche (m), utilisée pour les flèches plantées.
+    pub arrow_length: f32,
+
+    /// Hauteur d'un archer (m).
+    pub archer_height: f32,
+    /// Hauteur de l'arc au-dessus des pieds, d'où part la flèche (m).
+    pub bow_height: f32,
+    /// Marge minimale entre l'archer et le bord gauche de la map (m).
+    pub edge_margin: f32,
+
+    /// Distance horizontale minimale entre l'archer et la cible (m).
+    pub target_distance_min: f32,
+    /// Distance horizontale maximale entre l'archer et la cible (m).
+    pub target_distance_max: f32,
+    /// Demi-largeur de la cible (m).
+    pub target_half_width: f32,
+    /// Hauteur de la cible (m).
+    pub target_height: f32,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            gravity: 9.81,
+            dt: 1.0 / 60.0,
+
+            map_width: 100.0,
+            ground_base: 10.0,
+            hill_amplitude: 2.5,
+            terrain_step: 1.0,
+            kill_y: -20.0,
+
+            arrow_speed_min: 10.0,
+            arrow_speed_max: 35.0,
+            arrow_length: 0.9,
+
+            archer_height: 1.8,
+            bow_height: 1.1,
+            edge_margin: 5.0,
+
+            target_distance_min: 40.0,
+            target_distance_max: 80.0,
+            target_half_width: 0.4,
+            target_height: 1.8,
+        }
+    }
+}
+
+impl Config {
+    /// Vitesse initiale d'une flèche pour une puissance entre 0 et 1.
+    pub fn arrow_speed(&self, power: f32) -> f32 {
+        let p = power.clamp(0.0, 1.0);
+        self.arrow_speed_min + (self.arrow_speed_max - self.arrow_speed_min) * p
+    }
+}
