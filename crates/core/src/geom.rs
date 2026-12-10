@@ -35,6 +35,10 @@ impl Vec2 {
     pub fn lerp(self, o: Vec2, t: f32) -> Vec2 {
         self + (o - self) * t
     }
+
+    pub fn dot(self, o: Vec2) -> f32 {
+        self.x * o.x + self.y * o.y
+    }
 }
 
 impl Add for Vec2 {
@@ -106,6 +110,29 @@ pub fn segment_segment(a0: Vec2, a1: Vec2, b0: Vec2, b1: Vec2) -> Option<f32> {
     }
 }
 
+/// Distance du point `p` au segment [a, b].
+pub fn point_segment_distance(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    let ab = b - a;
+    let len2 = ab.dot(ab);
+    let t = if len2 > 0.0 {
+        ((p - a).dot(ab) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (p - (a + ab * t)).length()
+}
+
+/// Plus petite distance entre les segments [a0, a1] et [b0, b1] (0 s'ils se croisent).
+pub fn segment_distance(a0: Vec2, a1: Vec2, b0: Vec2, b1: Vec2) -> f32 {
+    if segment_segment(a0, a1, b0, b1).is_some() {
+        return 0.0;
+    }
+    point_segment_distance(a0, b0, b1)
+        .min(point_segment_distance(a1, b0, b1))
+        .min(point_segment_distance(b0, a0, a1))
+        .min(point_segment_distance(b1, a0, a1))
+}
+
 /// Premier point d'entrée du segment [p0, p1] dans la boîte (méthode des dalles).
 ///
 /// Renvoie la position `t` le long du segment, 0 si p0 est déjà dedans.
@@ -137,6 +164,22 @@ pub fn segment_aabb(p0: Vec2, p1: Vec2, b: &Aabb) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn segment_distance_cases() {
+        let v = Vec2::new;
+        // Croisés.
+        assert_eq!(
+            segment_distance(v(0.0, 0.0), v(2.0, 2.0), v(0.0, 2.0), v(2.0, 0.0)),
+            0.0
+        );
+        // Parallèles, écart de 0.5.
+        let d = segment_distance(v(0.0, 0.0), v(1.0, 0.0), v(0.0, 0.5), v(1.0, 0.5));
+        assert!((d - 0.5).abs() < 1e-6);
+        // Bout à bout, écart de 1.
+        let d = segment_distance(v(0.0, 0.0), v(1.0, 0.0), v(2.0, 0.0), v(3.0, 0.0));
+        assert!((d - 1.0).abs() < 1e-6);
+    }
 
     #[test]
     fn crossing_segments_intersect() {
