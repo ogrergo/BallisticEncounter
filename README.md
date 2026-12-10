@@ -1,0 +1,28 @@
+# Ballistic Encounter
+
+Duel d'archers en 2D, vue de côté. Les deux joueurs règlent en secret l'angle et
+la force de leur tir, puis les flèches partent en même temps, soumises à la
+gravité. Écrit en Rust, compilé en WebAssembly pour jouer dans le navigateur.
+
+## Structure
+
+| Dossier | Contenu |
+| --- | --- |
+| `crates/core` | Règles, physique, terrain. Aucune dépendance au moteur, testé avec `cargo test`. |
+| `crates/client` | Jeu [macroquad](https://github.com/not-fl3/macroquad), natif ou WebAssembly. |
+| `web/` | Page HTML et chargeur `gl.js` qui lancent le `.wasm`. |
+| `.github/workflows/ci.yml` | Tests, build WASM et déploiement GitHub Pages à chaque push sur `main`. |
+
+## Lancer le jeu
+
+```sh
+cargo run -p ballistic-client      # version native, la plus rapide pour itérer
+./serve.sh                         # version navigateur sur http://localhost:8000
+cargo test -p ballistic-core       # tests de la logique
+```
+
+Pour le build WASM : `rustup target add wasm32-unknown-unknown`.
+
+`web/gl.js` est copié tel quel depuis la crate `miniquad` (version utilisée par
+macroquad, actuellement 0.4.11, fichier `js/gl.js`). À mettre à jour en même
+temps que macroquad.
