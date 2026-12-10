@@ -11,6 +11,8 @@ const GROUND: Color = Color::new(0.62, 0.60, 0.52, 1.0);
 
 /// Épaisseur des traits (m).
 const LINE: f32 = 0.06;
+/// Épaisseur du fût d'une flèche (m).
+const ARROW_SHAFT: f32 = 0.1;
 
 fn v(p: V) -> Vec2 {
     vec2(p.x, p.y)
@@ -77,29 +79,17 @@ pub fn arrows(arrows: &[Arrow], cfg: &Config, px: f32) {
 
 /// Flèche de la queue à la pointe ; le trait garde au moins 2 pixels de large.
 fn draw_arrow(tail: Vec2, tip: Vec2, px: f32) {
-    draw_line(tail.x, tail.y, tip.x, tip.y, LINE.max(px * 2.0), INK);
+    draw_line(tail.x, tail.y, tip.x, tip.y, ARROW_SHAFT.max(px * 2.5), INK);
     let dir = (tip - tail).normalize_or_zero();
     let side = vec2(-dir.y, dir.x);
-    let base = tip - dir * 0.15;
-    draw_triangle(tip, base + side * 0.06, base - side * 0.06, INK);
+    let base = tip - dir * 0.28;
+    draw_triangle(tip, base + side * 0.12, base - side * 0.12, INK);
     // Empennage.
-    let f = tail + dir * 0.12;
-    draw_line(
-        tail.x,
-        tail.y,
-        f.x + side.x * 0.08,
-        f.y + side.y * 0.08,
-        LINE * 0.6,
-        ACCENT,
-    );
-    draw_line(
-        tail.x,
-        tail.y,
-        f.x - side.x * 0.08,
-        f.y - side.y * 0.08,
-        LINE * 0.6,
-        ACCENT,
-    );
+    let f = tail + dir * 0.22;
+    for s in [1.0, -1.0] {
+        let end = f + side * (0.14 * s);
+        draw_line(tail.x, tail.y, end.x, end.y, LINE, ACCENT);
+    }
 }
 
 /// Stickman avec son arc. `shot` = réglage en cours, pour bander l'arc ;
@@ -199,4 +189,12 @@ pub fn button(label: &str, center: Vec2, width: f32) -> bool {
 pub fn centered_text(text: &str, y: f32, size: f32, color: Color) {
     let m = measure_text(text, None, size as u16, 1.0);
     draw_text(text, (screen_width() - m.width) / 2.0, y, size, color);
+}
+
+/// Cercle qui marque un impact (choc de flèches, archer touché), `t` de 0 à 1
+/// pour l'animation d'apparition.
+pub fn impact(at: V, color: Color, t: f32, px: f32) {
+    let at = v(at);
+    let r = 0.5 + 0.4 * t.clamp(0.0, 1.0);
+    draw_circle_lines(at.x, at.y, r, (px * 2.5).max(LINE), color);
 }

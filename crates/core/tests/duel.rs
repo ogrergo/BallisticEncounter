@@ -36,6 +36,40 @@ fn tenths(from: f32, to: f32) -> impl Iterator<Item = f32> {
     (0..=n).map(move |i| from + step * i as f32)
 }
 
+/// Deux flèches qui se frôlent sans se croiser se percutent grâce à leur
+/// épaisseur, mais pas si elles passent loin l'une de l'autre.
+#[test]
+fn arrows_collide_when_they_pass_close() {
+    let cfg = Config::default();
+    let shoot = |offset: f32| {
+        let mut w = flat_duel(&cfg, 20.0, 40.0);
+        w.archers[1].pos.y += offset;
+        let shots = [
+            Some(Shot {
+                angle: 0.0,
+                power: 1.0,
+            }),
+            Some(Shot {
+                angle: PI,
+                power: 1.0,
+            }),
+        ];
+        let result = w.play_turn(&shots, &cfg);
+        result
+            .events
+            .iter()
+            .any(|(_, e)| matches!(e, Event::ArrowsCollided { .. }))
+    };
+    assert!(
+        shoot(0.3),
+        "écart de 0,3 m : les flèches doivent se percuter"
+    );
+    assert!(
+        !shoot(0.8),
+        "écart de 0,8 m : les flèches doivent se croiser"
+    );
+}
+
 #[test]
 fn head_on_arrows_collide_and_fall_harmlessly() {
     let cfg = Config::default();
