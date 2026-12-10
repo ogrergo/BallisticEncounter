@@ -17,6 +17,9 @@ pub struct Config {
     pub hill_amplitude: f32,
     /// Écart horizontal entre deux points du terrain (m).
     pub terrain_step: f32,
+    /// Le terrain se prolonge de cette distance de chaque côté de la map (m),
+    /// pour que le décor paraisse continu et que les flèches longues s'y plantent.
+    pub terrain_extension: f32,
     /// Sous cette hauteur, une flèche est considérée comme sortie (m).
     pub kill_y: f32,
 
@@ -54,6 +57,7 @@ impl Default for Config {
             ground_base: 10.0,
             hill_amplitude: 2.5,
             terrain_step: 1.0,
+            terrain_extension: 150.0,
             kill_y: -20.0,
 
             arrow_speed_min: 10.0,
