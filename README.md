@@ -13,6 +13,12 @@ gravité. Écrit en Rust, compilé en WebAssembly pour jouer dans le navigateur.
 | `web/` | Page HTML et chargeur `gl.js` qui lancent le `.wasm`. |
 | `.github/workflows/ci.yml` | Tests, build WASM et déploiement GitHub Pages à chaque push sur `main`. |
 
+## Jouer
+
+Clic maintenu puis glisser vers l'arrière pour viser (la longueur du glisser
+donne la puissance), relâcher pour tirer. Clic droit ou Échap annule.
+`N` : nouvelle carte, `R` : retirer les flèches plantées, `D` : debug.
+
 ## Lancer le jeu
 
 ```sh
