@@ -1,0 +1,124 @@
+//! Connexion au serveur du duel en ligne.
+//!
+//! Dans le navigateur, une WebSocket gérée par le plugin `web/net.js`. En
+//! natif, le jeu en ligne n'est pas disponible (connexion aussitôt perdue).
+
+use ballistic_proto::{ClientMsg, ServerMsg};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NetState {
+    Connecting,
+    Open,
+    /// Fermée ou perdue.
+    Lost,
+}
+
+/// Une connexion au serveur. Une seule à la fois.
+pub struct Net(());
+
+impl Net {
+    /// Adresse du serveur configurée pour cette page, si elle existe.
+    pub fn server_url() -> Option<String> {
+        let url = imp::server_url();
+        (!url.is_empty()).then_some(url)
+    }
+
+    pub fn connect(url: &str) -> Self {
+        imp::connect(url);
+        Self(())
+    }
+
+    pub fn state(&self) -> NetState {
+        match imp::state() {
+            1 => NetState::Connecting,
+            2 => NetState::Open,
+            _ => NetState::Lost,
+        }
+    }
+
+    pub fn send(&self, msg: &ClientMsg) {
+        imp::send(&msg.to_json());
+    }
+
+    /// Messages reçus depuis le dernier appel (les illisibles sont ignorés).
+    pub fn poll(&self) -> Vec<ServerMsg> {
+        std::iter::from_fn(imp::next)
+            .filter_map(|text| ServerMsg::from_json(&text))
+            .collect()
+    }
+}
+
+impl Drop for Net {
+    fn drop(&mut self) {
+        imp::close();
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+mod imp {
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        fn net_server_url(ptr: *mut u8, cap: u32) -> u32;
+        fn net_connect(ptr: *const u8, len: u32);
+        fn net_send(ptr: *const u8, len: u32);
+        fn net_state() -> i32;
+        fn net_next_len() -> i32;
+        fn net_take(ptr: *mut u8);
+        fn net_close();
+    }
+
+    pub fn server_url() -> String {
+        let mut buf = vec![0u8; 512];
+        let len = unsafe { net_server_url(buf.as_mut_ptr(), buf.len() as u32) };
+        buf.truncate(len as usize);
+        String::from_utf8(buf).unwrap_or_default()
+    }
+
+    pub fn connect(url: &str) {
+        unsafe { net_connect(url.as_ptr(), url.len() as u32) }
+    }
+
+    pub fn send(text: &str) {
+        unsafe { net_send(text.as_ptr(), text.len() as u32) }
+    }
+
+    pub fn state() -> i32 {
+        unsafe { net_state() }
+    }
+
+    pub fn next() -> Option<String> {
+        let len = unsafe { net_next_len() };
+        if len < 0 {
+            return None;
+        }
+        let mut buf = vec![0u8; len as usize];
+        unsafe { net_take(buf.as_mut_ptr()) };
+        String::from_utf8(buf).ok()
+    }
+
+    pub fn close() {
+        unsafe { net_close() }
+    }
+
+    /// Version attendue par `web/net.js` (vérifiée au chargement par gl.js).
+    #[no_mangle]
+    pub extern "C" fn ballistic_net_crate_version() -> u32 {
+        1
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod imp {
+    pub fn server_url() -> String {
+        String::new()
+    }
+    pub fn connect(_url: &str) {}
+    pub fn send(_text: &str) {}
+    pub fn state() -> i32 {
+        3
+    }
+    pub fn next() -> Option<String> {
+        None
+    }
+    pub fn close() {}
+}

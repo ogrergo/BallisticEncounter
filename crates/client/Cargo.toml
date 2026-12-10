@@ -11,5 +11,6 @@ path = "src/main.rs"
 
 [dependencies]
 ballistic-core = { path = "../core" }
+ballistic-proto = { path = "../proto" }
 # Sans la feature "audio" : le site n'a besoin que du chargeur gl.js.
 macroquad = { version = "0.4", default-features = false }

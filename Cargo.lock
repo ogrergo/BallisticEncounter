@@ -86,6 +86,7 @@ name = "ballistic-client"
 version = "0.1.0"
 dependencies = [
  "ballistic-core",
+ "ballistic-proto",
  "macroquad",
 ]
 

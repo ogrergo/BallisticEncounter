@@ -4,17 +4,20 @@
 //! `ballistic-core` et dessine l'état.
 
 mod aim;
+mod duel;
 mod flight;
+mod lobby;
+mod net;
 mod render;
 mod training;
 mod view;
-mod vs_ai;
 
 use ballistic_core::{Config, World};
+use duel::{Duel, Outcome};
+use lobby::{Lobby, LobbyOutcome};
 use macroquad::prelude::*;
 use training::Training;
 use view::View;
-use vs_ai::{Outcome, VsAi};
 
 fn window_conf() -> Conf {
     Conf {
@@ -32,8 +35,14 @@ enum Screen {
         backdrop: World,
         view: View,
     },
+    /// Créer ou rejoindre un salon en ligne, sur le même décor que le menu.
+    Online {
+        lobby: Box<Lobby>,
+        backdrop: World,
+        view: View,
+    },
     Training(Box<Training>),
-    VsAi(Box<VsAi>),
+    Duel(Box<Duel>),
 }
 
 struct App {
@@ -87,10 +96,17 @@ impl App {
                 );
                 let c = vec2(screen_width() / 2.0, screen_height() * 0.42);
                 let view = *view;
-                if render::button("Contre l'IA", c, 320.0) {
+                if render::button("En ligne", c, 320.0) {
+                    let backdrop = std::mem::replace(backdrop, World::duel(0, &self.cfg));
+                    self.screen = Screen::Online {
+                        lobby: Box::new(Lobby::new()),
+                        backdrop,
+                        view,
+                    };
+                } else if render::button("Contre l'IA", c + vec2(0.0, 76.0), 320.0) {
                     let seed = self.seed();
-                    self.screen = Screen::VsAi(Box::new(VsAi::new(seed, view)));
-                } else if render::button("Entrainement", c + vec2(0.0, 76.0), 320.0) {
+                    self.screen = Screen::Duel(Box::new(Duel::vs_ai(seed, view)));
+                } else if render::button("Entrainement", c + vec2(0.0, 152.0), 320.0) {
                     let seed = self.seed();
                     self.screen = Screen::Training(Box::new(Training::new(seed, view)));
                 }
@@ -103,7 +119,34 @@ impl App {
                     self.go_to_menu(Some(view));
                 }
             }
-            Screen::VsAi(game) => {
+            Screen::Online {
+                lobby,
+                backdrop,
+                view,
+            } => {
+                view.approach(View::whole_map(backdrop, &self.cfg), dt);
+                draw_menu_backdrop(backdrop, view, &self.cfg);
+                set_default_camera();
+                let mut outcome = lobby.update();
+                if let LobbyOutcome::Continue = outcome {
+                    outcome = lobby.draw();
+                }
+                let view = *view;
+                match outcome {
+                    LobbyOutcome::Continue => {}
+                    LobbyOutcome::Back => self.go_to_menu(Some(view)),
+                    LobbyOutcome::Start {
+                        net,
+                        seed,
+                        you,
+                        rest,
+                    } => {
+                        self.screen =
+                            Screen::Duel(Box::new(Duel::online(net, seed, you, rest, view)));
+                    }
+                }
+            }
+            Screen::Duel(game) => {
                 let mut outcome = game.update(dt);
                 if let Outcome::Continue = outcome {
                     outcome = game.draw();
@@ -116,7 +159,7 @@ impl App {
                     Outcome::BackToMenu => self.go_to_menu(Some(view)),
                     Outcome::Restart => {
                         let seed = self.seed();
-                        self.screen = Screen::VsAi(Box::new(VsAi::new(seed, view)));
+                        self.screen = Screen::Duel(Box::new(Duel::vs_ai(seed, view)));
                     }
                 }
             }
