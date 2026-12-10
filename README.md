@@ -12,7 +12,7 @@ gravité. Écrit en Rust, compilé en WebAssembly pour jouer dans le navigateur.
 | `crates/proto` | Messages client ↔ serveur (JSON) et durées partagées. |
 | `crates/server` | Serveur du duel en ligne (axum, WebSocket) : salons par code, tours résolus côté serveur. |
 | `crates/client` | Jeu [macroquad](https://github.com/not-fl3/macroquad), natif ou WebAssembly. |
-| `web/` | Page HTML et chargeur `gl.js` qui lancent le `.wasm`. |
+| `web/` | Page HTML, chargeur `gl.js` qui lance le `.wasm`, plugin réseau `net.js` (WebSocket). |
 | `.github/workflows/ci.yml` | Tests, build WASM et déploiement GitHub Pages à chaque push sur `main`. |
 
 ## Jouer
@@ -29,6 +29,12 @@ cargo run -p ballistic-client      # version native, la plus rapide pour itérer
 cargo test -p ballistic-core       # tests de la logique
 cargo run -p ballistic-server      # serveur en ligne sur ws://localhost:9000/ws
 ```
+
+Pour jouer en ligne en local : lancer le serveur, `./serve.sh`, puis ouvrir
+deux onglets sur http://localhost:8000 (le jeu cherche le serveur sur
+`ws://localhost:9000/ws`, ou à l'adresse donnée par `?server=...`). Le site
+publié utilise l'adresse de la variable GitHub `BALLISTIC_SERVER`
+(Settings → Secrets and variables → Actions → Variables).
 
 Le serveur se déploie avec le `Dockerfile` à la racine. L'hébergeur fournit le
 port dans la variable `PORT`.

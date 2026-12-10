@@ -2,9 +2,7 @@
 //! l'affichage des flèches entre deux pas.
 
 use ballistic_core::{Arrow, ArrowState, Config, Event, Shot, Vec2 as V, World};
-
-/// Le vol est joué un peu plus vite que le temps réel (même trajectoire).
-pub const FLIGHT_TIME_SCALE: f32 = 1.3;
+use ballistic_proto::timing;
 
 pub struct Flight {
     pub world: World,
@@ -43,7 +41,7 @@ impl Flight {
     pub fn update(&mut self, frame_dt: f32, cfg: &Config) -> Vec<Event> {
         let mut events = Vec::new();
         // Pas fixe : la simulation ne dépend pas du nombre d'images par seconde.
-        self.accumulator += (frame_dt * FLIGHT_TIME_SCALE).min(0.25);
+        self.accumulator += (frame_dt * timing::FLIGHT_TIME_SCALE).min(0.25);
         while self.accumulator >= cfg.dt && !self.world.is_idle() {
             self.accumulator -= cfg.dt;
             self.prev.clone_from(&self.world.arrows);

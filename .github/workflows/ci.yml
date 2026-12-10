@@ -26,6 +26,9 @@ jobs:
         run: cargo test -p ballistic-core -p ballistic-proto -p ballistic-server
       - name: Build WebAssembly
         run: ./serve.sh --build-only
+        env:
+          # Adresse du serveur en ligne (Settings → Secrets and variables → Actions → Variables).
+          BALLISTIC_SERVER: ${{ vars.BALLISTIC_SERVER }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
