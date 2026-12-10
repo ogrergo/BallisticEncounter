@@ -32,6 +32,14 @@ pub struct Config {
 
     /// Hauteur d'un archer (m).
     pub archer_height: f32,
+    /// Demi-largeur de la boîte de collision d'un archer (m).
+    pub archer_half_width: f32,
+    /// Points de vie d'un archer au début d'une manche.
+    pub archer_hp: u8,
+    /// Durée de la préparation d'un tour (s).
+    pub prep_time: f32,
+    /// Manches à gagner pour remporter le match.
+    pub rounds_to_win: u32,
     /// Hauteur de l'arc au-dessus des pieds, d'où part la flèche (m).
     pub bow_height: f32,
     /// Marge minimale entre l'archer et le bord gauche de la map (m).
@@ -65,6 +73,10 @@ impl Default for Config {
             arrow_length: 0.9,
 
             archer_height: 1.8,
+            archer_half_width: 0.3,
+            archer_hp: 3,
+            prep_time: 15.0,
+            rounds_to_win: 3,
             bow_height: 1.1,
             edge_margin: 5.0,
 

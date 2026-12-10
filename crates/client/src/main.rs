@@ -1,23 +1,20 @@
-//! Client du jeu : affichage, visée et caméra.
+//! Client du jeu : menu, modes de jeu, affichage.
 //!
-//! Le client ne fait aucun calcul de physique : il appelle `World::step` à pas
-//! fixe et dessine l'état. Toute la logique est dans `ballistic-core`.
+//! Le client ne fait aucun calcul de règles ni de physique : il pilote
+//! `ballistic-core` et dessine l'état.
 
 mod aim;
+mod flight;
 mod render;
+mod training;
 mod view;
+mod vs_ai;
 
-use aim::Aim;
-use ballistic_core::{Arrow, ArrowState, Config, Event, Vec2 as V, World};
+use ballistic_core::{Config, World};
 use macroquad::prelude::*;
+use training::Training;
 use view::View;
-
-/// Durée de la vue d'ensemble au lancement d'une carte (s).
-const INTRO_DURATION: f32 = 1.5;
-/// Durée d'affichage du résultat avant de revenir à la visée (s).
-const RESULT_DELAY: f32 = 1.0;
-/// Le vol est joué un peu plus vite que le temps réel (même trajectoire).
-const FLIGHT_TIME_SCALE: f32 = 1.3;
+use vs_ai::{Outcome, VsAi};
 
 fn window_conf() -> Conf {
     Conf {
@@ -29,216 +26,110 @@ fn window_conf() -> Conf {
     }
 }
 
-/// Phase du tir d'entraînement.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Phase {
-    /// Vue d'ensemble de la carte, avant de zoomer sur l'archer.
-    Intro {
-        remaining: f32,
+enum Screen {
+    /// Menu, sur une carte de duel en arrière-plan.
+    Menu {
+        backdrop: World,
+        view: View,
     },
-    Aiming,
-    Flying,
-    Result {
-        remaining: f32,
-        hit: bool,
-    },
+    Training(Box<Training>),
+    VsAi(Box<VsAi>),
 }
 
-struct Game {
+struct App {
     cfg: Config,
-    world: World,
-    /// Flèches au pas précédent, pour interpoler l'affichage entre deux pas.
-    prev_arrows: Vec<Arrow>,
-    /// Points de passage du dernier tir, dessinés en trace légère.
-    trail: Vec<V>,
-    phase: Phase,
-    aim: Aim,
-    view: View,
-    /// Temps de simulation en retard sur l'affichage (s).
-    accumulator: f32,
-    shots: u32,
-    debug: bool,
+    screen: Screen,
     next_seed: u64,
 }
 
-impl Game {
+impl App {
     fn new(seed: u64) -> Self {
-        let cfg = Config::default();
-        let world = World::new(seed, &cfg);
-        let view = View::whole_map(&world, &cfg);
-        Self {
-            cfg,
-            world,
-            prev_arrows: Vec::new(),
-            trail: Vec::new(),
-            phase: Phase::Intro {
-                remaining: INTRO_DURATION,
+        let mut app = Self {
+            cfg: Config::default(),
+            screen: Screen::Menu {
+                backdrop: World::duel(seed, &Config::default()),
+                view: View {
+                    center: vec2(0.0, 0.0),
+                    width: 1.0,
+                },
             },
-            aim: Aim::default(),
-            view,
-            accumulator: 0.0,
-            shots: 0,
-            debug: false,
-            next_seed: seed.wrapping_add(1),
-        }
-    }
-
-    fn new_map(&mut self) {
-        let seed = self.next_seed;
-        self.next_seed = self.next_seed.wrapping_add(1);
-        self.world = World::new(seed, &self.cfg);
-        self.prev_arrows.clear();
-        self.trail.clear();
-        self.aim = Aim::default();
-        self.phase = Phase::Intro {
-            remaining: INTRO_DURATION,
+            next_seed: seed,
         };
+        app.go_to_menu(None);
+        app
     }
 
-    fn update(&mut self, frame_dt: f32) {
-        if is_key_pressed(KeyCode::N) {
-            self.new_map();
-        }
-        if is_key_pressed(KeyCode::R) {
-            self.world.clear_arrows();
-            self.prev_arrows.clear();
-            self.trail.clear();
-        }
-        if is_key_pressed(KeyCode::D) {
-            self.debug = !self.debug;
-        }
-
-        match self.phase {
-            Phase::Intro { remaining } => {
-                let remaining = remaining - frame_dt;
-                // Un clic passe l'intro.
-                self.phase = if remaining <= 0.0 || is_mouse_button_pressed(MouseButton::Left) {
-                    Phase::Aiming
-                } else {
-                    Phase::Intro { remaining }
-                };
-            }
-            Phase::Aiming => {
-                if let Some(shot) = self.aim.update() {
-                    let i = self.world.fire(shot, &self.cfg);
-                    self.prev_arrows = self.world.arrows.clone();
-                    self.trail = vec![self.world.arrows[i].pos];
-                    self.shots += 1;
-                    self.accumulator = 0.0;
-                    self.phase = Phase::Flying;
-                }
-            }
-            Phase::Flying => {
-                // Pas fixe : la simulation ne dépend pas du nombre d'images par seconde.
-                self.accumulator += (frame_dt * FLIGHT_TIME_SCALE).min(0.25);
-                let mut hit = false;
-                while self.accumulator >= self.cfg.dt && !self.world.is_idle() {
-                    self.accumulator -= self.cfg.dt;
-                    self.prev_arrows.clone_from(&self.world.arrows);
-                    for event in self.world.step(&self.cfg) {
-                        hit |= matches!(event, Event::HitTarget { .. });
-                    }
-                    if let Some(a) = self.world.arrows.last() {
-                        self.trail.push(a.pos);
-                    }
-                }
-                if self.world.is_idle() {
-                    self.prev_arrows.clone_from(&self.world.arrows);
-                    self.phase = Phase::Result {
-                        remaining: RESULT_DELAY,
-                        hit,
-                    };
-                }
-            }
-            Phase::Result { remaining, hit } => {
-                let remaining = remaining - frame_dt;
-                self.phase = if remaining <= 0.0 {
-                    Phase::Aiming
-                } else {
-                    Phase::Result { remaining, hit }
-                };
-            }
-        }
-
-        // Caméra : vue d'ensemble à l'intro et pendant le vol, serrée sur l'archer en visée.
-        let goal = match self.phase {
-            Phase::Aiming => View::aiming(&self.world, &self.cfg),
-            _ => View::whole_map(&self.world, &self.cfg),
-        };
-        self.view.approach(goal, frame_dt);
+    fn seed(&mut self) -> u64 {
+        self.next_seed = self.next_seed.wrapping_add(0x9E37_79B9);
+        self.next_seed
     }
 
-    /// Flèches à afficher, interpolées entre le pas précédent et le pas courant.
-    ///
-    /// La simulation tourne à 60 pas/s alors que l'écran peut rafraîchir plus
-    /// vite ou de façon irrégulière : sans interpolation, la flèche saccade.
-    fn displayed_arrows(&self) -> Vec<Arrow> {
-        let alpha = match self.phase {
-            Phase::Flying => (self.accumulator / self.cfg.dt).clamp(0.0, 1.0),
-            _ => 1.0,
-        };
-        self.world
-            .arrows
-            .iter()
-            .enumerate()
-            .map(|(i, cur)| match self.prev_arrows.get(i) {
-                Some(prev) if cur.state == ArrowState::Flying => {
-                    let dir = V::from_angle(prev.angle).lerp(V::from_angle(cur.angle), alpha);
-                    Arrow {
-                        pos: prev.pos.lerp(cur.pos, alpha),
-                        angle: dir.angle(),
-                        ..*cur
-                    }
-                }
-                _ => *cur,
-            })
-            .collect()
+    /// Retour au menu, en gardant la caméra actuelle pour une transition fluide.
+    fn go_to_menu(&mut self, view: Option<View>) {
+        let backdrop = World::duel(self.seed(), &self.cfg);
+        let view = view.unwrap_or_else(|| View::whole_map(&backdrop, &self.cfg));
+        self.screen = Screen::Menu { backdrop, view };
     }
 
-    fn draw(&self) {
+    fn frame(&mut self) {
+        let dt = get_frame_time();
         clear_background(render::BACKGROUND);
-
-        set_camera(&self.view.camera());
-        // Taille d'un pixel en mètres, pour garder des traits lisibles de loin.
-        let px = self.view.width / screen_width().max(1.0);
-        render::terrain(&self.world);
-        render::trail(&self.trail, px);
-        render::target(&self.world, self.debug);
-        render::arrows(&self.displayed_arrows(), &self.cfg, px);
-        let shot = match self.phase {
-            Phase::Aiming => self.aim.current(),
-            _ => None,
-        };
-        render::archer(&self.world, &self.cfg, shot, px);
-
-        set_default_camera();
-        self.draw_hud();
-    }
-
-    fn draw_hud(&self) {
-        let text = format!(
-            "Touches : {} / {} tirs   Graine : {}",
-            self.world.hits, self.shots, self.world.seed
-        );
-        draw_text(&text, 20.0, 34.0, 28.0, render::INK);
-        draw_text(
-            "Clic + glisser vers l'arriere pour viser, relacher pour tirer.  N : nouvelle carte   R : retirer les fleches   D : debug",
-            20.0,
-            screen_height() - 18.0,
-            20.0,
-            render::QUIET,
-        );
-        if let Phase::Result { hit: true, .. } = self.phase {
-            let msg = "Touche !";
-            let size = measure_text(msg, None, 48, 1.0);
-            draw_text(
-                msg,
-                (screen_width() - size.width) / 2.0,
-                screen_height() * 0.3,
-                48.0,
-                render::ACCENT,
-            );
+        match &mut self.screen {
+            Screen::Menu { backdrop, view } => {
+                view.approach(View::whole_map(backdrop, &self.cfg), dt);
+                draw_menu_backdrop(backdrop, view, &self.cfg);
+                set_default_camera();
+                render::centered_text(
+                    "Ballistic Encounter",
+                    screen_height() * 0.25,
+                    72.0,
+                    render::INK,
+                );
+                let c = vec2(screen_width() / 2.0, screen_height() * 0.42);
+                let view = *view;
+                if render::button("Contre l'IA", c, 320.0) {
+                    let seed = self.seed();
+                    self.screen = Screen::VsAi(Box::new(VsAi::new(seed, view)));
+                } else if render::button("Entrainement", c + vec2(0.0, 76.0), 320.0) {
+                    let seed = self.seed();
+                    self.screen = Screen::Training(Box::new(Training::new(seed, view)));
+                }
+            }
+            Screen::Training(game) => {
+                let back = game.update(dt);
+                game.draw();
+                if back {
+                    let view = game.view;
+                    self.go_to_menu(Some(view));
+                }
+            }
+            Screen::VsAi(game) => {
+                let mut outcome = game.update(dt);
+                if let Outcome::Continue = outcome {
+                    outcome = game.draw();
+                } else {
+                    game.draw();
+                }
+                let view = game.view;
+                match outcome {
+                    Outcome::Continue => {}
+                    Outcome::BackToMenu => self.go_to_menu(Some(view)),
+                    Outcome::Restart => {
+                        let seed = self.seed();
+                        self.screen = Screen::VsAi(Box::new(VsAi::new(seed, view)));
+                    }
+                }
+            }
         }
+    }
+}
+
+fn draw_menu_backdrop(world: &World, view: &View, cfg: &Config) {
+    set_camera(&view.camera());
+    let px = view.width / screen_width().max(1.0);
+    render::terrain(world);
+    for archer in &world.archers {
+        render::archer(archer, cfg, None, render::INK, px);
     }
 }
 
@@ -246,11 +137,9 @@ impl Game {
 async fn main() {
     // Graine de départ variable d'une session à l'autre.
     let seed = (macroquad::miniquad::date::now() * 1000.0) as u64;
-    let mut game = Game::new(seed);
-
+    let mut app = App::new(seed);
     loop {
-        game.update(get_frame_time());
-        game.draw();
+        app.frame();
         next_frame().await;
     }
 }

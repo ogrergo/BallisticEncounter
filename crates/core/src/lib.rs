@@ -6,14 +6,18 @@
 //! Unités : mètres et secondes, axe X vers la droite, axe Y vers le haut.
 //! Tout est déterministe : même graine et mêmes tirs donnent le même résultat.
 
+mod ai;
 mod config;
+mod game;
 mod geom;
 mod rng;
 mod terrain;
 mod world;
 
+pub use ai::{best_shot, Ai};
 pub use config::Config;
+pub use game::{Match, Phase};
 pub use geom::{Aabb, Vec2};
 pub use rng::Rng;
 pub use terrain::Terrain;
-pub use world::{Archer, Arrow, ArrowState, Event, Shot, Target, World};
+pub use world::{Archer, Arrow, ArrowState, Event, Shot, Side, Target, TurnResult, World};

@@ -28,6 +28,14 @@ impl Rng {
     pub fn range(&mut self, lo: f32, hi: f32) -> f32 {
         lo + (hi - lo) * self.next_f32()
     }
+
+    /// Tirage selon une loi normale centrée réduite (Box-Muller).
+    pub fn gaussian(&mut self) -> f32 {
+        // 1 - u évite ln(0).
+        let u1 = 1.0 - self.next_f32();
+        let u2 = self.next_f32();
+        libm::sqrtf(-2.0 * libm::logf(u1)) * libm::cosf(core::f32::consts::TAU * u2)
+    }
 }
 
 #[cfg(test)]

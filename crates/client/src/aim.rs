@@ -41,6 +41,16 @@ impl Aim {
         None
     }
 
+    /// Vrai pendant un glisser.
+    pub fn dragging(&self) -> bool {
+        self.press.is_some()
+    }
+
+    /// Dernier réglage vu (il part si le chrono expire avant le relâcher).
+    pub fn last(&self) -> Option<Shot> {
+        self.last
+    }
+
     /// Réglage à afficher (arc bandé) : en cours de glisser, sinon le dernier.
     pub fn current(&self) -> Option<Shot> {
         match self.press {
