@@ -1,0 +1,17 @@
+[package]
+name = "ballistic-server"
+description = "Serveur du duel en ligne : salons par code, tours résolus côté serveur."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+ballistic-core = { path = "../core" }
+ballistic-proto = { path = "../proto" }
+axum = { version = "0.8", features = ["ws"] }
+futures-util = "0.3"
+rand = "0.9"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
+
+[dev-dependencies]
+tokio-tungstenite = "0.27"

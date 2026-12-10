@@ -22,8 +22,8 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      - name: Tests de core
-        run: cargo test -p ballistic-core
+      - name: Tests (cœur, protocole, serveur)
+        run: cargo test -p ballistic-core -p ballistic-proto -p ballistic-server
       - name: Build WebAssembly
         run: ./serve.sh --build-only
       - uses: actions/upload-pages-artifact@v3

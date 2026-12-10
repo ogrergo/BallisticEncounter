@@ -1,0 +1,314 @@
+//! Salons : un `Match` à deux joueurs, piloté par une tâche tokio.
+
+use ballistic_core::{Config, Match, Phase};
+use ballistic_proto::{timing, ClientMsg, ServerMsg};
+use rand::Rng;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::{sleep_until, Instant};
+
+/// Lettres des codes de salon : pas de voyelles (pas de mots gênants), ni de
+/// lettres faciles à confondre.
+const CODE_LETTERS: &[u8] = b"BCDFGHJKLMNPQRSTVWXZ";
+const CODE_LEN: usize = 4;
+
+/// Durées du serveur. Les tests les raccourcissent.
+#[derive(Debug, Clone)]
+pub struct Timing {
+    /// Durée de la préparation d'un tour.
+    pub prep: Duration,
+    /// Marge après la fin du chrono pour les tirs en retard (latence).
+    pub grace: Duration,
+    /// Facteur appliqué au temps d'affichage d'un tour par les clients (1 en vrai).
+    pub display_scale: f32,
+    /// Un salon sans second joueur est fermé après ce délai.
+    pub waiting_timeout: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        let cfg = Config::default();
+        Self {
+            prep: Duration::from_secs_f32(cfg.prep_time),
+            grace: Duration::from_secs_f32(timing::GRACE),
+            display_scale: 1.0,
+            waiting_timeout: Duration::from_secs(600),
+        }
+    }
+}
+
+pub type Out = mpsc::UnboundedSender<ServerMsg>;
+
+/// Ce que les connexions envoient à un salon.
+pub enum RoomEvent {
+    Join {
+        out: Out,
+        /// Numéro du joueur, ou message d'erreur.
+        reply: oneshot::Sender<Result<usize, String>>,
+    },
+    Msg {
+        player: usize,
+        msg: ClientMsg,
+    },
+    Left {
+        player: usize,
+    },
+}
+
+/// Les salons ouverts, par code.
+#[derive(Clone, Default)]
+pub struct Lobby {
+    rooms: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<RoomEvent>>>>,
+}
+
+impl Lobby {
+    /// Crée un salon dont `out` est le premier joueur, et lui envoie le code.
+    pub fn create(&self, out: Out, timing: Arc<Timing>) -> mpsc::UnboundedSender<RoomEvent> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let code = {
+            let mut rooms = self.rooms.lock().unwrap();
+            let mut rng = rand::rng();
+            let code = loop {
+                let code: String = (0..CODE_LEN)
+                    .map(|_| CODE_LETTERS[rng.random_range(0..CODE_LETTERS.len())] as char)
+                    .collect();
+                if !rooms.contains_key(&code) {
+                    break code;
+                }
+            };
+            rooms.insert(code.clone(), tx.clone());
+            code
+        };
+        let _ = out.send(ServerMsg::Created { code: code.clone() });
+        let room = Room::new(out, timing);
+        let lobby = self.clone();
+        tokio::spawn(async move {
+            room.run(rx).await;
+            lobby.rooms.lock().unwrap().remove(&code);
+        });
+        tx
+    }
+
+    pub fn get(&self, code: &str) -> Option<mpsc::UnboundedSender<RoomEvent>> {
+        self.rooms.lock().unwrap().get(code).cloned()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Stage {
+    /// Un seul joueur : on attend le second.
+    Waiting,
+    /// Les joueurs règlent leur tir.
+    Preparing,
+    /// Les clients affichent le tour joué.
+    Displaying,
+    /// Match fini : on attend une éventuelle revanche.
+    Over,
+}
+
+struct Room {
+    cfg: Config,
+    timing: Arc<Timing>,
+    players: [Option<Out>; 2],
+    game: Option<Match>,
+    stage: Stage,
+    /// Joueurs qui ont demandé une revanche (match fini seulement).
+    rematch: [bool; 2],
+    /// Prochaine échéance (fin du chrono, fin de l'affichage, attente trop longue).
+    deadline: Option<Instant>,
+}
+
+impl Room {
+    fn new(first: Out, timing: Arc<Timing>) -> Self {
+        let deadline = Some(Instant::now() + timing.waiting_timeout);
+        Self {
+            cfg: Config::default(),
+            timing,
+            players: [Some(first), None],
+            game: None,
+            stage: Stage::Waiting,
+            rematch: [false; 2],
+            deadline,
+        }
+    }
+
+    /// Boucle du salon ; se termine quand le salon ferme.
+    async fn run(mut self, mut rx: mpsc::UnboundedReceiver<RoomEvent>) {
+        loop {
+            let event = match self.deadline {
+                Some(at) => tokio::select! {
+                    ev = rx.recv() => ev,
+                    _ = sleep_until(at) => {
+                        self.deadline = None;
+                        if !self.on_deadline() {
+                            return;
+                        }
+                        continue;
+                    }
+                },
+                None => rx.recv().await,
+            };
+            let Some(event) = event else { return };
+            if !self.on_event(event) {
+                return;
+            }
+        }
+    }
+
+    fn send(&self, player: usize, msg: ServerMsg) {
+        if let Some(out) = &self.players[player] {
+            let _ = out.send(msg);
+        }
+    }
+
+    fn broadcast(&self, msg: ServerMsg) {
+        for p in 0..2 {
+            self.send(p, msg.clone());
+        }
+    }
+
+    /// Traite un évènement ; renvoie `false` quand le salon doit fermer.
+    fn on_event(&mut self, event: RoomEvent) -> bool {
+        match event {
+            RoomEvent::Join { out, reply } => {
+                if self.stage != Stage::Waiting || self.players[1].is_some() {
+                    let _ = reply.send(Err("Salon plein".into()));
+                    return true;
+                }
+                self.players[1] = Some(out);
+                let _ = reply.send(Ok(1));
+                self.start_match();
+            }
+            RoomEvent::Msg { player, msg } => match (self.stage, msg) {
+                (Stage::Preparing, ClientMsg::Shot { shot }) => self.on_shot(player, shot),
+                // Accepté dès que le match est fini, même pendant l'affichage du dernier tour.
+                (_, ClientMsg::Rematch) if self.match_over() => {
+                    self.rematch[player] = true;
+                    if self.stage == Stage::Over && self.rematch == [true; 2] {
+                        self.start_match();
+                    }
+                }
+                // Tir hors délai, revanche en cours de match… : ignoré.
+                _ => {}
+            },
+            RoomEvent::Left { player } => {
+                self.players[player] = None;
+                self.send(1 - player, ServerMsg::OpponentLeft);
+                return false;
+            }
+        }
+        true
+    }
+
+    fn on_deadline(&mut self) -> bool {
+        match self.stage {
+            // Personne n'est venu : on ferme.
+            Stage::Waiting => {
+                self.send(
+                    0,
+                    ServerMsg::Error {
+                        message: "Personne n'a rejoint le salon".into(),
+                    },
+                );
+                return false;
+            }
+            Stage::Preparing => self.resolve(),
+            Stage::Displaying => self.after_display(),
+            Stage::Over => {}
+        }
+        true
+    }
+
+    fn match_over(&self) -> bool {
+        matches!(
+            self.game.as_ref().map(|g| g.phase),
+            Some(Phase::MatchOver { .. })
+        )
+    }
+
+    fn start_match(&mut self) {
+        let seed: u64 = rand::rng().random();
+        self.rematch = [false; 2];
+        self.game = Some(Match::new(seed, &self.cfg));
+        for you in 0..2 {
+            self.send(you, ServerMsg::Start { seed, you });
+        }
+        self.start_turn();
+    }
+
+    fn start_turn(&mut self) {
+        let game = self.game.as_ref().expect("match en cours");
+        self.stage = Stage::Preparing;
+        self.deadline = Some(Instant::now() + self.timing.prep + self.timing.grace);
+        self.broadcast(ServerMsg::Prepare {
+            round: game.round,
+            turn: game.turn,
+            ms: self.timing.prep.as_millis() as u32,
+        });
+    }
+
+    fn on_shot(&mut self, player: usize, shot: ballistic_proto::Shot) {
+        let game = self.game.as_mut().expect("match en cours");
+        if player >= game.players() || !shot.angle.is_finite() || !shot.power.is_finite() {
+            return;
+        }
+        let first = game.shots[player].is_none();
+        let clamped = ballistic_core::Shot {
+            angle: shot.angle,
+            power: shot.power.clamp(0.0, 1.0),
+        };
+        game.submit(player, clamped);
+        if first && game.shots[player].is_some() {
+            self.send(1 - player, ServerMsg::OpponentReady);
+        }
+        let game = self.game.as_ref().expect("match en cours");
+        let all_in = game
+            .world
+            .archers
+            .iter()
+            .zip(&game.shots)
+            .all(|(a, s)| !a.is_alive() || s.is_some());
+        if all_in {
+            self.resolve();
+        }
+    }
+
+    /// Joue le tour, envoie les tirs et les PV, puis laisse les clients l'afficher.
+    fn resolve(&mut self) {
+        let game = self.game.as_mut().expect("match en cours");
+        let shots = game.shots.clone();
+        let tick_before = game.world.tick;
+        let Some(result) = game.resolve_turn(&self.cfg) else {
+            return;
+        };
+        let ticks = game.world.tick.saturating_sub(tick_before);
+        let round_over = game.phase != Phase::Preparing;
+        self.broadcast(ServerMsg::Turn {
+            shots: shots.iter().map(|s| s.map(Into::into)).collect(),
+            hp: result.hp,
+        });
+        let wait =
+            timing::turn_display(ticks as u32, self.cfg.dt, round_over) * self.timing.display_scale;
+        self.stage = Stage::Displaying;
+        self.deadline = Some(Instant::now() + Duration::from_secs_f32(wait));
+    }
+
+    fn after_display(&mut self) {
+        let game = self.game.as_mut().expect("match en cours");
+        match game.phase {
+            Phase::Preparing => self.start_turn(),
+            Phase::RoundOver { .. } => {
+                game.next_round(&self.cfg);
+                self.start_turn();
+            }
+            Phase::MatchOver { .. } => {
+                self.stage = Stage::Over;
+                if self.rematch == [true; 2] {
+                    self.start_match();
+                }
+            }
+        }
+    }
+}

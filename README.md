@@ -9,6 +9,8 @@ gravité. Écrit en Rust, compilé en WebAssembly pour jouer dans le navigateur.
 | Dossier | Contenu |
 | --- | --- |
 | `crates/core` | Règles, physique, terrain. Aucune dépendance au moteur, testé avec `cargo test`. |
+| `crates/proto` | Messages client ↔ serveur (JSON) et durées partagées. |
+| `crates/server` | Serveur du duel en ligne (axum, WebSocket) : salons par code, tours résolus côté serveur. |
 | `crates/client` | Jeu [macroquad](https://github.com/not-fl3/macroquad), natif ou WebAssembly. |
 | `web/` | Page HTML et chargeur `gl.js` qui lancent le `.wasm`. |
 | `.github/workflows/ci.yml` | Tests, build WASM et déploiement GitHub Pages à chaque push sur `main`. |
@@ -25,7 +27,11 @@ donne la puissance), relâcher pour tirer. Clic droit ou Échap annule.
 cargo run -p ballistic-client      # version native, la plus rapide pour itérer
 ./serve.sh                         # version navigateur sur http://localhost:8000
 cargo test -p ballistic-core       # tests de la logique
+cargo run -p ballistic-server      # serveur en ligne sur ws://localhost:9000/ws
 ```
+
+Le serveur se déploie avec le `Dockerfile` à la racine. L'hébergeur fournit le
+port dans la variable `PORT`.
 
 Pour le build WASM : `rustup target add wasm32-unknown-unknown`.
 
