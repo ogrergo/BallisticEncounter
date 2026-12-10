@@ -29,6 +29,9 @@ pub struct Config {
     pub arrow_speed_max: f32,
     /// Longueur d'une flèche (m), utilisée pour les flèches plantées.
     pub arrow_length: f32,
+    /// Demi-épaisseur d'une flèche pour les chocs entre flèches (m) : deux
+    /// flèches se percutent quand elles passent à moins de 2 × ce rayon.
+    pub arrow_radius: f32,
 
     /// Hauteur d'un archer (m).
     pub archer_height: f32,
@@ -70,7 +73,8 @@ impl Default for Config {
 
             arrow_speed_min: 10.0,
             arrow_speed_max: 35.0,
-            arrow_length: 0.9,
+            arrow_length: 1.1,
+            arrow_radius: 0.2,
 
             archer_height: 1.8,
             archer_half_width: 0.3,

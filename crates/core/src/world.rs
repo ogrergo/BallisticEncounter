@@ -1,4 +1,4 @@
-use crate::geom::{segment_aabb, segment_segment};
+use crate::geom::{segment_aabb, segment_distance, segment_segment};
 use crate::{Aabb, Config, Rng, Terrain, Vec2};
 
 /// Ce que le joueur choisit : la seule entrée du jeu.
@@ -487,13 +487,30 @@ fn arrows_collide(
     .into_iter()
     .flatten()
     .reduce(f32::min);
-    if swept.is_some() {
-        return swept;
+    // Épaisseur : on échantillonne le pas et on compare la distance entre les
+    // corps à deux rayons. 4 sous-pas suffisent : le déplacement relatif par
+    // sous-pas (≤ 0.3 m) reste sous la portée du choc.
+    let reach = 2.0 * cfg.arrow_radius;
+    let body = |arrow: &Arrow, end: Vec2, vel: Vec2, t: f32| {
+        let pos = arrow.pos.lerp(end, t);
+        let dir = Vec2::from_angle(arrow.vel.lerp(vel, t).angle());
+        (pos - dir * cfg.arrow_length, pos)
+    };
+    let thick = (1..=SUBSTEPS)
+        .map(|k| k as f32 / SUBSTEPS as f32)
+        .find(|&t| {
+            let (ta, ha) = body(a, pa, va, t);
+            let (tb, hb) = body(b, pb, vb, t);
+            segment_distance(ta, ha, tb, hb) <= reach
+        });
+    match (swept, thick) {
+        (Some(s), Some(t)) => Some(s.min(t)),
+        (s, t) => s.or(t),
     }
-    let tail_a = pa - Vec2::from_angle(va.angle()) * cfg.arrow_length;
-    let tail_b = pb - Vec2::from_angle(vb.angle()) * cfg.arrow_length;
-    segment_segment(tail_a, pa, tail_b, pb).map(|_| 1.0)
 }
+
+/// Nombre d'échantillons par pas pour le choc entre flèches épaisses.
+const SUBSTEPS: u32 = 4;
 
 #[derive(Debug, Clone, Copy)]
 enum Hit {

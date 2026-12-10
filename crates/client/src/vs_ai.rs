@@ -4,7 +4,7 @@ use crate::aim::Aim;
 use crate::flight::Flight;
 use crate::render;
 use crate::view::View;
-use ballistic_core::{Ai, Config, Event, Match, Phase as MatchPhase, Shot};
+use ballistic_core::{Ai, ArrowState, Config, Event, Match, Phase as MatchPhase, Shot, Vec2 as V};
 use macroquad::prelude::*;
 
 const PLAYER: usize = 0;
@@ -15,12 +15,17 @@ const INTRO_DURATION: f32 = 1.5;
 const BANNER_DURATION: f32 = 2.2;
 /// Durée du clignotement d'un archer touché (s).
 const FLASH_DURATION: f32 = 0.6;
+/// Pause après un tour pour voir ce qui s'est passé (s), passable au clic.
+const RECAP_DURATION: f32 = 2.0;
+/// Durée de l'animation d'apparition d'un marqueur d'impact (s).
+const IMPACT_GROW: f32 = 0.25;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Phase {
     Intro { remaining: f32 },
     Aiming,
     Executing,
+    Recap { remaining: f32 },
     Banner { remaining: f32 },
     Over,
 }
@@ -46,6 +51,48 @@ pub struct VsAi {
     prep_accumulator: f32,
     /// Clignotement restant (s) pour chaque archer touché.
     flash: [f32; 2],
+    /// Impacts du tour : position, couleur, âge (s).
+    impacts: Vec<(V, Color, f32)>,
+    /// Ce qui s'est passé pendant le dernier tour.
+    recap: Recap,
+}
+
+/// Résumé d'un tour, affiché pendant la pause qui suit.
+#[derive(Debug, Clone, Copy, Default)]
+struct Recap {
+    player_fired: bool,
+    collided: bool,
+    /// `hit[i]` : l'archer `i` a été touché.
+    hit: [bool; 2],
+    /// Écart de la flèche du joueur à l'IA le long du tir (m) : négatif =
+    /// trop court, positif = trop long. `None` si elle n'est pas retombée au sol.
+    player_miss: Option<f32>,
+}
+
+impl Recap {
+    fn headline(&self) -> &'static str {
+        match (self.collided, self.hit[AI], self.hit[PLAYER]) {
+            (true, false, false) => "Les fleches se sont percutees !",
+            (_, true, true) => "Touches tous les deux !",
+            (_, true, false) => "Touche ! L'IA perd 1 PV",
+            (_, false, true) => "Tu es touche : -1 PV",
+            (false, false, false) => "Rate des deux cotes",
+        }
+    }
+
+    fn detail(&self) -> Option<String> {
+        if self.collided || self.hit[AI] {
+            return None;
+        }
+        if !self.player_fired {
+            return Some("Tu n'as pas tire a temps".to_string());
+        }
+        Some(match self.player_miss {
+            Some(d) if d < 0.0 => format!("Ta fleche : trop courte de {:.0} m", -d),
+            Some(d) => format!("Ta fleche : trop longue de {:.0} m", d),
+            None => "Ta fleche est sortie de la carte".to_string(),
+        })
+    }
 }
 
 impl VsAi {
@@ -66,6 +113,8 @@ impl VsAi {
             view,
             prep_accumulator: 0.0,
             flash: [0.0; 2],
+            impacts: Vec::new(),
+            recap: Recap::default(),
         }
     }
 
@@ -75,6 +124,9 @@ impl VsAi {
         }
         for f in &mut self.flash {
             *f = (*f - frame_dt).max(0.0);
+        }
+        for (_, _, age) in &mut self.impacts {
+            *age += frame_dt;
         }
 
         match self.phase {
@@ -90,17 +142,26 @@ impl VsAi {
             Phase::Aiming => self.update_aiming(frame_dt),
             Phase::Executing => {
                 for event in self.flight.update(frame_dt, &self.cfg) {
-                    if let Event::HitArcher { archer, .. } = event {
-                        self.flash[archer] = FLASH_DURATION;
+                    match event {
+                        Event::HitArcher { archer, at, .. } => {
+                            self.flash[archer] = FLASH_DURATION;
+                            self.recap.hit[archer] = true;
+                            self.impacts.push((at, render::ACCENT, 0.0));
+                        }
+                        Event::ArrowsCollided { at, .. } => {
+                            self.recap.collided = true;
+                            self.impacts.push((at, render::INK, 0.0));
+                        }
+                        _ => {}
                     }
                 }
                 if self.flight.is_idle() {
                     self.flight.world.end_turn();
+                    self.recap.player_miss = self.player_miss();
                     self.phase = match self.game.phase {
-                        MatchPhase::Preparing => {
-                            self.start_preparation();
-                            Phase::Aiming
-                        }
+                        MatchPhase::Preparing => Phase::Recap {
+                            remaining: RECAP_DURATION,
+                        },
                         MatchPhase::RoundOver { .. } => Phase::Banner {
                             remaining: BANNER_DURATION,
                         },
@@ -108,12 +169,22 @@ impl VsAi {
                     };
                 }
             }
+            Phase::Recap { remaining } => {
+                let remaining = remaining - frame_dt;
+                self.phase = if remaining <= 0.0 || is_mouse_button_pressed(MouseButton::Left) {
+                    self.start_preparation();
+                    Phase::Aiming
+                } else {
+                    Phase::Recap { remaining }
+                };
+            }
             Phase::Banner { remaining } => {
                 let remaining = remaining - frame_dt;
                 if remaining <= 0.0 {
                     self.game.next_round(&self.cfg);
                     self.ai.new_round();
                     self.flight.reset(self.game.world.clone());
+                    self.impacts.clear();
                     self.phase = Phase::Intro {
                         remaining: INTRO_DURATION,
                     };
@@ -136,6 +207,8 @@ impl VsAi {
     fn start_preparation(&mut self) {
         self.prep_accumulator = 0.0;
         self.aim = Aim::default();
+        self.impacts.clear();
+        self.recap = Recap::default();
         self.ai_shot = Some(self.ai.choose(&self.game.world, AI, PLAYER, &self.cfg));
     }
 
@@ -180,7 +253,20 @@ impl VsAi {
                 }
             }
         }
+        self.recap.player_fired = shots[PLAYER].is_some();
         self.phase = Phase::Executing;
+    }
+
+    /// Où est retombée la flèche du joueur par rapport à l'IA, le long du tir.
+    fn player_miss(&self) -> Option<f32> {
+        let world = &self.flight.world;
+        let arrow = world.arrows.iter().rev().find(|a| a.owner == PLAYER)?;
+        if arrow.state != ArrowState::Stuck {
+            return None;
+        }
+        let (me, them) = (world.archers[PLAYER].pos, world.archers[AI].pos);
+        let toward = (them.x - me.x).signum();
+        Some((arrow.pos.x - them.x) * toward)
     }
 
     pub fn draw(&mut self) -> Outcome {
@@ -192,6 +278,9 @@ impl VsAi {
             render::trail(trail, px);
         }
         render::arrows(&self.flight.displayed_arrows(&self.cfg), &self.cfg, px);
+        for &(at, color, age) in &self.impacts {
+            render::impact(at, color, age / IMPACT_GROW, px);
+        }
         for (i, archer) in world.archers.iter().enumerate() {
             let shot = match (self.phase, i) {
                 (Phase::Aiming, PLAYER) => self.aim.current(),
@@ -240,6 +329,26 @@ impl VsAi {
             draw_rectangle(x, 84.0, w * frac.clamp(0.0, 1.0), h, render::ACCENT);
             draw_text(
                 "Clic + glisser vers l'arriere pour viser, relacher pour tirer.   Echap : menu",
+                20.0,
+                screen_height() - 18.0,
+                20.0,
+                render::QUIET,
+            );
+        }
+
+        if matches!(
+            self.phase,
+            Phase::Recap { .. } | Phase::Banner { .. } | Phase::Over
+        ) {
+            let y = screen_height() * 0.18;
+            render::centered_text(self.recap.headline(), y, 40.0, render::INK);
+            if let Some(detail) = self.recap.detail() {
+                render::centered_text(&detail, y + 34.0, 24.0, render::QUIET);
+            }
+        }
+        if let Phase::Recap { .. } = self.phase {
+            draw_text(
+                "Clic : continuer",
                 20.0,
                 screen_height() - 18.0,
                 20.0,
