@@ -19,7 +19,7 @@ pub struct View {
 impl View {
     /// Cadrage serré autour de l'archer, un peu décalé vers l'avant.
     pub fn aiming(world: &World, cfg: &Config) -> Self {
-        let bow = world.archer.bow(cfg);
+        let bow = world.archers[0].bow(cfg);
         Self {
             center: vec2(bow.x + AIM_VIEW_WIDTH * 0.2, bow.y + 2.0),
             width: AIM_VIEW_WIDTH,

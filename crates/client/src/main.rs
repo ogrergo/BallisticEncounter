@@ -64,7 +64,7 @@ struct Game {
 impl Game {
     fn new(seed: u64) -> Self {
         let cfg = Config::default();
-        let world = World::new(seed, &cfg);
+        let world = World::training(seed, &cfg);
         let view = View::whole_map(&world, &cfg);
         Self {
             cfg,
@@ -86,7 +86,7 @@ impl Game {
     fn new_map(&mut self) {
         let seed = self.next_seed;
         self.next_seed = self.next_seed.wrapping_add(1);
-        self.world = World::new(seed, &self.cfg);
+        self.world = World::training(seed, &self.cfg);
         self.prev_arrows.clear();
         self.trail.clear();
         self.aim = Aim::default();
@@ -120,7 +120,7 @@ impl Game {
             }
             Phase::Aiming => {
                 if let Some(shot) = self.aim.update() {
-                    let i = self.world.fire(shot, &self.cfg);
+                    let i = self.world.fire(0, shot, &self.cfg);
                     self.prev_arrows = self.world.arrows.clone();
                     self.trail = vec![self.world.arrows[i].pos];
                     self.shots += 1;
@@ -209,7 +209,7 @@ impl Game {
             Phase::Aiming => self.aim.current(),
             _ => None,
         };
-        render::archer(&self.world, &self.cfg, shot, px);
+        render::archer(&self.world.archers[0], &self.cfg, shot, px);
 
         set_default_camera();
         self.draw_hud();

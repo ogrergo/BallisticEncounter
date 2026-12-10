@@ -1,6 +1,6 @@
 //! Dessin du monde, en formes simples. Unités : mètres.
 
-use ballistic_core::{Arrow, ArrowState, Config, Shot, Vec2 as V, World};
+use ballistic_core::{Archer, Arrow, ArrowState, Config, Shot, Vec2 as V, World};
 use macroquad::prelude::*;
 
 pub const BACKGROUND: Color = Color::new(0.92, 0.92, 0.89, 1.0);
@@ -51,7 +51,9 @@ pub fn trail(points: &[V], px: f32) {
 }
 
 pub fn target(world: &World, debug: bool) {
-    let t = world.target;
+    let Some(t) = world.target else {
+        return;
+    };
     let b = t.aabb();
     let (w, h) = (b.max.x - b.min.x, b.max.y - b.min.y);
     draw_rectangle(b.min.x, b.min.y, w, h, WHITE);
@@ -101,8 +103,8 @@ fn draw_arrow(tail: Vec2, tip: Vec2, px: f32) {
 }
 
 /// Stickman avec son arc. `shot` = réglage en cours, pour bander l'arc.
-pub fn archer(world: &World, cfg: &Config, shot: Option<Shot>, px: f32) {
-    let feet = v(world.archer.pos);
+pub fn archer(archer: &Archer, cfg: &Config, shot: Option<Shot>, px: f32) {
+    let feet = v(archer.pos);
     let h = cfg.archer_height;
     let hip = feet + vec2(0.0, h * 0.5);
     let neck = feet + vec2(0.0, h * 0.8);
@@ -117,7 +119,7 @@ pub fn archer(world: &World, cfg: &Config, shot: Option<Shot>, px: f32) {
     let (angle, power) = shot.map_or((0.3, 0.0), |s| (s.angle, s.power));
     let dir = vec2(angle.cos(), angle.sin());
     let side = vec2(-dir.y, dir.x);
-    let shoulder = v(world.archer.bow(cfg)) + vec2(0.0, 0.25);
+    let shoulder = v(archer.bow(cfg)) + vec2(0.0, 0.25);
 
     // Arc : la courbure augmente avec la puissance, la corde recule.
     let grip = shoulder + dir * 0.55;

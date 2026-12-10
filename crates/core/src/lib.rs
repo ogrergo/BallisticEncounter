@@ -16,4 +16,4 @@ pub use config::Config;
 pub use geom::{Aabb, Vec2};
 pub use rng::Rng;
 pub use terrain::Terrain;
-pub use world::{Archer, Arrow, ArrowState, Event, Shot, Target, World};
+pub use world::{Archer, Arrow, ArrowState, Event, Shot, Side, Target, TurnResult, World};
