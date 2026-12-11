@@ -25,7 +25,6 @@ fichier à jour.
 | Frottement de l'air | Option du salon | 💡 Idée | S | Les tirs longs perdent de la vitesse. |
 | Rebond sur la roche | Option du salon | ✅ Implémenté | M | Case « Roche » : 3 zones grises par manche, les flèches y rebondissent (4 rebonds au plus). |
 | Gravité inversée en milieu de carte | Option du salon | 💡 Idée | M | Bande verticale où les flèches remontent. |
-| Carte « planètes » | À décider | 💡 Idée | L | Les archers sont sur des planètes ; la gravité dépend de la position (attirée par chaque planète) au lieu d'être fixe vers le bas. Le fun : mettre des flèches en orbite. |
 
 ## Règles du match
 
@@ -44,7 +43,7 @@ fichier à jour.
 | Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
 | Visée glisser-relâcher, courbure de l'arc = charge | Par défaut dans le jeu | ✅ Implémenté |  |  |
-| Trace du dernier tir | Par défaut dans le jeu | ✅ Implémenté |  | Petits tirets fins et gris clair. |
+| Trace du dernier tir | Par défaut dans le jeu | ✅ Implémenté |  |  |
 | Aperçu de trajectoire | Option du salon | ✅ Implémenté | S | Écarté par défaut au jalon 1, gardé en option pour s'entraîner. |
 | Aperçu limité (début de la courbe seulement) | Option du salon | ✅ Implémenté | S | Case « Aperçu court » : les 0,6 premières secondes du vol. L'aperçu complet l'emporte si les deux sont cochés. |
 | Voir la flèche adverse en vol de l'autre côté | Par défaut dans le jeu | 💡 Idée | S | Caméra qui suit les deux flèches. |
@@ -53,15 +52,17 @@ fichier à jour.
 
 | Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
-| Flèche lourde (plus lente, 2 dégâts) | Option du salon | ✅ Implémenté | M | Case « Flèche lourde » : vitesse × 0,75, enlève 2 PV. Avis de Louis : pas intéressante, à revoir ou à écarter (gardée dans le jeu pour l'instant). |
-| Flèche explosive (dégâts de zone) | Option du salon | ✅ Implémenté | M | Case « Flèche explosive » : 1 PV aux archers à moins de 2,5 m de l'impact. Avis de Louis : le dégât de zone n'est pas très intéressant. |
-| Flèche explosive à souffle | Option du salon | 💡 Idée | M | Refaire l'explosive : un souffle qui repousse les archers et les flèches proches au lieu d'un dégât de zone. |
+| Flèche lourde (plus lente, 2 dégâts) | Option du salon | ✅ Implémenté | M | Case « Flèche lourde » : vitesse × 0,75, enlève 2 PV. |
+| Flèche explosive (dégâts de zone) | Option du salon | ✅ Implémenté | M | Case « Flèche explosive » : 1 PV aux archers à moins de 2,5 m de l'impact. |
 | Flèche fantôme (ne percute pas les autres flèches) | Option du salon | ❌ Écarté | S |  |
 | Bouclier : tirer pour parer au lieu d'attaquer | Option du salon | ❌ Écarté | M | Joue avec la collision des flèches. |
 | Flèche de téléportation | Option du salon | ✅ Implémenté |  | Case « Flèche téléportation » : l'archer apparaît là où elle se plante, à la fin du tour. |
 | Flèche rebondissante | Option du salon | ✅ Implémenté |  | Case « Flèche rebondissante » : rebondit sur le sol, les obstacles et les flèches plantées en gardant 95 % de sa vitesse (12 rebonds au plus). |
 | Mode flèche absolue | Option du salon | ✅ Implémenté |  | Cocher des flèches spéciales sans les ballons : toutes les flèches d'une manche ont le même pouvoir, tiré parmi celles cochées (une seule cochée = toujours elle). |
 | Bonus à tirer (petits ballons) | Option du salon | ✅ Implémenté |  | Case « Ballons bonus » : 2 ballons qui repoussent à chaque tour ; en percer un donne une flèche spéciale pour le tir suivant, tirée parmi les flèches cochées (toutes si aucune). |
+| Fleche shotgun | Option du salon | 📌 À implémenter |  | plusieurs fleches sont tirees en cone |
+| Flèche explosive à souffle | Option du salon | 💡 Idée | M | Refaire l'explosive : le dégât de zone n'est pas très intéressant. Un souffle qui repousse les archers et les flèches proches à la place. |
+| Revoir ou écarter la flèche lourde | Option du salon | 💡 Idée | S | Avis de Louis : les flèches lentes sont nulles, pas très intéressantes. Gardée dans le jeu pour l'instant. |
 
 ## Déplacement et carte
 
@@ -72,6 +73,7 @@ fichier à jour.
 | Obstacles sur la carte (rochers, murs, arbres) | Option du salon | ✅ Implémenté | M | Case « Obstacles » : 2 obstacles (rocher, mur ou arbre) entre les archers à chaque manche. |
 | Archers en hauteur (tours, falaises) | Option du salon | 💡 Idée | M |  |
 | Terrain destructible | Option du salon | 💡 Idée | L |  |
+| Carte « planètes » | À décider | 💡 Idée | L | Les archers sont sur des planètes ; la gravité dépend de la position (attirée par chaque planète) au lieu d'être fixe vers le bas. Le fun : mettre des flèches en orbite. |
 
 ## En ligne et social
 
