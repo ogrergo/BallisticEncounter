@@ -25,9 +25,9 @@ impl Flight {
         }
     }
 
-    /// Tire une flèche et commence sa trace.
+    /// Tire (avec la rafale éventuelle) et commence la trace de la flèche.
     pub fn fire(&mut self, owner: usize, shot: Shot, cfg: &Config) {
-        let i = self.world.fire(owner, shot, cfg);
+        let i = self.world.launch(owner, shot, cfg);
         self.prev = self.world.arrows.clone();
         self.trails.push((i, vec![self.world.arrows[i].pos]));
         self.accumulator = 0.0;
@@ -45,7 +45,12 @@ impl Flight {
         while self.accumulator >= cfg.dt && !self.world.is_idle() {
             self.accumulator -= cfg.dt;
             self.prev.clone_from(&self.world.arrows);
+            let known = self.world.arrows.len();
             events.extend(self.world.step(cfg));
+            // Flèches parties pendant ce pas (rafale) : leur trace commence.
+            for i in known..self.world.arrows.len() {
+                self.trails.push((i, Vec::new()));
+            }
             for (i, trail) in &mut self.trails {
                 let a = &self.world.arrows[*i];
                 if a.is_moving() || trail.last() != Some(&a.pos) {
@@ -86,6 +91,14 @@ impl Flight {
                 _ => *cur,
             })
             .collect()
+    }
+
+    /// Reprend le monde du match (vent, ballons, positions du tour suivant)
+    /// en gardant les traces du dernier tir.
+    pub fn sync(&mut self, world: World) {
+        self.prev = world.arrows.clone();
+        self.world = world;
+        self.accumulator = 0.0;
     }
 
     /// Repart d'un monde vierge de trace (nouvelle carte ou flèches retirées).

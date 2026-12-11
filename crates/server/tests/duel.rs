@@ -1,6 +1,6 @@
 //! Deux faux clients WebSocket jouent contre le serveur.
 
-use ballistic_core::{best_shot, Config, Match, Phase};
+use ballistic_core::{best_shot, Config, Match, Phase, Rules};
 use ballistic_proto::{ClientMsg, ServerMsg, Shot};
 use ballistic_server::{app, AppState, Timing};
 use futures_util::{SinkExt, StreamExt};
@@ -50,11 +50,12 @@ async fn recv(ws: &mut Ws) -> ServerMsg {
     }
 }
 
-fn room(mechanics: &[&str], players: u8, ready: [bool; 2]) -> ServerMsg {
+fn room(mechanics: &[&str], ready: &[bool], you: usize) -> ServerMsg {
     ServerMsg::Room {
         mechanics: mechanics.iter().map(|s| s.to_string()).collect(),
-        players,
+        players: ready.len() as u8,
         ready: ready.to_vec(),
+        you,
     }
 }
 
@@ -66,7 +67,7 @@ async fn join(url: &str) -> (Ws, Ws) {
         panic!("Created attendu")
     };
     assert_eq!(code.len(), 4);
-    assert_eq!(recv(&mut a).await, room(&[], 1, [false, false]));
+    assert_eq!(recv(&mut a).await, room(&[], &[false], 0));
     let mut b = connect(url).await;
     // Le code est insensible à la casse.
     send(
@@ -76,8 +77,8 @@ async fn join(url: &str) -> (Ws, Ws) {
         },
     )
     .await;
-    assert_eq!(recv(&mut a).await, room(&[], 2, [false, false]));
-    assert_eq!(recv(&mut b).await, room(&[], 2, [false, false]));
+    assert_eq!(recv(&mut a).await, room(&[], &[false, false], 0));
+    assert_eq!(recv(&mut b).await, room(&[], &[false, false], 1));
     (a, b)
 }
 
@@ -93,6 +94,7 @@ async fn start(a: &mut Ws, b: &mut Ws) -> (u64, Vec<String>) {
         seed,
         you: 0,
         mechanics,
+        players: 2,
     } = recv(a).await
     else {
         panic!("Start attendu pour A")
@@ -102,7 +104,8 @@ async fn start(a: &mut Ws, b: &mut Ws) -> (u64, Vec<String>) {
         ServerMsg::Start {
             seed,
             you: 1,
-            mechanics: mechanics.clone()
+            mechanics: mechanics.clone(),
+            players: 2,
         }
     );
     (seed, mechanics)
@@ -123,7 +126,7 @@ async fn mechanics_are_shared_in_the_room() {
     let url = server(1000).await;
     let (mut a, mut b) = join(&url).await;
     send(&mut a, ClientMsg::Ready { ready: true }).await;
-    assert_eq!(recv(&mut b).await, room(&[], 2, [true, false]));
+    assert_eq!(recv(&mut b).await, room(&[], &[true, false], 1));
     let _ = recv(&mut a).await;
 
     send(
@@ -134,9 +137,9 @@ async fn mechanics_are_shared_in_the_room() {
         },
     )
     .await;
-    let expected = room(&["sudden_death"], 2, [false, false]);
-    assert_eq!(recv(&mut a).await, expected);
-    assert_eq!(recv(&mut b).await, expected);
+    let expected = |you| room(&["sudden_death"], &[false, false], you);
+    assert_eq!(recv(&mut a).await, expected(0));
+    assert_eq!(recv(&mut b).await, expected(1));
 
     // Identifiant inconnu : ignoré.
     send(
@@ -147,8 +150,8 @@ async fn mechanics_are_shared_in_the_room() {
         },
     )
     .await;
-    assert_eq!(recv(&mut a).await, expected);
-    assert_eq!(recv(&mut b).await, expected);
+    assert_eq!(recv(&mut a).await, expected(0));
+    assert_eq!(recv(&mut b).await, expected(1));
 
     let (seed, mechanics) = start(&mut a, &mut b).await;
     assert_eq!(mechanics, vec!["sudden_death"]);
@@ -160,7 +163,7 @@ async fn mechanics_are_shared_in_the_room() {
     let _ = recv(&mut b).await;
     let shot: Shot = best_shot(&local.world, 0, 1, &cfg).into();
     send(&mut a, ClientMsg::Shot { shot }).await;
-    assert_eq!(recv(&mut b).await, ServerMsg::OpponentReady);
+    assert_eq!(recv(&mut b).await, ServerMsg::OpponentReady { player: 0 });
     let ServerMsg::Turn { hp, .. } = recv(&mut a).await else {
         panic!("Turn attendu")
     };
@@ -182,18 +185,86 @@ async fn unknown_code_is_an_error() {
 }
 
 #[tokio::test]
-async fn third_player_is_refused() {
+async fn fifth_player_is_refused() {
     let url = server(1000).await;
     let mut a = connect(&url).await;
     send(&mut a, ClientMsg::Create).await;
     let ServerMsg::Created { code } = recv(&mut a).await else {
         panic!()
     };
-    let mut b = connect(&url).await;
-    send(&mut b, ClientMsg::Join { code: code.clone() }).await;
-    let mut c = connect(&url).await;
-    send(&mut c, ClientMsg::Join { code }).await;
-    assert!(matches!(recv(&mut c).await, ServerMsg::Error { .. }));
+    let mut others = Vec::new();
+    for k in 1..4 {
+        let mut c = connect(&url).await;
+        send(&mut c, ClientMsg::Join { code: code.clone() }).await;
+        let ServerMsg::Room { players, you, .. } = recv(&mut c).await else {
+            panic!("Room attendu")
+        };
+        assert_eq!((players as usize, you), (k + 1, k));
+        others.push(c);
+    }
+    let mut e = connect(&url).await;
+    send(&mut e, ClientMsg::Join { code }).await;
+    assert!(matches!(recv(&mut e).await, ServerMsg::Error { .. }));
+}
+
+/// Trois joueurs : le match part quand les trois sont prêts, chacun reçoit
+/// sa place, et un tir est annoncé aux deux autres.
+#[tokio::test]
+async fn three_players_play_together() {
+    let url = server(1000).await;
+    let mut a = connect(&url).await;
+    send(&mut a, ClientMsg::Create).await;
+    let ServerMsg::Created { code } = recv(&mut a).await else {
+        panic!()
+    };
+    let _ = recv(&mut a).await;
+    let mut ws = vec![a];
+    for _ in 1..3 {
+        let mut c = connect(&url).await;
+        send(&mut c, ClientMsg::Join { code: code.clone() }).await;
+        ws.push(c);
+        // Chacun reçoit le nouvel état du salon.
+        for w in ws.iter_mut() {
+            let _ = recv(w).await;
+        }
+    }
+    for k in 0..3 {
+        send(&mut ws[k], ClientMsg::Ready { ready: true }).await;
+        for w in ws.iter_mut() {
+            let ServerMsg::Room { ready, .. } = recv(w).await else {
+                panic!("Room attendu")
+            };
+            assert_eq!(ready.iter().filter(|&&r| r).count(), k + 1);
+        }
+    }
+    let mut seed = 0;
+    for (k, w) in ws.iter_mut().enumerate() {
+        let ServerMsg::Start {
+            seed: s,
+            you,
+            players,
+            ..
+        } = recv(w).await
+        else {
+            panic!("Start attendu")
+        };
+        assert_eq!((you, players), (k, 3));
+        seed = s;
+        assert!(matches!(recv(w).await, ServerMsg::Prepare { .. }));
+    }
+    let cfg = Rules::default().config_for(3);
+    let local = Match::new(seed, &cfg);
+    assert_eq!(local.players(), 3);
+    let shot: Shot = best_shot(&local.world, 1, 2, &cfg).into();
+    send(&mut ws[1], ClientMsg::Shot { shot }).await;
+    assert_eq!(
+        recv(&mut ws[0]).await,
+        ServerMsg::OpponentReady { player: 1 }
+    );
+    assert_eq!(
+        recv(&mut ws[2]).await,
+        ServerMsg::OpponentReady { player: 1 }
+    );
 }
 
 /// Un match complet : à chaque tour, les deux joueurs tirent et reçoivent le
@@ -216,7 +287,7 @@ async fn full_match_matches_local_simulation() {
         // A vise au mieux : il gagne vite.
         let shot: Shot = best_shot(&local.world, 0, 1, &cfg).into();
         send(&mut a, ClientMsg::Shot { shot }).await;
-        assert_eq!(recv(&mut b).await, ServerMsg::OpponentReady);
+        assert_eq!(recv(&mut b).await, ServerMsg::OpponentReady { player: 0 });
 
         let turn_a = recv(&mut a).await;
         assert_eq!(recv(&mut b).await, turn_a);
@@ -267,7 +338,7 @@ async fn timer_resolves_turn_without_shots() {
         },
     )
     .await;
-    assert_eq!(recv(&mut b).await, ServerMsg::OpponentReady);
+    assert_eq!(recv(&mut b).await, ServerMsg::OpponentReady { player: 0 });
     let ServerMsg::Turn { shots, .. } = recv(&mut b).await else {
         panic!("Turn attendu")
     };

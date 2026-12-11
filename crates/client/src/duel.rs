@@ -1,4 +1,4 @@
-//! Partie à deux archers, contre l'IA ou en ligne.
+//! Partie à deux archers contre l'IA, ou de 2 à 4 archers en ligne.
 //!
 //! L'affichage est le même dans les deux cas. Seul l'adversaire change :
 //! - contre l'IA, le client fait tourner le `Match` lui-même ;
@@ -11,7 +11,8 @@ use crate::net::{Net, NetState};
 use crate::render;
 use crate::view::View;
 use ballistic_core::{
-    Ai, ArrowState, Config, Event, Match, Phase as MatchPhase, Rules, Shot, Vec2 as V,
+    Ai, ArrowKind, ArrowState, Config, Event, Match, Phase as MatchPhase, Rules, Shot, Vec2 as V,
+    EXPLOSION_RADIUS,
 };
 use ballistic_proto::{timing, ClientMsg, ServerMsg};
 use macroquad::prelude::*;
@@ -21,6 +22,8 @@ use std::collections::VecDeque;
 const FLASH_DURATION: f32 = 0.6;
 /// Durée de l'animation d'apparition d'un marqueur d'impact (s).
 const IMPACT_GROW: f32 = 0.25;
+/// Durée de l'animation d'une explosion (s).
+const EXPLOSION_TIME: f32 = 0.6;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Phase {
@@ -72,8 +75,8 @@ struct Online {
     inbox: VecDeque<(f64, ServerMsg)>,
     /// Temps restant au chrono du tour (s), d'après le serveur.
     prep_left: f32,
-    /// L'adversaire a tiré ce tour-ci.
-    opponent_ready: bool,
+    /// Les adversaires qui ont tiré ce tour-ci.
+    opponent_ready: Vec<bool>,
     /// Revanche demandée.
     rematch_sent: bool,
     /// Mécaniques du match, choisies dans le salon (gardées pour la revanche).
@@ -83,7 +86,7 @@ struct Online {
 pub struct Duel {
     cfg: Config,
     game: Match,
-    /// Notre archer (0 = gauche, 1 = droite) et celui d'en face.
+    /// Notre archer et l'adversaire principal (le plus proche à plus de deux).
     me: usize,
     them: usize,
     opponent: Opponent,
@@ -94,20 +97,26 @@ pub struct Duel {
     /// Contre l'IA : temps réel pas encore converti en pas de chrono (s).
     prep_accumulator: f32,
     /// Clignotement restant (s) pour chaque archer touché.
-    flash: [f32; 2],
+    flash: Vec<f32>,
     /// Impacts du tour : position, couleur, âge (s).
     impacts: Vec<(V, Color, f32)>,
+    /// Explosions du tour : position, âge (s).
+    explosions: Vec<(V, f32)>,
     /// Ce qui s'est passé pendant le dernier tour.
     recap: Recap,
 }
 
 /// Résumé d'un tour, affiché pendant la pause qui suit.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 struct Recap {
     me_fired: bool,
     collided: bool,
-    /// `hit[i]` : l'archer `i` a été touché.
-    hit: [bool; 2],
+    /// PV de chaque archer avant le tour.
+    hp_before: Vec<u8>,
+    /// PV perdus par chaque archer pendant le tour.
+    damage: Vec<u8>,
+    /// Flèche spéciale gagnée en perçant un ballon.
+    won: Option<ArrowKind>,
     /// Écart de notre flèche à l'adversaire le long du tir (m) : négatif =
     /// trop court, positif = trop long. `None` si elle n'est pas retombée au sol.
     miss: Option<f32>,
@@ -123,36 +132,74 @@ impl Duel {
         Self::new(seed, 0, opponent, Config::default(), view)
     }
 
+    /// Nombre d'archers du match.
+    fn players(&self) -> usize {
+        self.game.players()
+    }
+
+    /// Nom court d'un archer à l'écran.
+    fn name(&self, i: usize) -> String {
+        if i == self.me {
+            "Toi".into()
+        } else if self.players() == 2 {
+            self.them_name().into()
+        } else {
+            format!("J{}", i + 1)
+        }
+    }
+
+    /// Adversaire principal : l'autre archer en duel, sinon le plus proche encore vivant.
+    fn nearest_opponent(&self) -> usize {
+        let world = &self.game.world;
+        let x = world.archers[self.me].pos.x;
+        (0..world.archers.len())
+            .filter(|&i| i != self.me)
+            .min_by(|&a, &b| {
+                let key = |i: usize| {
+                    let arch = &world.archers[i];
+                    (!arch.is_alive(), (arch.pos.x - x).abs())
+                };
+                key(a)
+                    .partial_cmp(&key(b))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .unwrap_or(self.them)
+    }
+
     /// Partie en ligne, après le message `Start` du serveur. `inbox` contient
     /// les messages déjà reçus après `Start`.
     pub fn online(
         net: Net,
         seed: u64,
         you: usize,
+        players: usize,
         rules: Rules,
         inbox: Vec<ServerMsg>,
         view: View,
     ) -> Self {
         let now = get_time();
+        let cfg = rules.config_for(players);
         let opponent = Opponent::Online(Box::new(Online {
             net,
             inbox: inbox.into_iter().map(|m| (now, m)).collect(),
             prep_left: 0.0,
-            opponent_ready: false,
+            opponent_ready: vec![false; cfg.players],
             rematch_sent: false,
             rules,
         }));
-        Self::new(seed, you.min(1), opponent, rules.config(), view)
+        let me = you.min(cfg.players - 1);
+        Self::new(seed, me, opponent, cfg, view)
     }
 
     fn new(seed: u64, me: usize, opponent: Opponent, cfg: Config, view: View) -> Self {
         let game = Match::new(seed, &cfg);
         let flight = Flight::new(game.world.clone());
-        Self {
+        let n = game.players();
+        let mut duel = Self {
             cfg,
             game,
             me,
-            them: 1 - me,
+            them: if me == 0 { 1 } else { 0 },
             opponent,
             flight,
             phase: Phase::Intro {
@@ -161,10 +208,13 @@ impl Duel {
             aim: Aim::default(),
             view,
             prep_accumulator: 0.0,
-            flash: [0.0; 2],
+            flash: vec![0.0; n],
             impacts: Vec::new(),
+            explosions: Vec::new(),
             recap: Recap::default(),
-        }
+        };
+        duel.them = duel.nearest_opponent();
+        duel
     }
 
     fn online_mut(&mut self) -> Option<&mut Online> {
@@ -196,6 +246,10 @@ impl Duel {
         for (_, _, age) in &mut self.impacts {
             *age += frame_dt;
         }
+        for (_, age) in &mut self.explosions {
+            *age += frame_dt;
+        }
+        self.explosions.retain(|&(_, age)| age < EXPLOSION_TIME);
         self.receive();
 
         match self.phase {
@@ -254,10 +308,19 @@ impl Duel {
         };
         let now = get_time();
         let mut gone = None;
+        let left = if online.opponent_ready.len() > 2 {
+            "Un joueur est parti"
+        } else {
+            "Ton adversaire est parti"
+        };
         for msg in online.net.poll() {
             match msg {
-                ServerMsg::OpponentLeft => gone = Some("Ton adversaire est parti"),
-                ServerMsg::OpponentReady => online.opponent_ready = true,
+                ServerMsg::OpponentLeft => gone = Some(left),
+                ServerMsg::OpponentReady { player } => {
+                    if let Some(r) = online.opponent_ready.get_mut(player) {
+                        *r = true;
+                    }
+                }
                 other => online.inbox.push_back((now, other)),
             }
         }
@@ -298,7 +361,7 @@ impl Duel {
         online.inbox.pop_front();
         // Le chrono a déjà tourné depuis la réception du message.
         online.prep_left = ms as f32 / 1000.0 - (now - at) as f32;
-        online.opponent_ready = false;
+        online.opponent_ready.fill(false);
         self.start_preparation();
         self.phase = Phase::Aiming;
     }
@@ -309,6 +372,9 @@ impl Duel {
         self.aim = Aim::default();
         self.impacts.clear();
         self.recap = Recap::default();
+        // Le monde du match fait foi : vent du tour, ballons repoussés, téléportations.
+        self.flight.sync(self.game.world.clone());
+        self.them = self.nearest_opponent();
         let (world, me, them, cfg) = (&self.game.world, self.me, self.them, &self.cfg);
         if let Opponent::Ai { ai, shot } = &mut self.opponent {
             *shot = Some(ai.choose(world, them, me, cfg));
@@ -392,6 +458,7 @@ impl Duel {
     fn execute_turn(&mut self, shots: &[Option<Shot>]) {
         let before = self.game.world.clone();
         self.game.resolve_turn(&self.cfg);
+        self.recap.hp_before = before.archers.iter().map(|a| a.hp).collect();
 
         self.flight.reset(before);
         for (owner, shot) in shots.iter().enumerate() {
@@ -410,18 +477,33 @@ impl Duel {
             match event {
                 Event::HitArcher { archer, at, .. } => {
                     self.flash[archer] = FLASH_DURATION;
-                    self.recap.hit[archer] = true;
                     self.impacts.push((at, render::ACCENT, 0.0));
                 }
+                Event::Blasted { archer, .. } => self.flash[archer] = FLASH_DURATION,
+                Event::Explosion { at, .. } => self.explosions.push((at, 0.0)),
                 Event::ArrowsCollided { at, .. } => {
                     self.recap.collided = true;
                     self.impacts.push((at, render::INK, 0.0));
+                }
+                Event::BalloonPopped { arrow, at, kind } => {
+                    if self.flight.world.arrows[arrow].owner == self.me {
+                        self.recap.won = Some(kind);
+                    }
+                    self.impacts.push((at, render::kind_color(kind), 0.0));
                 }
                 _ => {}
             }
         }
         if self.flight.is_idle() {
-            self.flight.world.end_turn();
+            self.flight.world.end_turn(&self.cfg);
+            self.recap.damage = self
+                .flight
+                .world
+                .archers
+                .iter()
+                .zip(&self.recap.hp_before)
+                .map(|(a, &before)| before.saturating_sub(a.hp))
+                .collect();
             self.recap.miss = self.miss();
             self.phase = match self.game.phase {
                 MatchPhase::Preparing => Phase::Recap {
@@ -446,6 +528,7 @@ impl Duel {
                 seed,
                 you,
                 mechanics,
+                players,
             },
         )) = online.inbox.pop_front()
         else {
@@ -462,17 +545,27 @@ impl Duel {
         };
         let rest: Vec<ServerMsg> = online.inbox.into_iter().map(|(_, m)| m).collect();
         let rules = Rules::from_ids(&mechanics);
-        *self = Self::online(online.net, seed, you, rules, rest, self.view);
+        *self = Self::online(online.net, seed, you, players, rules, rest, self.view);
     }
 
-    /// Où est retombée notre flèche par rapport à l'adversaire, le long du tir.
+    /// Où est retombée notre flèche par rapport à l'adversaire visé, le long du tir.
+    /// À plus de deux, l'adversaire visé est le plus proche du côté du tir.
     fn miss(&self) -> Option<f32> {
         let world = &self.flight.world;
         let arrow = world.arrows.iter().rev().find(|a| a.owner == self.me)?;
         if arrow.state != ArrowState::Stuck {
             return None;
         }
-        let (me, them) = (world.archers[self.me].pos, world.archers[self.them].pos);
+        let me = world.archers[self.me].pos;
+        let side = (arrow.pos.x - me.x).signum();
+        let target = (0..world.archers.len())
+            .filter(|&i| i != self.me && world.archers[i].is_alive())
+            .filter(|&i| self.players() == 2 || (world.archers[i].pos.x - me.x) * side > 0.0)
+            .min_by(|&a, &b| {
+                let d = |i: usize| (world.archers[i].pos.x - me.x).abs();
+                d(a).total_cmp(&d(b))
+            })?;
+        let them = world.archers[target].pos;
         let toward = (them.x - me.x).signum();
         Some((arrow.pos.x - them.x) * toward)
     }
@@ -482,6 +575,7 @@ impl Duel {
         set_camera(&self.view.camera());
         let px = self.view.width / screen_width().max(1.0);
         render::terrain(world);
+        render::extras(world, px);
         for (_, trail) in &self.flight.trails {
             render::trail(trail, px);
         }
@@ -489,9 +583,19 @@ impl Duel {
         for &(at, color, age) in &self.impacts {
             render::impact(at, color, age / IMPACT_GROW, px);
         }
-        if self.cfg.aim_preview && self.phase == Phase::Aiming {
+        for &(at, age) in &self.explosions {
+            render::explosion(at, EXPLOSION_RADIUS, age / EXPLOSION_TIME);
+        }
+        let preview = self.cfg.aim_preview || self.cfg.short_preview > 0.0;
+        if preview && self.phase == Phase::Aiming {
             if let Some(shot) = self.aim.current().filter(|s| s.power > 0.0) {
-                render::preview(&world.predict(self.me, shot, &self.cfg), px);
+                let mut path = world.predict(self.me, shot, &self.cfg);
+                if !self.cfg.aim_preview {
+                    // Aperçu court : le début de la courbe seulement.
+                    let steps = (self.cfg.short_preview / self.cfg.dt) as usize + 1;
+                    path.truncate(steps);
+                }
+                render::preview(&path, px);
             }
         }
         for (i, archer) in world.archers.iter().enumerate() {
@@ -507,26 +611,68 @@ impl Duel {
             } else {
                 render::INK
             };
-            render::archer(archer, &self.cfg, shot, color, px);
+            let kind = archer
+                .special
+                .or(world.arrow_kind)
+                .unwrap_or(ArrowKind::Normal);
+            render::archer_with(archer, &self.cfg, shot, kind, color, px);
             render::hp_pips(archer, &self.cfg, px);
         }
 
+        // À plus de deux, un nom au-dessus de chaque archer.
+        let labels: Vec<(Vec2, String)> = if self.players() > 2 {
+            let camera = self.view.camera();
+            world
+                .archers
+                .iter()
+                .enumerate()
+                .map(|(i, a)| {
+                    // Au-dessus des pastilles de PV (environ 0,6 m au-dessus de la tête).
+                    let head = vec2(a.pos.x, a.pos.y + self.cfg.archer_height + 0.6);
+                    let at = camera.world_to_screen(head);
+                    (vec2(at.x, at.y - 14.0), self.name(i))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         set_default_camera();
+        for (at, name) in labels {
+            let m = measure_text(&name, None, 22, 1.0);
+            let color = if name == "Toi" {
+                render::ACCENT
+            } else {
+                render::INK
+            };
+            draw_text(&name, at.x - m.width / 2.0, at.y, 22.0, color);
+        }
         self.draw_hud()
+    }
+
+    /// Pouvoir de notre prochaine flèche.
+    fn next_kind(&self) -> ArrowKind {
+        let world = &self.flight.world;
+        world.archers[self.me]
+            .special
+            .or(world.arrow_kind)
+            .unwrap_or(ArrowKind::Normal)
     }
 
     fn draw_hud(&mut self) -> Outcome {
         let scores = &self.game.scores;
         let them_short = if self.is_online() { "Adversaire" } else { "IA" };
-        render::centered_text(
-            &format!(
+        let line = if self.players() == 2 {
+            format!(
                 "Toi  {}  -  {}  {}",
                 scores[self.me], scores[self.them], them_short
-            ),
-            40.0,
-            34.0,
-            render::INK,
-        );
+            )
+        } else {
+            (0..self.players())
+                .map(|i| format!("{} {}", self.name(i), scores[i]))
+                .collect::<Vec<_>>()
+                .join("    ")
+        };
+        render::centered_text(&line, 40.0, 34.0, render::INK);
         render::centered_text(
             &format!(
                 "Manche {}   (premier a {} manches)",
@@ -540,6 +686,15 @@ impl Duel {
 
         if matches!(self.phase, Phase::Aiming | Phase::WaitTurn) {
             self.draw_timer();
+            let kind = self.next_kind();
+            if kind != ArrowKind::Normal {
+                render::centered_text(
+                    &format!("Ta fleche : {}", kind.name()),
+                    140.0,
+                    24.0,
+                    render::kind_color(kind),
+                );
+            }
         }
         self.draw_mechanics();
         if self.phase == Phase::Aiming {
@@ -547,7 +702,11 @@ impl Duel {
         }
         if self.phase == Phase::WaitTurn {
             render::centered_text(
-                "En attente de l'adversaire...",
+                if self.players() > 2 {
+                    "En attente des autres joueurs..."
+                } else {
+                    "En attente de l'adversaire..."
+                },
                 screen_height() * 0.2,
                 28.0,
                 render::QUIET,
@@ -579,25 +738,28 @@ impl Duel {
         match (self.phase, self.game.phase) {
             (Phase::Banner { .. }, MatchPhase::RoundOver { winner }) => {
                 let text = match winner {
-                    Some(w) if w == self.me => "Manche gagnee !",
-                    Some(_) => "Manche perdue",
-                    None => "Manche nulle",
+                    Some(w) if w == self.me => "Manche gagnee !".to_string(),
+                    Some(_) if self.players() == 2 => "Manche perdue".to_string(),
+                    Some(w) => format!("{} gagne la manche", self.name(w)),
+                    None => "Manche nulle".to_string(),
                 };
-                render::centered_text(text, screen_height() * 0.3, 56.0, render::ACCENT);
+                render::centered_text(&text, screen_height() * 0.3, 56.0, render::ACCENT);
             }
             (Phase::Over, MatchPhase::MatchOver { winner }) => {
                 let text = if winner == self.me {
-                    "Victoire !"
+                    "Victoire !".to_string()
+                } else if self.players() == 2 {
+                    "Defaite".to_string()
                 } else {
-                    "Defaite"
+                    format!("{} gagne le match", self.name(winner))
                 };
-                render::centered_text(text, screen_height() * 0.28, 64.0, render::ACCENT);
+                render::centered_text(&text, screen_height() * 0.28, 64.0, render::ACCENT);
                 let c = screen_width() / 2.0;
                 let y = screen_height() * 0.42;
                 let me_waiting = matches!(self.online_mut(), Some(o) if o.rematch_sent);
                 if me_waiting {
                     render::centered_text(
-                        "Revanche demandee, en attente de l'adversaire...",
+                        "Revanche demandee, en attente des autres...",
                         y - 40.0,
                         24.0,
                         render::QUIET,
@@ -640,8 +802,19 @@ impl Duel {
         draw_rectangle(x, 84.0, w, h, Color::new(0.0, 0.0, 0.0, 0.1));
         draw_rectangle(x, 84.0, w * frac.clamp(0.0, 1.0), h, render::ACCENT);
         if let Opponent::Online(o) = &self.opponent {
-            if o.opponent_ready {
+            let ready = o.opponent_ready.iter().filter(|&&r| r).count();
+            if self.players() == 2 && ready > 0 {
                 render::centered_text("Adversaire pret", 112.0, 20.0, render::QUIET);
+            } else if self.players() > 2 {
+                let others = (0..self.players())
+                    .filter(|&i| i != self.me && self.game.world.archers[i].is_alive())
+                    .count();
+                render::centered_text(
+                    &format!("Adversaires prets : {ready} / {others}"),
+                    112.0,
+                    20.0,
+                    render::QUIET,
+                );
             }
         }
     }
@@ -664,18 +837,42 @@ impl Duel {
 
     fn headline(&self) -> String {
         let r = &self.recap;
-        match (r.collided, r.hit[self.them], r.hit[self.me]) {
-            (true, false, false) => "Les fleches se sont percutees !".into(),
-            (_, true, true) => "Touches tous les deux !".into(),
-            (_, true, false) => format!("Touche ! {} perd 1 PV", self.them_name()),
-            (_, false, true) => "Tu es touche : -1 PV".into(),
-            (false, false, false) => "Rate des deux cotes".into(),
+        let dmg = |i: usize| r.damage.get(i).copied().unwrap_or(0);
+        let hurt: Vec<usize> = (0..self.players()).filter(|&i| dmg(i) > 0).collect();
+        if hurt.is_empty() {
+            return if r.collided {
+                "Les fleches se sont percutees !".into()
+            } else if self.players() == 2 {
+                "Rate des deux cotes".into()
+            } else {
+                "Personne n'est touche".into()
+            };
         }
+        if self.players() == 2 {
+            return match (dmg(self.them) > 0, dmg(self.me) > 0) {
+                (true, true) => "Touches tous les deux !".into(),
+                (true, false) => {
+                    format!("Touche ! {} perd {} PV", self.them_name(), dmg(self.them))
+                }
+                _ => format!("Tu es touche : -{} PV", dmg(self.me)),
+            };
+        }
+        let list: Vec<String> = hurt
+            .iter()
+            .map(|&i| format!("{} -{}", self.name(i), dmg(i)))
+            .collect();
+        format!("Touches : {}", list.join(", "))
     }
 
     fn detail(&self) -> Option<String> {
         let r = &self.recap;
-        if r.collided || r.hit[self.them] {
+        if let Some(kind) = r.won {
+            return Some(format!(
+                "Ballon perce : ta prochaine fleche est {}",
+                kind.name()
+            ));
+        }
+        if r.collided || r.damage.get(self.them).copied().unwrap_or(0) > 0 {
             return None;
         }
         if !r.me_fired {

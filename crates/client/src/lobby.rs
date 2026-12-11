@@ -3,7 +3,7 @@
 
 use crate::net::{Net, NetState};
 use crate::render;
-use ballistic_core::{Mechanic, Rules};
+use ballistic_core::{Mechanic, Rules, MAX_PLAYERS};
 use ballistic_proto::{ClientMsg, ServerMsg};
 use macroquad::prelude::*;
 
@@ -20,10 +20,8 @@ enum Stage {
     /// Dans le salon : on attend l'adversaire et on règle les mécaniques.
     Waiting {
         net: Net,
-        /// Code du salon (connu de celui qui l'a créé).
+        /// Code du salon (reçu à la création, ou tapé pour rejoindre).
         code: Option<String>,
-        /// Notre place : 0 si on a créé le salon, 1 si on l'a rejoint.
-        me: usize,
         /// Dernier état reçu du serveur.
         room: Option<RoomState>,
     },
@@ -33,7 +31,10 @@ enum Stage {
 struct RoomState {
     rules: Rules,
     players: u8,
-    ready: [bool; 2],
+    /// Qui est prêt, dans l'ordre des joueurs présents.
+    ready: Vec<bool>,
+    /// Notre place dans `ready`.
+    you: usize,
 }
 
 /// Ce que l'écran demande à l'application.
@@ -45,6 +46,7 @@ pub enum LobbyOutcome {
         net: Net,
         seed: u64,
         you: usize,
+        players: usize,
         rules: Rules,
         rest: Vec<ServerMsg>,
     },
@@ -114,9 +116,9 @@ impl Lobby {
                 NetState::Connecting => {}
                 NetState::Open => {
                     net.send(first);
-                    let me = match first {
-                        ClientMsg::Create => 0,
-                        _ => 1,
+                    let code = match first {
+                        ClientMsg::Join { code } => Some(code.clone()),
+                        _ => None,
                     };
                     let Stage::Connecting { net, .. } =
                         std::mem::replace(&mut self.stage, Stage::Choose)
@@ -125,8 +127,7 @@ impl Lobby {
                     };
                     self.stage = Stage::Waiting {
                         net,
-                        code: None,
-                        me,
+                        code,
                         room: None,
                     };
                 }
@@ -147,20 +148,20 @@ impl Lobby {
                             mechanics,
                             players,
                             ready,
+                            you,
                         } => {
                             *room = Some(RoomState {
                                 rules: Rules::from_ids(&mechanics),
                                 players,
-                                ready: [
-                                    ready.first().copied().unwrap_or(false),
-                                    ready.get(1).copied().unwrap_or(false),
-                                ],
+                                ready,
+                                you,
                             });
                         }
                         ServerMsg::Start {
                             seed,
                             you,
                             mechanics,
+                            players,
                         } => {
                             let Stage::Waiting { net, .. } =
                                 std::mem::replace(&mut self.stage, Stage::Choose)
@@ -171,6 +172,7 @@ impl Lobby {
                                 net,
                                 seed,
                                 you,
+                                players,
                                 rules: Rules::from_ids(&mechanics),
                                 rest: messages.collect(),
                             };
@@ -190,7 +192,10 @@ impl Lobby {
     /// Dessine l'écran (par-dessus le décor du menu).
     pub fn draw(&mut self) -> LobbyOutcome {
         let c = vec2(screen_width() / 2.0, screen_height() * 0.42);
-        render::centered_text("Duel en ligne", screen_height() * 0.22, 56.0, render::INK);
+        // Dans le salon, le titre remonte pour laisser la place aux cases.
+        let in_room = matches!(self.stage, Stage::Waiting { room: Some(_), .. });
+        let title_y = screen_height() * if in_room { 0.09 } else { 0.22 };
+        render::centered_text("Duel en ligne", title_y, 56.0, render::INK);
         if let Some(error) = &self.error {
             render::centered_text(error, screen_height() * 0.3, 24.0, render::ACCENT);
         }
@@ -230,9 +235,8 @@ impl Lobby {
             Stage::Waiting {
                 net,
                 code,
-                me,
                 room: Some(room),
-            } => draw_room(net, code.as_deref(), *me, room),
+            } => draw_room(net, code.as_deref(), room),
             Stage::Waiting { room: None, .. } => {
                 render::centered_text("Connexion au salon...", c.y, 28.0, render::QUIET);
             }
@@ -243,46 +247,55 @@ impl Lobby {
 
 /// Le salon : code à partager, mécaniques à cocher, bouton « prêt ».
 ///
-/// Les clics partent au serveur, qui renvoie le nouvel état aux deux joueurs :
-/// l'affichage suit toujours ce que le serveur a retenu.
-fn draw_room(net: &Net, code: Option<&str>, me: usize, room: &RoomState) {
+/// Les clics partent au serveur, qui renvoie le nouvel état à tous les
+/// joueurs : l'affichage suit toujours ce que le serveur a retenu.
+fn draw_room(net: &Net, code: Option<&str>, room: &RoomState) {
     let cx = screen_width() / 2.0;
     let h = screen_height();
     let alone = room.players < 2;
-    match (code, alone) {
-        (Some(code), true) => {
+    let top = h * 0.15;
+    let who = format!("{} / {} joueurs", room.players, MAX_PLAYERS);
+    match code {
+        Some(code) => {
             let spaced: String = code.chars().flat_map(|ch| [ch, ' ']).collect();
             render::centered_text(
-                &format!("Code du salon : {}", spaced.trim_end()),
-                h * 0.30,
-                40.0,
+                &format!("Code du salon : {}    ({who})", spaced.trim_end()),
+                top,
+                34.0,
                 render::ACCENT,
             );
         }
-        (Some(code), false) => {
-            render::centered_text(
-                &format!("Salon {code} : ton adversaire est la"),
-                h * 0.30,
-                28.0,
-                render::QUIET,
-            );
-        }
-        (None, _) => {
-            render::centered_text("Tu as rejoint le salon", h * 0.30, 28.0, render::QUIET);
-        }
+        None => render::centered_text(&format!("Dans le salon ({who})"), top, 28.0, render::QUIET),
     }
 
     render::centered_text(
-        "Mecaniques du match (les deux joueurs peuvent changer) :",
-        h * 0.30 + 40.0,
+        "Mecaniques du match (tout le monde peut changer) :",
+        top + 34.0,
         22.0,
         render::QUIET,
     );
-    let top = h * 0.30 + 84.0;
+    // Les cases en colonnes, autant que la largeur le permet.
+    let cols = if screen_width() >= 1260.0 {
+        3
+    } else if screen_width() >= 840.0 {
+        2
+    } else {
+        1
+    };
+    let width = ((screen_width() - 40.0) / cols as f32 - 12.0).min(400.0);
+    let rows = Mechanic::ALL.len().div_ceil(cols);
+    let first = top + 78.0;
     for (i, m) in Mechanic::ALL.into_iter().enumerate() {
+        let (col, row) = (i / rows, i % rows);
+        let x = cx + (col as f32 - (cols as f32 - 1.0) / 2.0) * (width + 12.0);
         let on = room.rules.is_on(m);
-        let at = vec2(cx, top + i as f32 * 66.0);
-        if render::toggle(m.name(), m.description(), on, at, 560.0) {
+        if render::toggle(
+            m.name(),
+            m.description(),
+            on,
+            vec2(x, first + row as f32 * 64.0),
+            width,
+        ) {
             net.send(&ClientMsg::SetMechanic {
                 id: m.id().to_string(),
                 on: !on,
@@ -290,27 +303,43 @@ fn draw_room(net: &Net, code: Option<&str>, me: usize, room: &RoomState) {
         }
     }
 
-    let y = top + Mechanic::ALL.len() as f32 * 66.0 + 20.0;
+    let y = first + rows as f32 * 64.0 + 4.0;
     if alone {
         render::centered_text(
-            "En attente de ton adversaire...",
+            "En attente d'autres joueurs (2 a 4)...",
             y + 10.0,
             24.0,
             render::QUIET,
         );
     } else {
-        let mine = room.ready[me];
+        let mine = room.ready.get(room.you).copied().unwrap_or(false);
         let label = if mine { "Annuler" } else { "Pret !" };
         if render::button(label, vec2(cx, y + 10.0), 320.0) {
             net.send(&ClientMsg::Ready { ready: !mine });
         }
-        let status = match (mine, room.ready[1 - me]) {
-            (true, true) => "C'est parti !",
-            (true, false) => "En attente de ton adversaire...",
-            (false, true) => "Ton adversaire est pret",
-            (false, false) => "Le match commence quand les deux sont prets",
+        let n = room.ready.len();
+        let others_ready = room
+            .ready
+            .iter()
+            .enumerate()
+            .filter(|&(i, &r)| r && i != room.you)
+            .count();
+        let status = if mine && others_ready + 1 == n {
+            "C'est parti !".to_string()
+        } else if n == 2 {
+            match (mine, others_ready == 1) {
+                (true, _) => "En attente de ton adversaire...".to_string(),
+                (false, true) => "Ton adversaire est pret".to_string(),
+                (false, false) => "Le match commence quand les deux sont prets".to_string(),
+            }
+        } else {
+            format!(
+                "Prets : {} / {}. Le match commence quand tout le monde est pret",
+                others_ready + usize::from(mine),
+                n
+            )
         };
-        render::centered_text(status, y + 64.0, 22.0, render::QUIET);
+        render::centered_text(&status, y + 56.0, 22.0, render::QUIET);
     }
     hint("Changer une mecanique annule les \"pret\".    Echap : quitter le salon");
 }

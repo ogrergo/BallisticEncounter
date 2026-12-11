@@ -1,7 +1,7 @@
 //! IA simple : trouve un bon tir, puis ajoute une erreur qui diminue à chaque
 //! tour, comme un joueur qui corrige sa visée.
 
-use crate::{ArrowState, Config, Rng, Shot, Side, World};
+use crate::{ArrowState, Config, Rng, Shot, World};
 
 /// Erreur de départ sur l'angle (radians, écart-type) : environ 6°.
 const START_ANGLE_NOISE: f32 = 0.105;
@@ -50,9 +50,13 @@ impl Ai {
 /// et des flèches plantées, puisqu'elle simule sur le vrai monde.
 pub fn best_shot(world: &World, me: usize, victim: usize, cfg: &Config) -> Shot {
     // Angles mesurés vers l'adversaire, puis retournés si on tire vers la gauche.
-    let to_world = |deg: f32| match world.archers[me].side {
-        Side::Left => deg.to_radians(),
-        Side::Right => (180.0 - deg).to_radians(),
+    let toward_right = world.archers[victim].pos.x >= world.archers[me].pos.x;
+    let to_world = |deg: f32| {
+        if toward_right {
+            deg.to_radians()
+        } else {
+            (180.0 - deg).to_radians()
+        }
     };
 
     let mut best = (f32::INFINITY, 45.0_f32, 1.0_f32);

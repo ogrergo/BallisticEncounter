@@ -136,7 +136,7 @@ fn damage_is_applied_at_end_of_turn() {
     // Touché, mais les PV ne bougent qu'à la fin du tour.
     assert_eq!(w.archers[1].hp, 3);
     assert_eq!(w.pending_damage, vec![0, 1]);
-    w.end_turn();
+    w.end_turn(&cfg);
     assert_eq!(w.archers[1].hp, 2);
 }
 

@@ -1,6 +1,6 @@
-//! Salons : un `Match` à deux joueurs, piloté par une tâche tokio.
+//! Salons : un `Match` de 2 à 4 joueurs, piloté par une tâche tokio.
 
-use ballistic_core::{Config, Match, Mechanic, Phase, Rules};
+use ballistic_core::{Config, Match, Mechanic, Phase, Rules, MAX_PLAYERS};
 use ballistic_proto::{timing, ClientMsg, ServerMsg};
 use rand::Rng;
 use std::collections::HashMap;
@@ -99,7 +99,7 @@ impl Lobby {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Stage {
-    /// Salon avant le match : on attend le second joueur, on règle les
+    /// Salon avant le match : les joueurs arrivent (2 à 4), règlent les
     /// mécaniques, puis chacun se dit prêt.
     Waiting,
     /// Les joueurs règlent leur tir.
@@ -113,15 +113,18 @@ enum Stage {
 struct Room {
     cfg: Config,
     timing: Arc<Timing>,
-    players: [Option<Out>; 2],
+    /// Places du salon. Une connexion garde sa place tant qu'elle est là.
+    slots: [Option<Out>; MAX_PLAYERS],
+    /// Places des joueurs du match en cours, dans l'ordre des archers.
+    order: Vec<usize>,
     game: Option<Match>,
     stage: Stage,
-    /// Joueurs qui ont demandé une revanche (match fini seulement).
-    rematch: [bool; 2],
+    /// Joueurs du match qui ont demandé une revanche (match fini seulement).
+    rematch: Vec<bool>,
     /// Mécaniques choisies dans le salon.
     rules: Rules,
-    /// Joueurs prêts à lancer le match (salon seulement).
-    ready: [bool; 2],
+    /// Places prêtes à lancer le match (salon seulement).
+    ready: [bool; MAX_PLAYERS],
     /// Prochaine échéance (fin du chrono, fin de l'affichage, attente trop longue).
     deadline: Option<Instant>,
 }
@@ -129,15 +132,18 @@ struct Room {
 impl Room {
     fn new(first: Out, timing: Arc<Timing>) -> Self {
         let deadline = Some(Instant::now() + timing.waiting_timeout);
+        let mut slots: [Option<Out>; MAX_PLAYERS] = Default::default();
+        slots[0] = Some(first);
         Self {
             cfg: Config::default(),
             timing,
-            players: [Some(first), None],
+            slots,
+            order: Vec::new(),
             game: None,
             stage: Stage::Waiting,
-            rematch: [false; 2],
+            rematch: Vec::new(),
             rules: Rules::default(),
-            ready: [false; 2],
+            ready: [false; MAX_PLAYERS],
             deadline,
         }
     }
@@ -165,75 +171,123 @@ impl Room {
         }
     }
 
-    fn send(&self, player: usize, msg: ServerMsg) {
-        if let Some(out) = &self.players[player] {
+    /// Places occupées, dans l'ordre.
+    fn present(&self) -> Vec<usize> {
+        (0..MAX_PLAYERS)
+            .filter(|&s| self.slots[s].is_some())
+            .collect()
+    }
+
+    fn send_slot(&self, slot: usize, msg: ServerMsg) {
+        if let Some(out) = &self.slots[slot] {
             let _ = out.send(msg);
         }
     }
 
+    /// Envoie au joueur `player` du match.
+    fn send(&self, player: usize, msg: ServerMsg) {
+        if let Some(&slot) = self.order.get(player) {
+            self.send_slot(slot, msg);
+        }
+    }
+
     fn broadcast(&self, msg: ServerMsg) {
-        for p in 0..2 {
-            self.send(p, msg.clone());
+        for slot in 0..MAX_PLAYERS {
+            self.send_slot(slot, msg.clone());
         }
     }
 
     /// Envoie l'état du salon aux joueurs présents.
     fn send_room(&self) {
-        self.broadcast(ServerMsg::Room {
-            mechanics: self.rules.ids(),
-            players: self.players.iter().flatten().count() as u8,
-            ready: self.ready.to_vec(),
-        });
+        let present = self.present();
+        let ready: Vec<bool> = present.iter().map(|&s| self.ready[s]).collect();
+        for (you, &slot) in present.iter().enumerate() {
+            self.send_slot(
+                slot,
+                ServerMsg::Room {
+                    mechanics: self.rules.ids(),
+                    players: present.len() as u8,
+                    ready: ready.clone(),
+                    you,
+                },
+            );
+        }
+    }
+
+    /// Joueur du match assis à la place `slot`.
+    fn player_of(&self, slot: usize) -> Option<usize> {
+        self.order.iter().position(|&s| s == slot)
     }
 
     /// Traite un évènement ; renvoie `false` quand le salon doit fermer.
     fn on_event(&mut self, event: RoomEvent) -> bool {
         match event {
             RoomEvent::Join { out, reply } => {
-                if self.stage != Stage::Waiting || self.players[1].is_some() {
+                let free = (0..MAX_PLAYERS).find(|&s| self.slots[s].is_none());
+                let Some(slot) = free.filter(|_| self.stage == Stage::Waiting) else {
                     let _ = reply.send(Err("Salon plein".into()));
                     return true;
-                }
-                self.players[1] = Some(out);
-                let _ = reply.send(Ok(1));
-                // Plus d'expiration : les deux joueurs règlent le salon.
+                };
+                self.slots[slot] = Some(out);
+                let _ = reply.send(Ok(slot));
+                // Plus d'expiration : les joueurs règlent le salon.
                 self.deadline = None;
-                self.ready = [false; 2];
+                self.ready = [false; MAX_PLAYERS];
                 self.send_room();
             }
-            RoomEvent::Msg { player, msg } => match (self.stage, msg) {
+            RoomEvent::Msg { player: slot, msg } => match (self.stage, msg) {
                 (Stage::Waiting, ClientMsg::SetMechanic { id, on }) => {
                     if let Some(m) = Mechanic::from_id(&id) {
                         if self.rules.is_on(m) != on {
                             self.rules.set(m, on);
                             // Les règles ont changé : chacun doit revalider.
-                            self.ready = [false; 2];
+                            self.ready = [false; MAX_PLAYERS];
                         }
                     }
                     self.send_room();
                 }
-                (Stage::Waiting, ClientMsg::Ready { ready }) if self.players[1].is_some() => {
-                    self.ready[player] = ready;
+                (Stage::Waiting, ClientMsg::Ready { ready }) if self.present().len() >= 2 => {
+                    self.ready[slot] = ready;
                     self.send_room();
-                    if self.ready == [true; 2] {
+                    if self.present().iter().all(|&s| self.ready[s]) {
                         self.start_match();
                     }
                 }
-                (Stage::Preparing, ClientMsg::Shot { shot }) => self.on_shot(player, shot),
+                (Stage::Preparing, ClientMsg::Shot { shot }) => {
+                    if let Some(player) = self.player_of(slot) {
+                        self.on_shot(player, shot);
+                    }
+                }
                 // Accepté dès que le match est fini, même pendant l'affichage du dernier tour.
                 (_, ClientMsg::Rematch) if self.match_over() => {
-                    self.rematch[player] = true;
-                    if self.stage == Stage::Over && self.rematch == [true; 2] {
+                    if let Some(player) = self.player_of(slot) {
+                        self.rematch[player] = true;
+                    }
+                    if self.stage == Stage::Over && self.rematch.iter().all(|&r| r) {
                         self.start_match();
                     }
                 }
                 // Tir hors délai, revanche en cours de match… : ignoré.
                 _ => {}
             },
-            RoomEvent::Left { player } => {
-                self.players[player] = None;
-                self.send(1 - player, ServerMsg::OpponentLeft);
-                return false;
+            RoomEvent::Left { player: slot } => {
+                self.slots[slot] = None;
+                if self.stage == Stage::Waiting {
+                    // Avant le match, le salon reste ouvert aux autres.
+                    let present = self.present();
+                    if present.is_empty() {
+                        return false;
+                    }
+                    self.ready = [false; MAX_PLAYERS];
+                    if present.len() < 2 {
+                        self.deadline = Some(Instant::now() + self.timing.waiting_timeout);
+                    }
+                    self.send_room();
+                } else {
+                    // Pendant le match, le départ d'un joueur ferme le salon.
+                    self.broadcast(ServerMsg::OpponentLeft);
+                    return false;
+                }
             }
         }
         true
@@ -243,12 +297,9 @@ impl Room {
         match self.stage {
             // Personne n'est venu : on ferme.
             Stage::Waiting => {
-                self.send(
-                    0,
-                    ServerMsg::Error {
-                        message: "Personne n'a rejoint le salon".into(),
-                    },
-                );
+                self.broadcast(ServerMsg::Error {
+                    message: "Personne n'a rejoint le salon".into(),
+                });
                 return false;
             }
             Stage::Preparing => self.resolve(),
@@ -267,16 +318,22 @@ impl Room {
 
     fn start_match(&mut self) {
         let seed: u64 = rand::rng().random();
-        self.rematch = [false; 2];
-        self.cfg = self.rules.config();
+        // Revanche : les mêmes joueurs, dans le même ordre.
+        if self.stage == Stage::Waiting {
+            self.order = self.present();
+        }
+        let n = self.order.len();
+        self.rematch = vec![false; n];
+        self.cfg = self.rules.config_for(n);
         self.game = Some(Match::new(seed, &self.cfg));
-        for you in 0..2 {
+        for you in 0..n {
             self.send(
                 you,
                 ServerMsg::Start {
                     seed,
                     you,
                     mechanics: self.rules.ids(),
+                    players: n,
                 },
             );
         }
@@ -306,7 +363,9 @@ impl Room {
         };
         game.submit(player, clamped);
         if first && game.shots[player].is_some() {
-            self.send(1 - player, ServerMsg::OpponentReady);
+            for other in (0..self.order.len()).filter(|&p| p != player) {
+                self.send(other, ServerMsg::OpponentReady { player });
+            }
         }
         let game = self.game.as_ref().expect("match en cours");
         let all_in = game
@@ -350,7 +409,7 @@ impl Room {
             }
             Phase::MatchOver { .. } => {
                 self.stage = Stage::Over;
-                if self.rematch == [true; 2] {
+                if self.rematch.iter().all(|&r| r) {
                     self.start_match();
                 }
             }

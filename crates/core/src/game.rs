@@ -36,7 +36,7 @@ pub struct Match {
 }
 
 impl Match {
-    /// Nouveau match à deux joueurs.
+    /// Nouveau match à `cfg.players` joueurs.
     pub fn new(seed: u64, cfg: &Config) -> Self {
         let world = World::duel(round_seed(seed, 0), cfg);
         let n = world.archers.len();
@@ -122,6 +122,8 @@ impl Match {
                 Some(w) if self.scores[w] >= cfg.rounds_to_win => Phase::MatchOver { winner: w },
                 _ => Phase::RoundOver { winner },
             };
+        } else {
+            self.world.new_turn(self.turn, cfg);
         }
         Some(result)
     }

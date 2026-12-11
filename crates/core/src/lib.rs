@@ -17,9 +17,13 @@ mod world;
 
 pub use ai::{best_shot, Ai};
 pub use config::Config;
+pub use config::MAX_PLAYERS;
 pub use game::{Match, Phase};
 pub use geom::{Aabb, Vec2};
 pub use rng::Rng;
 pub use rules::{Mechanic, Rules};
 pub use terrain::Terrain;
-pub use world::{Archer, Arrow, ArrowState, BowPose, Event, Shot, Side, Target, TurnResult, World};
+pub use world::{
+    Archer, Arrow, ArrowKind, ArrowState, Balloon, BowPose, Event, Obstacle, ObstacleLook, Shot,
+    Side, Target, TurnResult, Volley, World, EXPLOSION_RADIUS,
+};

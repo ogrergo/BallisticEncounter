@@ -5,7 +5,7 @@
 //! déterministe. Pour en ajouter une : une variante dans [`Mechanic`], son
 //! texte, et son effet dans [`Rules::config`].
 
-use crate::Config;
+use crate::{ArrowKind, Config};
 
 /// Une mécanique qu'on peut activer ou non.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,15 +18,45 @@ pub enum Mechanic {
     SuddenDeath,
     /// La trajectoire prévue s'affiche pendant la visée.
     AimPreview,
+    /// Seul le début de la trajectoire s'affiche pendant la visée.
+    ShortPreview,
+    /// Le vent change à chaque tour (active le vent).
+    WindPerTurn,
+    /// Des zones de roche renvoient les flèches au lieu de les planter.
+    RockBounce,
+    /// Rochers, murs et arbres entre les archers.
+    Obstacles,
+    /// Une seconde flèche part 0,3 s après la première, avec le même réglage.
+    DoubleShot,
+    /// Flèche lourde : plus lente, 2 dégâts.
+    HeavyArrow,
+    /// Flèche explosive : dégâts autour du point d'impact.
+    ExplosiveArrow,
+    /// Flèche de téléportation : le tireur apparaît où elle se plante.
+    TeleportArrow,
+    /// Flèche rebondissante : rebondit sur le sol et les obstacles.
+    BouncyArrow,
+    /// Ballons à percer : ils donnent une flèche spéciale.
+    Balloons,
 }
 
 impl Mechanic {
     /// Toutes les mécaniques, dans l'ordre d'affichage du salon.
-    pub const ALL: [Mechanic; 4] = [
+    pub const ALL: [Mechanic; 14] = [
         Mechanic::Wind,
+        Mechanic::WindPerTurn,
         Mechanic::LowGravity,
+        Mechanic::RockBounce,
+        Mechanic::Obstacles,
         Mechanic::SuddenDeath,
+        Mechanic::DoubleShot,
         Mechanic::AimPreview,
+        Mechanic::ShortPreview,
+        Mechanic::HeavyArrow,
+        Mechanic::ExplosiveArrow,
+        Mechanic::TeleportArrow,
+        Mechanic::BouncyArrow,
+        Mechanic::Balloons,
     ];
 
     /// Identifiant stable, utilisé sur le réseau.
@@ -36,6 +66,16 @@ impl Mechanic {
             Mechanic::LowGravity => "low_gravity",
             Mechanic::SuddenDeath => "sudden_death",
             Mechanic::AimPreview => "aim_preview",
+            Mechanic::ShortPreview => "short_preview",
+            Mechanic::WindPerTurn => "wind_per_turn",
+            Mechanic::RockBounce => "rock_bounce",
+            Mechanic::Obstacles => "obstacles",
+            Mechanic::DoubleShot => "double_shot",
+            Mechanic::HeavyArrow => "heavy_arrow",
+            Mechanic::ExplosiveArrow => "explosive_arrow",
+            Mechanic::TeleportArrow => "teleport_arrow",
+            Mechanic::BouncyArrow => "bouncy_arrow",
+            Mechanic::Balloons => "balloons",
         }
     }
 
@@ -50,16 +90,47 @@ impl Mechanic {
             Mechanic::LowGravity => "Gravite faible",
             Mechanic::SuddenDeath => "Mort subite",
             Mechanic::AimPreview => "Apercu de trajectoire",
+            Mechanic::ShortPreview => "Apercu court",
+            Mechanic::WindPerTurn => "Vent tournant",
+            Mechanic::RockBounce => "Roche",
+            Mechanic::Obstacles => "Obstacles",
+            Mechanic::DoubleShot => "Deux fleches",
+            Mechanic::HeavyArrow => "Fleche lourde",
+            Mechanic::ExplosiveArrow => "Fleche explosive",
+            Mechanic::TeleportArrow => "Fleche teleportation",
+            Mechanic::BouncyArrow => "Fleche rebondissante",
+            Mechanic::Balloons => "Ballons bonus",
         }
     }
 
     /// Une ligne d'explication, affichée sous le nom.
     pub fn description(self) -> &'static str {
         match self {
-            Mechanic::Wind => "Un vent different a chaque manche pousse les fleches",
-            Mechanic::LowGravity => "Gravite divisee par deux : tirs plus longs",
-            Mechanic::SuddenDeath => "1 PV : la premiere touche gagne la manche",
-            Mechanic::AimPreview => "La trajectoire s'affiche pendant la visee",
+            Mechanic::Wind => "Un vent different a chaque manche",
+            Mechanic::WindPerTurn => "Le vent change a chaque tour",
+            Mechanic::LowGravity => "Gravite divisee par deux",
+            Mechanic::RockBounce => "Les fleches rebondissent sur la roche",
+            Mechanic::Obstacles => "Rochers, murs et arbres",
+            Mechanic::SuddenDeath => "1 PV : premiere touche gagnante",
+            Mechanic::DoubleShot => "Une 2e fleche part 0,3 s apres",
+            Mechanic::AimPreview => "Trajectoire affichee en visant",
+            Mechanic::ShortPreview => "Debut de la trajectoire seulement",
+            Mechanic::HeavyArrow => "Plus lente, enleve 2 PV",
+            Mechanic::ExplosiveArrow => "Degats autour de l'impact",
+            Mechanic::TeleportArrow => "Tu apparais ou elle se plante",
+            Mechanic::BouncyArrow => "Rebondit sur sol et obstacles",
+            Mechanic::Balloons => "Perce-les : fleche speciale",
+        }
+    }
+
+    /// Flèche spéciale apportée par la mécanique, s'il y en a une.
+    pub fn arrow_kind(self) -> Option<ArrowKind> {
+        match self {
+            Mechanic::HeavyArrow => Some(ArrowKind::Heavy),
+            Mechanic::ExplosiveArrow => Some(ArrowKind::Explosive),
+            Mechanic::TeleportArrow => Some(ArrowKind::Teleport),
+            Mechanic::BouncyArrow => Some(ArrowKind::Bouncy),
+            _ => None,
         }
     }
 
@@ -106,12 +177,40 @@ impl Rules {
         rules
     }
 
-    /// Configuration du match avec ces mécaniques.
+    /// Configuration d'un duel avec ces mécaniques.
     pub fn config(&self) -> Config {
-        let mut cfg = Config::default();
-        if self.is_on(Mechanic::Wind) {
+        self.config_for(2)
+    }
+
+    /// Configuration d'un match à `players` archers avec ces mécaniques.
+    ///
+    /// Flèches spéciales : sans ballons, toutes les flèches d'une manche ont
+    /// un pouvoir tiré parmi celles cochées (« flèche absolue ») ; avec les
+    /// ballons, ce sont les flèches qu'ils donnent (toutes si aucune cochée).
+    pub fn config_for(&self, players: usize) -> Config {
+        let mut cfg = Config::default().with_players(players);
+        if self.is_on(Mechanic::Wind) || self.is_on(Mechanic::WindPerTurn) {
             cfg.wind_max = WIND_MAX;
         }
+        if self.is_on(Mechanic::ShortPreview) {
+            cfg.short_preview = SHORT_PREVIEW;
+        }
+        if self.is_on(Mechanic::WindPerTurn) {
+            cfg.wind_per_turn = true;
+        }
+        if self.is_on(Mechanic::RockBounce) {
+            cfg.rock_zones = ROCK_ZONES;
+        }
+        if self.is_on(Mechanic::Obstacles) {
+            cfg.obstacles = OBSTACLES;
+        }
+        if self.is_on(Mechanic::DoubleShot) {
+            cfg.arrows_per_turn = 2;
+        }
+        if self.is_on(Mechanic::Balloons) {
+            cfg.balloons = BALLOONS;
+        }
+        cfg.arsenal = self.enabled().filter_map(Mechanic::arrow_kind).collect();
         if self.is_on(Mechanic::LowGravity) {
             cfg.gravity *= 0.5;
         }
@@ -127,6 +226,14 @@ impl Rules {
 
 /// Vent le plus fort (m/s² d'accélération horizontale sur les flèches).
 const WIND_MAX: f32 = 2.5;
+/// Durée de vol montrée par l'aperçu court (s).
+const SHORT_PREVIEW: f32 = 0.6;
+/// Zones de roche par manche.
+const ROCK_ZONES: u32 = 3;
+/// Obstacles par manche.
+const OBSTACLES: u32 = 2;
+/// Ballons en l'air en même temps.
+const BALLOONS: u32 = 2;
 
 #[cfg(test)]
 mod tests {
@@ -150,5 +257,27 @@ mod tests {
         let mut rules = Rules::default();
         rules.set(Mechanic::SuddenDeath, true);
         assert_eq!(rules.config().archer_hp, 1);
+    }
+
+    #[test]
+    fn every_mechanic_changes_the_config() {
+        for m in Mechanic::ALL {
+            let mut rules = Rules::default();
+            rules.set(m, true);
+            assert_ne!(rules.config(), Config::default(), "{m:?}");
+            assert_eq!(Mechanic::from_id(m.id()), Some(m));
+        }
+    }
+
+    #[test]
+    fn special_arrows_fill_the_arsenal() {
+        let mut rules = Rules::default();
+        rules.set(Mechanic::HeavyArrow, true);
+        rules.set(Mechanic::BouncyArrow, true);
+        assert_eq!(
+            rules.config().arsenal,
+            vec![ArrowKind::Heavy, ArrowKind::Bouncy]
+        );
+        assert!(rules.config_for(4).map_width > rules.config().map_width);
     }
 }

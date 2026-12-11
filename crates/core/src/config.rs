@@ -1,3 +1,5 @@
+use crate::ArrowKind;
+
 /// Réglages du jeu. Unités : mètres, secondes, axe Y vers le haut.
 ///
 /// Toutes les constantes d'équilibrage sont ici, pour pouvoir régler le jeu
@@ -63,6 +65,29 @@ pub struct Config {
     pub wind_max: f32,
     /// Affiche la trajectoire prévue pendant la visée.
     pub aim_preview: bool,
+    /// Aperçu limité : durée de vol montrée pendant la visée (s), 0 = pas d'aperçu
+    /// limité. `aim_preview` (aperçu complet) l'emporte.
+    pub short_preview: f32,
+    /// Le vent est tiré à nouveau à chaque tour (sinon une fois par manche).
+    pub wind_per_turn: bool,
+
+    /// Nombre d'archers dans un match (2 à 4).
+    pub players: usize,
+    /// Flèches tirées par archer et par tour, avec le même réglage.
+    pub arrows_per_turn: u32,
+    /// Écart entre deux flèches d'une même rafale (s).
+    pub volley_delay: f32,
+
+    /// Zones de roche par manche : les flèches y rebondissent au lieu de se planter.
+    pub rock_zones: u32,
+    /// Obstacles (rochers, murs, arbres) posés entre les archers à chaque manche.
+    pub obstacles: u32,
+    /// Ballons en l'air : les percer donne une flèche spéciale pour le tir suivant.
+    pub balloons: u32,
+    /// Flèches spéciales du match. Sans ballons, toutes les flèches d'une manche
+    /// ont le même pouvoir, tiré dans cette liste (mode « flèche absolue ») ;
+    /// avec des ballons, ce sont les flèches qu'ils donnent (toutes si vide).
+    pub arsenal: Vec<ArrowKind>,
 }
 
 impl Default for Config {
@@ -98,6 +123,17 @@ impl Default for Config {
 
             wind_max: 0.0,
             aim_preview: false,
+            short_preview: 0.0,
+            wind_per_turn: false,
+
+            players: 2,
+            arrows_per_turn: 1,
+            volley_delay: 0.3,
+
+            rock_zones: 0,
+            obstacles: 0,
+            balloons: 0,
+            arsenal: Vec::new(),
         }
     }
 }
@@ -108,4 +144,20 @@ impl Config {
         let p = power.clamp(0.0, 1.0);
         self.arrow_speed_min + (self.arrow_speed_max - self.arrow_speed_min) * p
     }
+
+    /// Même configuration pour `players` archers : la carte s'élargit au-delà
+    /// de deux pour garder de la place entre eux.
+    pub fn with_players(mut self, players: usize) -> Self {
+        let players = players.clamp(1, MAX_PLAYERS);
+        self.players = players;
+        if players > 2 {
+            self.map_width += EXTRA_WIDTH_PER_PLAYER * (players - 2) as f32;
+        }
+        self
+    }
 }
+
+/// Archers au plus dans un match.
+pub const MAX_PLAYERS: usize = 4;
+/// Largeur ajoutée à la carte par archer au-delà de deux (m).
+const EXTRA_WIDTH_PER_PLAYER: f32 = 45.0;
