@@ -166,6 +166,9 @@ pub struct World {
     /// Dégâts reçus pendant le tour en cours, appliqués par [`World::end_turn`].
     pub pending_damage: Vec<u8>,
     pub tick: u64,
+    /// Vent de la manche : accélération horizontale des flèches en vol (m/s²,
+    /// positif vers la droite).
+    pub wind: f32,
 }
 
 impl World {
@@ -199,7 +202,13 @@ impl World {
         let mut rng = Rng::new(seed);
         let terrain = Terrain::generate(&mut rng, cfg);
         let (left_x, right_x) = place_pair(&mut rng, cfg);
-        Self::duel_on(seed, terrain, left_x, right_x, cfg)
+        let mut world = Self::duel_on(seed, terrain, left_x, right_x, cfg);
+        if cfg.wind_max > 0.0 {
+            // Tirage à part : le terrain et les positions restent ceux de la graine.
+            let mut wind_rng = Rng::new(seed ^ 0x57_1D_57_1D);
+            world.wind = wind_rng.range(-cfg.wind_max, cfg.wind_max);
+        }
+        world
     }
 
     /// Duel sur un terrain donné (utile pour les tests).
@@ -222,6 +231,7 @@ impl World {
             hits: 0,
             pending_damage: vec![0; n],
             tick: 0,
+            wind: 0.0,
         }
     }
 
@@ -282,6 +292,23 @@ impl World {
         }
     }
 
+    /// Trajet prévu d'un tir de `owner`, de l'arc jusqu'au premier impact,
+    /// sur une copie du monde (pour l'aperçu de trajectoire).
+    pub fn predict(&self, owner: usize, shot: Shot, cfg: &Config) -> Vec<Vec2> {
+        let mut sim = self.clone();
+        sim.arrows.retain(|a| a.state == ArrowState::Stuck);
+        let i = sim.fire(owner, shot, cfg);
+        let mut points = vec![sim.arrows[i].pos];
+        for _ in 0..60 * 20 {
+            sim.step(cfg);
+            points.push(sim.arrows[i].pos);
+            if !sim.arrows[i].is_moving() {
+                break;
+            }
+        }
+        points
+    }
+
     /// Avance la simulation d'un pas `cfg.dt`.
     pub fn step(&mut self, cfg: &Config) -> Vec<Event> {
         let mut events = Vec::new();
@@ -293,8 +320,15 @@ impl World {
             .iter()
             .map(|a| {
                 a.is_moving().then(|| {
+                    // Le vent ne pousse que les flèches en vol : une flèche
+                    // qui tombe après un choc tombe droit.
+                    let wind = if a.state == ArrowState::Flying {
+                        self.wind
+                    } else {
+                        0.0
+                    };
                     // Euler semi-implicite : vitesse d'abord, puis position.
-                    let vel = a.vel + Vec2::new(0.0, -cfg.gravity * cfg.dt);
+                    let vel = a.vel + Vec2::new(wind * cfg.dt, -cfg.gravity * cfg.dt);
                     (vel, a.pos + vel * cfg.dt)
                 })
             })
@@ -758,6 +792,61 @@ mod tests {
             assert_eq!(x.pos.x.to_bits(), y.pos.x.to_bits());
             assert_eq!(x.pos.y.to_bits(), y.pos.y.to_bits());
         }
+    }
+
+    #[test]
+    fn wind_pushes_arrows_downwind() {
+        let cfg = Config {
+            map_width: 200.0,
+            ..Config::default()
+        };
+        let shot = Shot {
+            angle: FRAC_PI_4,
+            power: 0.8,
+        };
+        let landing = |wind: f32| {
+            let mut w = flat_world(&cfg, 199.0);
+            w.wind = wind;
+            w.fire(0, shot, &cfg);
+            run(&mut w, &cfg);
+            w.arrows[0].pos.x
+        };
+        let calm = landing(0.0);
+        assert!(landing(2.0) > calm + 1.0);
+        assert!(landing(-2.0) < calm - 1.0);
+    }
+
+    #[test]
+    fn duel_wind_is_random_but_keeps_the_map() {
+        let calm = Config::default();
+        let windy = Config {
+            wind_max: 2.5,
+            ..Config::default()
+        };
+        let winds: Vec<f32> = (0..20).map(|s| World::duel(s, &windy).wind).collect();
+        assert!(winds.iter().all(|w| w.abs() <= 2.5));
+        assert!(winds.iter().any(|&w| w > 0.5) && winds.iter().any(|&w| w < -0.5));
+        let (a, b) = (World::duel(7, &calm), World::duel(7, &windy));
+        assert_eq!(a.terrain, b.terrain);
+        assert_eq!(a.archers, b.archers);
+        assert_eq!(a.wind, 0.0);
+    }
+
+    #[test]
+    fn prediction_matches_the_real_shot() {
+        let cfg = Config {
+            wind_max: 2.5,
+            ..Config::default()
+        };
+        let mut w = World::duel(5, &cfg);
+        let shot = Shot {
+            angle: 0.6,
+            power: 0.7,
+        };
+        let path = w.predict(0, shot, &cfg);
+        w.fire(0, shot, &cfg);
+        run(&mut w, &cfg);
+        assert_eq!(path.last().copied(), Some(w.arrows[0].pos));
     }
 
     #[test]

@@ -10,7 +10,9 @@ use crate::flight::Flight;
 use crate::net::{Net, NetState};
 use crate::render;
 use crate::view::View;
-use ballistic_core::{Ai, ArrowState, Config, Event, Match, Phase as MatchPhase, Shot, Vec2 as V};
+use ballistic_core::{
+    Ai, ArrowState, Config, Event, Match, Phase as MatchPhase, Rules, Shot, Vec2 as V,
+};
 use ballistic_proto::{timing, ClientMsg, ServerMsg};
 use macroquad::prelude::*;
 use std::collections::VecDeque;
@@ -74,6 +76,8 @@ struct Online {
     opponent_ready: bool,
     /// Revanche demandée.
     rematch_sent: bool,
+    /// Mécaniques du match, choisies dans le salon (gardées pour la revanche).
+    rules: Rules,
 }
 
 pub struct Duel {
@@ -116,12 +120,19 @@ impl Duel {
             ai: Ai::new(seed ^ 0x5EED),
             shot: None,
         };
-        Self::new(seed, 0, opponent, view)
+        Self::new(seed, 0, opponent, Config::default(), view)
     }
 
     /// Partie en ligne, après le message `Start` du serveur. `inbox` contient
     /// les messages déjà reçus après `Start`.
-    pub fn online(net: Net, seed: u64, you: usize, inbox: Vec<ServerMsg>, view: View) -> Self {
+    pub fn online(
+        net: Net,
+        seed: u64,
+        you: usize,
+        rules: Rules,
+        inbox: Vec<ServerMsg>,
+        view: View,
+    ) -> Self {
         let now = get_time();
         let opponent = Opponent::Online(Box::new(Online {
             net,
@@ -129,12 +140,12 @@ impl Duel {
             prep_left: 0.0,
             opponent_ready: false,
             rematch_sent: false,
+            rules,
         }));
-        Self::new(seed, you.min(1), opponent, view)
+        Self::new(seed, you.min(1), opponent, rules.config(), view)
     }
 
-    fn new(seed: u64, me: usize, opponent: Opponent, view: View) -> Self {
-        let cfg = Config::default();
+    fn new(seed: u64, me: usize, opponent: Opponent, cfg: Config, view: View) -> Self {
         let game = Match::new(seed, &cfg);
         let flight = Flight::new(game.world.clone());
         Self {
@@ -429,7 +440,15 @@ impl Duel {
         let Some(online) = self.online_mut() else {
             return;
         };
-        let Some((_, ServerMsg::Start { seed, you })) = online.inbox.pop_front() else {
+        let Some((
+            _,
+            ServerMsg::Start {
+                seed,
+                you,
+                mechanics,
+            },
+        )) = online.inbox.pop_front()
+        else {
             return;
         };
         let Opponent::Online(online) = std::mem::replace(
@@ -442,7 +461,8 @@ impl Duel {
             return;
         };
         let rest: Vec<ServerMsg> = online.inbox.into_iter().map(|(_, m)| m).collect();
-        *self = Self::online(online.net, seed, you, rest, self.view);
+        let rules = Rules::from_ids(&mechanics);
+        *self = Self::online(online.net, seed, you, rules, rest, self.view);
     }
 
     /// Où est retombée notre flèche par rapport à l'adversaire, le long du tir.
@@ -468,6 +488,11 @@ impl Duel {
         render::arrows(&self.flight.displayed_arrows(&self.cfg), &self.cfg, px);
         for &(at, color, age) in &self.impacts {
             render::impact(at, color, age / IMPACT_GROW, px);
+        }
+        if self.cfg.aim_preview && self.phase == Phase::Aiming {
+            if let Some(shot) = self.aim.current().filter(|s| s.power > 0.0) {
+                render::preview(&world.predict(self.me, shot, &self.cfg), px);
+            }
         }
         for (i, archer) in world.archers.iter().enumerate() {
             let shot = match self.phase {
@@ -516,6 +541,7 @@ impl Duel {
         if matches!(self.phase, Phase::Aiming | Phase::WaitTurn) {
             self.draw_timer();
         }
+        self.draw_mechanics();
         if self.phase == Phase::Aiming {
             hint("Clic + glisser vers l'arriere pour viser, relacher pour tirer.   Echap : menu");
         }
@@ -617,6 +643,22 @@ impl Duel {
             if o.opponent_ready {
                 render::centered_text("Adversaire pret", 112.0, 20.0, render::QUIET);
             }
+        }
+    }
+
+    /// Mécaniques actives (en haut à gauche) et vent de la manche (en haut à droite).
+    fn draw_mechanics(&self) {
+        if let Opponent::Online(o) = &self.opponent {
+            for (i, m) in o.rules.enabled().enumerate() {
+                draw_text(m.name(), 20.0, 30.0 + i as f32 * 22.0, 20.0, render::QUIET);
+            }
+        }
+        if self.cfg.wind_max > 0.0 {
+            render::wind(
+                self.flight.world.wind,
+                self.cfg.wind_max,
+                vec2(screen_width() - 110.0, 34.0),
+            );
         }
     }
 

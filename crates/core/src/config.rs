@@ -56,6 +56,12 @@ pub struct Config {
     pub target_half_width: f32,
     /// Hauteur de la cible (m).
     pub target_height: f32,
+
+    /// Vent le plus fort, tiré au sort à chaque manche de duel (m/s²
+    /// d'accélération horizontale). 0 = pas de vent.
+    pub wind_max: f32,
+    /// Affiche la trajectoire prévue pendant la visée.
+    pub aim_preview: bool,
 }
 
 impl Default for Config {
@@ -88,6 +94,9 @@ impl Default for Config {
             target_distance_max: 80.0,
             target_half_width: 0.4,
             target_height: 1.8,
+
+            wind_max: 0.0,
+            aim_preview: false,
         }
     }
 }

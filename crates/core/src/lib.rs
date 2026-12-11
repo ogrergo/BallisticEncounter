@@ -11,6 +11,7 @@ mod config;
 mod game;
 mod geom;
 mod rng;
+mod rules;
 mod terrain;
 mod world;
 
@@ -19,5 +20,6 @@ pub use config::Config;
 pub use game::{Match, Phase};
 pub use geom::{Aabb, Vec2};
 pub use rng::Rng;
+pub use rules::{Mechanic, Rules};
 pub use terrain::Terrain;
 pub use world::{Archer, Arrow, ArrowState, Event, Shot, Side, Target, TurnResult, World};
