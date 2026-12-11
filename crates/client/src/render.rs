@@ -7,7 +7,7 @@ use macroquad::prelude::*;
 
 pub const BACKGROUND: Color = Color::new(0.92, 0.92, 0.89, 1.0);
 pub const INK: Color = Color::new(0.12, 0.12, 0.12, 1.0);
-pub const QUIET: Color = Color::new(0.42, 0.42, 0.40, 1.0);
+pub const QUIET: Color = Color::new(0.30, 0.30, 0.28, 1.0);
 pub const ACCENT: Color = Color::new(0.80, 0.25, 0.15, 1.0);
 const GROUND: Color = Color::new(0.62, 0.60, 0.52, 1.0);
 const ROCK: Color = Color::new(0.45, 0.45, 0.47, 1.0);
@@ -24,6 +24,44 @@ pub fn kind_color(kind: ArrowKind) -> Color {
         ArrowKind::Teleport => Color::new(0.55, 0.30, 0.80, 1.0),
         ArrowKind::Bouncy => Color::new(0.15, 0.60, 0.35, 1.0),
     }
+}
+
+/// Police du jeu : Inter Bold (sous-ensemble latin, licence OFL dans assets/),
+/// bien plus lisible que la police fine par défaut de macroquad.
+static FONT: std::sync::OnceLock<Font> = std::sync::OnceLock::new();
+
+/// Charge la police. À appeler une fois au démarrage, avant tout texte.
+pub fn load_font() {
+    if let Ok(font) = load_ttf_font_from_bytes(include_bytes!("../assets/Inter-Bold.otf")) {
+        let _ = FONT.set(font);
+    }
+}
+
+fn font() -> Option<&'static Font> {
+    FONT.get()
+}
+
+/// Taille d'un texte dans la police du jeu.
+pub fn measure(text: &str, size: f32) -> TextDimensions {
+    measure_text(text, font(), size as u16, 1.0)
+}
+
+/// Texte en coordonnées écran, avec un liseré clair autour des lettres pour qu'il
+/// reste lisible sur le sol, les archers ou les flèches.
+pub fn text(text: &str, x: f32, y: f32, size: f32, color: Color) {
+    let params = |color| TextParams {
+        font: font(),
+        font_size: size as u16,
+        color,
+        ..Default::default()
+    };
+    let r = (size * 0.06).clamp(1.5, 2.5);
+    let halo = Color::new(1.0, 1.0, 1.0, color.a);
+    for i in 0..8 {
+        let a = i as f32 * std::f32::consts::FRAC_PI_4;
+        draw_text_ex(text, x + r * a.cos(), y + r * a.sin(), params(halo));
+    }
+    draw_text_ex(text, x, y, params(color));
 }
 
 /// Épaisseur des traits (m).
@@ -272,8 +310,8 @@ pub fn button(label: &str, center: Vec2, width: f32) -> bool {
     };
     draw_rectangle(rect.x, rect.y, rect.w, rect.h, fill);
     draw_rectangle_lines(rect.x, rect.y, rect.w, rect.h, 2.0, INK);
-    let size = measure_text(label, None, 30, 1.0);
-    draw_text(
+    let size = measure(label, 30.0);
+    text(
         label,
         center.x - size.width / 2.0,
         center.y + size.offset_y / 2.0 - 2.0,
@@ -284,9 +322,9 @@ pub fn button(label: &str, center: Vec2, width: f32) -> bool {
 }
 
 /// Texte centré horizontalement, en coordonnées écran.
-pub fn centered_text(text: &str, y: f32, size: f32, color: Color) {
-    let m = measure_text(text, None, size as u16, 1.0);
-    draw_text(text, (screen_width() - m.width) / 2.0, y, size, color);
+pub fn centered_text(s: &str, y: f32, size: f32, color: Color) {
+    let m = measure(s, size);
+    text(s, (screen_width() - m.width) / 2.0, y, size, color);
 }
 
 /// Cercle qui marque un impact (choc de flèches, archer touché), `t` de 0 à 1
@@ -339,11 +377,11 @@ pub fn toggle(label: &str, detail: &str, on: bool, center: Vec2, width: f32) -> 
         draw_rectangle(bx + 5.0, by + 5.0, size - 10.0, size - 10.0, ACCENT);
     }
     let tx = bx + size + 16.0;
-    draw_text(label, tx, center.y - 4.0, 26.0, INK);
-    draw_text(detail, tx, center.y + 18.0, 18.0, QUIET);
+    text(label, tx, center.y - 4.0, 24.0, INK);
+    text(detail, tx, center.y + 19.0, 17.0, QUIET);
     let state = if on { "OUI" } else { "NON" };
-    let m = measure_text(state, None, 22, 1.0);
-    draw_text(
+    let m = measure(state, 22.0);
+    text(
         state,
         rect.x + rect.w - m.width - 16.0,
         center.y + 7.0,
@@ -362,28 +400,97 @@ pub fn preview(points: &[V], px: f32) {
     }
 }
 
-/// Indicateur de vent en coordonnées écran : une flèche dont la longueur suit
-/// la force, et la valeur.
-pub fn wind(wind: f32, wind_max: f32, center: Vec2) {
-    let label = if wind.abs() < 0.05 {
-        "Vent : calme".to_string()
+/// Force du vent en mots, pour l'indicateur.
+fn wind_word(ratio: f32) -> &'static str {
+    match ratio {
+        r if r < 0.02 => "calme",
+        r if r < 0.35 => "faible",
+        r if r < 0.7 => "moyen",
+        _ => "fort",
+    }
+}
+
+/// Indicateur de vent en coordonnées écran, ancré en haut à droite : un
+/// cartouche avec la force en mots et en chiffre, et une grosse flèche dont la
+/// longueur suit la force.
+pub fn wind(wind: f32, wind_max: f32, top_right: Vec2) {
+    let ratio = (wind.abs() / wind_max.max(0.01)).min(1.0);
+    let (w, h) = (230.0, 92.0);
+    let (x, y) = (top_right.x - w, top_right.y);
+    draw_rectangle(x, y, w, h, WHITE);
+    draw_rectangle_lines(x, y, w, h, 3.0, INK);
+
+    let title = if ratio < 0.02 {
+        "VENT : calme".to_string()
     } else {
-        format!("Vent : {:.1}", wind.abs())
+        format!("VENT : {} ({:.1})", wind_word(ratio), wind.abs())
     };
-    let m = measure_text(&label, None, 20, 1.0);
-    draw_text(&label, center.x - m.width / 2.0, center.y, 20.0, QUIET);
-    if wind.abs() < 0.05 {
+    let m = measure(&title, 22.0);
+    text(&title, x + (w - m.width) / 2.0, y + 28.0, 22.0, INK);
+    if ratio < 0.02 {
         return;
     }
-    let len = 80.0 * (wind.abs() / wind_max.max(0.01)).min(1.0);
+
+    // Flèche épaisse : au moins un quart de la largeur, même par vent faible.
     let dir = wind.signum();
-    let y = center.y + 14.0;
-    let (a, b) = (center.x - dir * len / 2.0, center.x + dir * len / 2.0);
-    draw_line(a, y, b, y, 3.0, ACCENT);
+    let len = 50.0 + 140.0 * ratio;
+    let (cx, cy) = (x + w / 2.0, y + 62.0);
+    let (a, b) = (cx - dir * len / 2.0, cx + dir * len / 2.0);
+    let head = 18.0;
+    let color = ACCENT;
+    draw_line(a, cy, b - dir * head, cy, 10.0, color);
     draw_triangle(
-        vec2(b + dir * 8.0, y),
-        vec2(b - dir * 2.0, y - 6.0),
-        vec2(b - dir * 2.0, y + 6.0),
-        ACCENT,
+        vec2(b, cy),
+        vec2(b - dir * head, cy - 14.0),
+        vec2(b - dir * head, cy + 14.0),
+        color,
     );
+    // Petites barbes à la queue, comme un empennage, pour lire le sens d'un coup d'œil.
+    for k in 0..2 {
+        let tx = a + dir * (6.0 + k as f32 * 10.0);
+        draw_line(tx, cy, tx - dir * 10.0, cy - 12.0, 4.0, color);
+        draw_line(tx, cy, tx - dir * 10.0, cy + 12.0, 4.0, color);
+    }
+}
+
+/// Traînées de vent qui traversent l'écran dans le sens du vent, en coordonnées
+/// écran. Leur nombre, leur longueur et leur vitesse suivent la force. Sans état :
+/// les positions se déduisent de l'heure.
+pub fn wind_streaks(wind: f32, wind_max: f32) {
+    let ratio = (wind.abs() / wind_max.max(0.01)).min(1.0);
+    if ratio < 0.02 {
+        return;
+    }
+    let (sw, sh) = (screen_width(), screen_height());
+    let t = get_time() as f32;
+    let dir = wind.signum();
+    let count = (10.0 + 40.0 * ratio) as usize;
+    // Pseudo-hasard stable par traînée.
+    let hash = |i: usize, k: u32| {
+        let n = (i as u32)
+            .wrapping_mul(2_654_435_761)
+            .wrapping_add(k.wrapping_mul(40_503));
+        let n = (n ^ (n >> 13)).wrapping_mul(1_274_126_177);
+        ((n ^ (n >> 16)) & 0xffff) as f32 / 65535.0
+    };
+    for i in 0..count {
+        let len = (30.0 + 50.0 * hash(i, 1)) * (0.5 + ratio);
+        let speed = (250.0 + 250.0 * hash(i, 2)) * (0.3 + ratio);
+        let span = sw + 2.0 * len;
+        let x = (hash(i, 3) * span + t * speed).rem_euclid(span) - len;
+        let x = if dir > 0.0 { x } else { sw - x };
+        // Légère ondulation verticale.
+        let y = hash(i, 4) * sh * 0.9 + 6.0 * (t * 2.0 + i as f32).sin();
+        // Couleurs opaques : une transparence laisserait voir le blanc de la
+        // page à travers le canevas WebGL.
+        let k = 0.5 + 0.25 * hash(i, 5);
+        let mix = |a: f32, b: f32| a + (b - a) * k;
+        let color = Color::new(
+            mix(BACKGROUND.r, INK.r),
+            mix(BACKGROUND.g, INK.g),
+            mix(BACKGROUND.b, INK.b),
+            1.0,
+        );
+        draw_line(x, y, x - dir * len, y, 2.0, color);
+    }
 }

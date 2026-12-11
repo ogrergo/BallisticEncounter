@@ -155,12 +155,19 @@ impl Training {
             "Entrainement   Touches : {} / {} tirs",
             world.hits, self.shots
         );
-        draw_text(&text, 20.0, 34.0, 28.0, render::INK);
-        draw_text(
-            "Clic + glisser vers l'arriere pour viser, relacher pour tirer.  N : nouvelle carte   R : retirer les fleches   D : debug   Echap : menu",
+        render::text(&text, 20.0, 34.0, 28.0, render::INK);
+        render::text(
+            "Clic + glisser vers l'arriere pour viser, relacher pour tirer.",
+            20.0,
+            screen_height() - 44.0,
+            21.0,
+            render::QUIET,
+        );
+        render::text(
+            "N : nouvelle carte   R : retirer les fleches   D : debug   Echap : menu",
             20.0,
             screen_height() - 18.0,
-            20.0,
+            21.0,
             render::QUIET,
         );
         if let Phase::Result { hit: true, .. } = self.phase {

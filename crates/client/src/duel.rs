@@ -637,14 +637,17 @@ impl Duel {
             Vec::new()
         };
         set_default_camera();
+        if self.cfg.wind_max > 0.0 {
+            render::wind_streaks(self.flight.world.wind, self.cfg.wind_max);
+        }
         for (at, name) in labels {
-            let m = measure_text(&name, None, 22, 1.0);
+            let m = render::measure(&name, 22.0);
             let color = if name == "Toi" {
                 render::ACCENT
             } else {
                 render::INK
             };
-            draw_text(&name, at.x - m.width / 2.0, at.y, 22.0, color);
+            render::text(&name, at.x - m.width / 2.0, at.y, 22.0, color);
         }
         self.draw_hud()
     }
@@ -823,14 +826,14 @@ impl Duel {
     fn draw_mechanics(&self) {
         if let Opponent::Online(o) = &self.opponent {
             for (i, m) in o.rules.enabled().enumerate() {
-                draw_text(m.name(), 20.0, 30.0 + i as f32 * 22.0, 20.0, render::QUIET);
+                render::text(m.name(), 20.0, 32.0 + i as f32 * 26.0, 21.0, render::QUIET);
             }
         }
         if self.cfg.wind_max > 0.0 {
             render::wind(
                 self.flight.world.wind,
                 self.cfg.wind_max,
-                vec2(screen_width() - 110.0, 34.0),
+                vec2(screen_width() - 16.0, 16.0),
             );
         }
     }
@@ -888,5 +891,5 @@ impl Duel {
 
 /// Aide en bas de l'écran.
 fn hint(text: &str) {
-    draw_text(text, 20.0, screen_height() - 18.0, 20.0, render::QUIET);
+    render::text(text, 20.0, screen_height() - 18.0, 21.0, render::QUIET);
 }
