@@ -91,6 +91,10 @@ pub struct Arrow {
     /// Faux tant que la flèche n'est pas sortie de la boîte de son tireur :
     /// elle ne peut pas le toucher au départ.
     pub armed: bool,
+    /// Archer dans lequel la flèche est plantée. Une telle flèche reste
+    /// affichée mais n'arrête plus rien : sinon, plantée en travers du corps,
+    /// elle bloquerait les tirs de l'archer touché.
+    pub in_archer: Option<usize>,
 }
 
 impl Arrow {
@@ -231,6 +235,7 @@ impl World {
             state: ArrowState::Flying,
             owner,
             armed: false,
+            in_archer: None,
         });
         self.arrows.len() - 1
     }
@@ -354,6 +359,7 @@ impl World {
                             Event::HitTarget { arrow: i, at }
                         }
                         Hit::Archer(archer) => {
+                            arrow.in_archer = Some(archer);
                             self.pending_damage[archer] += 1;
                             Event::HitArcher {
                                 arrow: i,
@@ -418,7 +424,7 @@ impl World {
             }
         }
         for (j, other) in self.arrows.iter().enumerate() {
-            if j == me || other.state != ArrowState::Stuck {
+            if j == me || other.state != ArrowState::Stuck || other.in_archer.is_some() {
                 continue;
             }
             if let Some(t) = segment_segment(p0, p1, other.tail(cfg), other.pos) {
@@ -654,6 +660,7 @@ mod tests {
             state: ArrowState::Stuck,
             owner: 0,
             armed: true,
+            in_archer: None,
         });
         // Tir tendu : la flèche passe vers 1 m de haut à x = 10 m.
         w.fire(
