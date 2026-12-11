@@ -183,6 +183,7 @@ fn draw_menu_backdrop(world: &World, view: &View, cfg: &Config) {
 async fn main() {
     // Graine de départ variable d'une session à l'autre.
     let seed = (macroquad::miniquad::date::now() * 1000.0) as u64;
+    render::load_font();
     let mut app = App::new(seed);
     loop {
         app.frame();

@@ -345,5 +345,5 @@ fn draw_room(net: &Net, code: Option<&str>, room: &RoomState) {
 }
 
 fn hint(text: &str) {
-    draw_text(text, 20.0, screen_height() - 18.0, 20.0, render::QUIET);
+    render::text(text, 20.0, screen_height() - 18.0, 21.0, render::QUIET);
 }
