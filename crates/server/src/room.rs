@@ -1,6 +1,6 @@
 //! Salons : un `Match` à deux joueurs, piloté par une tâche tokio.
 
-use ballistic_core::{Config, Match, Phase};
+use ballistic_core::{Config, Match, Mechanic, Phase, Rules};
 use ballistic_proto::{timing, ClientMsg, ServerMsg};
 use rand::Rng;
 use std::collections::HashMap;
@@ -83,6 +83,7 @@ impl Lobby {
         };
         let _ = out.send(ServerMsg::Created { code: code.clone() });
         let room = Room::new(out, timing);
+        room.send_room();
         let lobby = self.clone();
         tokio::spawn(async move {
             room.run(rx).await;
@@ -98,7 +99,8 @@ impl Lobby {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Stage {
-    /// Un seul joueur : on attend le second.
+    /// Salon avant le match : on attend le second joueur, on règle les
+    /// mécaniques, puis chacun se dit prêt.
     Waiting,
     /// Les joueurs règlent leur tir.
     Preparing,
@@ -116,6 +118,10 @@ struct Room {
     stage: Stage,
     /// Joueurs qui ont demandé une revanche (match fini seulement).
     rematch: [bool; 2],
+    /// Mécaniques choisies dans le salon.
+    rules: Rules,
+    /// Joueurs prêts à lancer le match (salon seulement).
+    ready: [bool; 2],
     /// Prochaine échéance (fin du chrono, fin de l'affichage, attente trop longue).
     deadline: Option<Instant>,
 }
@@ -130,6 +136,8 @@ impl Room {
             game: None,
             stage: Stage::Waiting,
             rematch: [false; 2],
+            rules: Rules::default(),
+            ready: [false; 2],
             deadline,
         }
     }
@@ -169,6 +177,15 @@ impl Room {
         }
     }
 
+    /// Envoie l'état du salon aux joueurs présents.
+    fn send_room(&self) {
+        self.broadcast(ServerMsg::Room {
+            mechanics: self.rules.ids(),
+            players: self.players.iter().flatten().count() as u8,
+            ready: self.ready.to_vec(),
+        });
+    }
+
     /// Traite un évènement ; renvoie `false` quand le salon doit fermer.
     fn on_event(&mut self, event: RoomEvent) -> bool {
         match event {
@@ -179,9 +196,29 @@ impl Room {
                 }
                 self.players[1] = Some(out);
                 let _ = reply.send(Ok(1));
-                self.start_match();
+                // Plus d'expiration : les deux joueurs règlent le salon.
+                self.deadline = None;
+                self.ready = [false; 2];
+                self.send_room();
             }
             RoomEvent::Msg { player, msg } => match (self.stage, msg) {
+                (Stage::Waiting, ClientMsg::SetMechanic { id, on }) => {
+                    if let Some(m) = Mechanic::from_id(&id) {
+                        if self.rules.is_on(m) != on {
+                            self.rules.set(m, on);
+                            // Les règles ont changé : chacun doit revalider.
+                            self.ready = [false; 2];
+                        }
+                    }
+                    self.send_room();
+                }
+                (Stage::Waiting, ClientMsg::Ready { ready }) if self.players[1].is_some() => {
+                    self.ready[player] = ready;
+                    self.send_room();
+                    if self.ready == [true; 2] {
+                        self.start_match();
+                    }
+                }
                 (Stage::Preparing, ClientMsg::Shot { shot }) => self.on_shot(player, shot),
                 // Accepté dès que le match est fini, même pendant l'affichage du dernier tour.
                 (_, ClientMsg::Rematch) if self.match_over() => {
@@ -231,9 +268,17 @@ impl Room {
     fn start_match(&mut self) {
         let seed: u64 = rand::rng().random();
         self.rematch = [false; 2];
+        self.cfg = self.rules.config();
         self.game = Some(Match::new(seed, &self.cfg));
         for you in 0..2 {
-            self.send(you, ServerMsg::Start { seed, you });
+            self.send(
+                you,
+                ServerMsg::Start {
+                    seed,
+                    you,
+                    mechanics: self.rules.ids(),
+                },
+            );
         }
         self.start_turn();
     }

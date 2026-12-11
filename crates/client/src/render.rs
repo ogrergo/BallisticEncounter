@@ -196,3 +196,82 @@ pub fn impact(at: V, color: Color, t: f32, px: f32) {
     let r = 0.5 + 0.4 * t.clamp(0.0, 1.0);
     draw_circle_lines(at.x, at.y, r, (px * 2.5).max(LINE), color);
 }
+
+/// Case à cocher avec un titre et une ligne d'explication, en coordonnées
+/// écran. Renvoie vrai si elle est cliquée.
+pub fn toggle(label: &str, detail: &str, on: bool, center: Vec2, width: f32) -> bool {
+    let h = 58.0;
+    let rect = Rect::new(center.x - width / 2.0, center.y - h / 2.0, width, h);
+    let hover = rect.contains(Vec2::from(mouse_position()));
+    let alpha = if hover { 1.0 } else { 0.75 };
+    draw_rectangle(
+        rect.x,
+        rect.y,
+        rect.w,
+        rect.h,
+        Color::new(1.0, 1.0, 1.0, alpha),
+    );
+    draw_rectangle_lines(
+        rect.x,
+        rect.y,
+        rect.w,
+        rect.h,
+        2.0,
+        if on { ACCENT } else { INK },
+    );
+
+    let size = 26.0;
+    let (bx, by) = (rect.x + 16.0, center.y - size / 2.0);
+    draw_rectangle_lines(bx, by, size, size, 2.0, INK);
+    if on {
+        draw_rectangle(bx + 5.0, by + 5.0, size - 10.0, size - 10.0, ACCENT);
+    }
+    let tx = bx + size + 16.0;
+    draw_text(label, tx, center.y - 4.0, 26.0, INK);
+    draw_text(detail, tx, center.y + 18.0, 18.0, QUIET);
+    let state = if on { "OUI" } else { "NON" };
+    let m = measure_text(state, None, 22, 1.0);
+    draw_text(
+        state,
+        rect.x + rect.w - m.width - 16.0,
+        center.y + 7.0,
+        22.0,
+        if on { ACCENT } else { QUIET },
+    );
+    hover && is_mouse_button_pressed(MouseButton::Left)
+}
+
+/// Trajectoire prévue pendant la visée : des points espacés.
+pub fn preview(points: &[V], px: f32) {
+    let r = (LINE * 1.2).max(px * 3.0);
+    let color = Color::new(ACCENT.r, ACCENT.g, ACCENT.b, 0.8);
+    for p in points.iter().step_by(3) {
+        draw_circle(p.x, p.y, r, color);
+    }
+}
+
+/// Indicateur de vent en coordonnées écran : une flèche dont la longueur suit
+/// la force, et la valeur.
+pub fn wind(wind: f32, wind_max: f32, center: Vec2) {
+    let label = if wind.abs() < 0.05 {
+        "Vent : calme".to_string()
+    } else {
+        format!("Vent : {:.1}", wind.abs())
+    };
+    let m = measure_text(&label, None, 20, 1.0);
+    draw_text(&label, center.x - m.width / 2.0, center.y, 20.0, QUIET);
+    if wind.abs() < 0.05 {
+        return;
+    }
+    let len = 80.0 * (wind.abs() / wind_max.max(0.01)).min(1.0);
+    let dir = wind.signum();
+    let y = center.y + 14.0;
+    let (a, b) = (center.x - dir * len / 2.0, center.x + dir * len / 2.0);
+    draw_line(a, y, b, y, 3.0, ACCENT);
+    draw_triangle(
+        vec2(b + dir * 8.0, y),
+        vec2(b - dir * 2.0, y - 6.0),
+        vec2(b - dir * 2.0, y + 6.0),
+        ACCENT,
+    );
+}

@@ -1,7 +1,9 @@
-//! Écrans avant un duel en ligne : créer un salon ou en rejoindre un avec son code.
+//! Écrans avant un duel en ligne : créer un salon ou en rejoindre un avec son
+//! code, puis choisir ensemble les mécaniques du match.
 
 use crate::net::{Net, NetState};
 use crate::render;
+use ballistic_core::{Mechanic, Rules};
 use ballistic_proto::{ClientMsg, ServerMsg};
 use macroquad::prelude::*;
 
@@ -15,8 +17,23 @@ enum Stage {
     Typing { code: String },
     /// Connexion au serveur, puis envoi de `first`.
     Connecting { net: Net, first: ClientMsg },
-    /// Salon créé : on attend l'adversaire.
-    Waiting { net: Net, code: Option<String> },
+    /// Dans le salon : on attend l'adversaire et on règle les mécaniques.
+    Waiting {
+        net: Net,
+        /// Code du salon (connu de celui qui l'a créé).
+        code: Option<String>,
+        /// Notre place : 0 si on a créé le salon, 1 si on l'a rejoint.
+        me: usize,
+        /// Dernier état reçu du serveur.
+        room: Option<RoomState>,
+    },
+}
+
+/// État du salon, tel que le serveur l'envoie.
+struct RoomState {
+    rules: Rules,
+    players: u8,
+    ready: [bool; 2],
 }
 
 /// Ce que l'écran demande à l'application.
@@ -28,6 +45,7 @@ pub enum LobbyOutcome {
         net: Net,
         seed: u64,
         you: usize,
+        rules: Rules,
         rest: Vec<ServerMsg>,
     },
 }
@@ -96,16 +114,27 @@ impl Lobby {
                 NetState::Connecting => {}
                 NetState::Open => {
                     net.send(first);
+                    let me = match first {
+                        ClientMsg::Create => 0,
+                        _ => 1,
+                    };
                     let Stage::Connecting { net, .. } =
                         std::mem::replace(&mut self.stage, Stage::Choose)
                     else {
                         unreachable!()
                     };
-                    self.stage = Stage::Waiting { net, code: None };
+                    self.stage = Stage::Waiting {
+                        net,
+                        code: None,
+                        me,
+                        room: None,
+                    };
                 }
                 NetState::Lost => self.fail("Impossible de joindre le serveur".into()),
             },
-            Stage::Waiting { net, code } => {
+            Stage::Waiting {
+                net, code, room, ..
+            } => {
                 if net.state() == NetState::Lost {
                     self.fail("Connexion au serveur perdue".into());
                     return LobbyOutcome::Continue;
@@ -114,7 +143,25 @@ impl Lobby {
                 while let Some(msg) = messages.next() {
                     match msg {
                         ServerMsg::Created { code: c } => *code = Some(c),
-                        ServerMsg::Start { seed, you } => {
+                        ServerMsg::Room {
+                            mechanics,
+                            players,
+                            ready,
+                        } => {
+                            *room = Some(RoomState {
+                                rules: Rules::from_ids(&mechanics),
+                                players,
+                                ready: [
+                                    ready.first().copied().unwrap_or(false),
+                                    ready.get(1).copied().unwrap_or(false),
+                                ],
+                            });
+                        }
+                        ServerMsg::Start {
+                            seed,
+                            you,
+                            mechanics,
+                        } => {
                             let Stage::Waiting { net, .. } =
                                 std::mem::replace(&mut self.stage, Stage::Choose)
                             else {
@@ -124,6 +171,7 @@ impl Lobby {
                                 net,
                                 seed,
                                 you,
+                                rules: Rules::from_ids(&mechanics),
                                 rest: messages.collect(),
                             };
                         }
@@ -180,30 +228,91 @@ impl Lobby {
                 render::centered_text("Connexion au serveur...", c.y, 28.0, render::QUIET);
             }
             Stage::Waiting {
-                code: Some(code), ..
-            } => {
-                render::centered_text(
-                    "Donne ce code a ton adversaire :",
-                    c.y - 40.0,
-                    28.0,
-                    render::QUIET,
-                );
-                let spaced: String = code.chars().flat_map(|ch| [ch, ' ']).collect();
-                render::centered_text(spaced.trim_end(), c.y + 40.0, 96.0, render::ACCENT);
-                render::centered_text(
-                    "En attente de ton adversaire...",
-                    c.y + 110.0,
-                    24.0,
-                    render::QUIET,
-                );
-                hint("Echap : annuler");
-            }
-            Stage::Waiting { code: None, .. } => {
+                net,
+                code,
+                me,
+                room: Some(room),
+            } => draw_room(net, code.as_deref(), *me, room),
+            Stage::Waiting { room: None, .. } => {
                 render::centered_text("Connexion au salon...", c.y, 28.0, render::QUIET);
             }
         }
         LobbyOutcome::Continue
     }
+}
+
+/// Le salon : code à partager, mécaniques à cocher, bouton « prêt ».
+///
+/// Les clics partent au serveur, qui renvoie le nouvel état aux deux joueurs :
+/// l'affichage suit toujours ce que le serveur a retenu.
+fn draw_room(net: &Net, code: Option<&str>, me: usize, room: &RoomState) {
+    let cx = screen_width() / 2.0;
+    let h = screen_height();
+    let alone = room.players < 2;
+    match (code, alone) {
+        (Some(code), true) => {
+            let spaced: String = code.chars().flat_map(|ch| [ch, ' ']).collect();
+            render::centered_text(
+                &format!("Code du salon : {}", spaced.trim_end()),
+                h * 0.30,
+                40.0,
+                render::ACCENT,
+            );
+        }
+        (Some(code), false) => {
+            render::centered_text(
+                &format!("Salon {code} : ton adversaire est la"),
+                h * 0.30,
+                28.0,
+                render::QUIET,
+            );
+        }
+        (None, _) => {
+            render::centered_text("Tu as rejoint le salon", h * 0.30, 28.0, render::QUIET);
+        }
+    }
+
+    render::centered_text(
+        "Mecaniques du match (les deux joueurs peuvent changer) :",
+        h * 0.30 + 40.0,
+        22.0,
+        render::QUIET,
+    );
+    let top = h * 0.30 + 84.0;
+    for (i, m) in Mechanic::ALL.into_iter().enumerate() {
+        let on = room.rules.is_on(m);
+        let at = vec2(cx, top + i as f32 * 66.0);
+        if render::toggle(m.name(), m.description(), on, at, 560.0) {
+            net.send(&ClientMsg::SetMechanic {
+                id: m.id().to_string(),
+                on: !on,
+            });
+        }
+    }
+
+    let y = top + Mechanic::ALL.len() as f32 * 66.0 + 20.0;
+    if alone {
+        render::centered_text(
+            "En attente de ton adversaire...",
+            y + 10.0,
+            24.0,
+            render::QUIET,
+        );
+    } else {
+        let mine = room.ready[me];
+        let label = if mine { "Annuler" } else { "Pret !" };
+        if render::button(label, vec2(cx, y + 10.0), 320.0) {
+            net.send(&ClientMsg::Ready { ready: !mine });
+        }
+        let status = match (mine, room.ready[1 - me]) {
+            (true, true) => "C'est parti !",
+            (true, false) => "En attente de ton adversaire...",
+            (false, true) => "Ton adversaire est pret",
+            (false, false) => "Le match commence quand les deux sont prets",
+        };
+        render::centered_text(status, y + 64.0, 22.0, render::QUIET);
+    }
+    hint("Changer une mecanique annule les \"pret\".    Echap : quitter le salon");
 }
 
 fn hint(text: &str) {

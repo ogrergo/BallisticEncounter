@@ -4,6 +4,9 @@ Duel d'archers en 2D, vue de côté. Les deux joueurs règlent en secret l'angle
 la force de leur tir, puis les flèches partent en même temps, soumises à la
 gravité. Écrit en Rust, compilé en WebAssembly pour jouer dans le navigateur.
 
+Idées de fonctionnalités, statut de chacune et mécaniques activables dans le
+salon en ligne : [docs/features.md](docs/features.md).
+
 ## Structure
 
 | Dossier | Contenu |

@@ -50,14 +50,23 @@ async fn recv(ws: &mut Ws) -> ServerMsg {
     }
 }
 
-/// Crée un salon avec A, le fait rejoindre par B ; renvoie la graine.
-async fn pair(url: &str) -> (Ws, Ws, u64) {
+fn room(mechanics: &[&str], players: u8, ready: [bool; 2]) -> ServerMsg {
+    ServerMsg::Room {
+        mechanics: mechanics.iter().map(|s| s.to_string()).collect(),
+        players,
+        ready: ready.to_vec(),
+    }
+}
+
+/// A crée un salon, B le rejoint : les deux sont dans le salon.
+async fn join(url: &str) -> (Ws, Ws) {
     let mut a = connect(url).await;
     send(&mut a, ClientMsg::Create).await;
     let ServerMsg::Created { code } = recv(&mut a).await else {
         panic!("Created attendu")
     };
     assert_eq!(code.len(), 4);
+    assert_eq!(recv(&mut a).await, room(&[], 1, [false, false]));
     let mut b = connect(url).await;
     // Le code est insensible à la casse.
     send(
@@ -67,11 +76,95 @@ async fn pair(url: &str) -> (Ws, Ws, u64) {
         },
     )
     .await;
-    let ServerMsg::Start { seed, you: 0 } = recv(&mut a).await else {
+    assert_eq!(recv(&mut a).await, room(&[], 2, [false, false]));
+    assert_eq!(recv(&mut b).await, room(&[], 2, [false, false]));
+    (a, b)
+}
+
+/// Les deux joueurs se disent prêts ; renvoie la graine et les mécaniques.
+async fn start(a: &mut Ws, b: &mut Ws) -> (u64, Vec<String>) {
+    send(a, ClientMsg::Ready { ready: true }).await;
+    let _ = recv(a).await;
+    let _ = recv(b).await;
+    send(b, ClientMsg::Ready { ready: true }).await;
+    let _ = recv(a).await;
+    let _ = recv(b).await;
+    let ServerMsg::Start {
+        seed,
+        you: 0,
+        mechanics,
+    } = recv(a).await
+    else {
         panic!("Start attendu pour A")
     };
-    assert_eq!(recv(&mut b).await, ServerMsg::Start { seed, you: 1 });
+    assert_eq!(
+        recv(b).await,
+        ServerMsg::Start {
+            seed,
+            you: 1,
+            mechanics: mechanics.clone()
+        }
+    );
+    (seed, mechanics)
+}
+
+/// Salon rejoint puis match lancé sans mécanique ; renvoie la graine.
+async fn pair(url: &str) -> (Ws, Ws, u64) {
+    let (mut a, mut b) = join(url).await;
+    let (seed, mechanics) = start(&mut a, &mut b).await;
+    assert!(mechanics.is_empty());
     (a, b, seed)
+}
+
+/// Les mécaniques réglées par l'un sont vues par l'autre, remettent « prêt »
+/// à zéro, et partent dans le `Start`.
+#[tokio::test]
+async fn mechanics_are_shared_in_the_room() {
+    let url = server(1000).await;
+    let (mut a, mut b) = join(&url).await;
+    send(&mut a, ClientMsg::Ready { ready: true }).await;
+    assert_eq!(recv(&mut b).await, room(&[], 2, [true, false]));
+    let _ = recv(&mut a).await;
+
+    send(
+        &mut b,
+        ClientMsg::SetMechanic {
+            id: "sudden_death".into(),
+            on: true,
+        },
+    )
+    .await;
+    let expected = room(&["sudden_death"], 2, [false, false]);
+    assert_eq!(recv(&mut a).await, expected);
+    assert_eq!(recv(&mut b).await, expected);
+
+    // Identifiant inconnu : ignoré.
+    send(
+        &mut a,
+        ClientMsg::SetMechanic {
+            id: "inconnue".into(),
+            on: true,
+        },
+    )
+    .await;
+    assert_eq!(recv(&mut a).await, expected);
+    assert_eq!(recv(&mut b).await, expected);
+
+    let (seed, mechanics) = start(&mut a, &mut b).await;
+    assert_eq!(mechanics, vec!["sudden_death"]);
+
+    // Mort subite : le premier tir au but gagne la manche.
+    let cfg = ballistic_core::Rules::from_ids(&mechanics).config();
+    let local = Match::new(seed, &cfg);
+    assert!(matches!(recv(&mut a).await, ServerMsg::Prepare { .. }));
+    let _ = recv(&mut b).await;
+    let shot: Shot = best_shot(&local.world, 0, 1, &cfg).into();
+    send(&mut a, ClientMsg::Shot { shot }).await;
+    assert_eq!(recv(&mut b).await, ServerMsg::OpponentReady);
+    let ServerMsg::Turn { hp, .. } = recv(&mut a).await else {
+        panic!("Turn attendu")
+    };
+    assert_eq!(hp, vec![1, 0]);
 }
 
 #[tokio::test]

@@ -40,6 +40,11 @@ pub enum ClientMsg {
     Create,
     /// Rejoindre le salon `code`.
     Join { code: String },
+    /// Dans le salon, avant le match : activer ou couper une mécanique
+    /// (identifiant de `ballistic_core::Mechanic`). Remet « prêt » à zéro.
+    SetMechanic { id: String, on: bool },
+    /// Dans le salon : prêt (ou plus) à lancer le match avec ces mécaniques.
+    Ready { ready: bool },
     /// Tir du joueur pour le tour en cours (remplace le précédent).
     Shot { shot: Shot },
     /// Demander une revanche une fois le match fini.
@@ -52,8 +57,23 @@ pub enum ClientMsg {
 pub enum ServerMsg {
     /// Salon créé : le code à donner à l'adversaire.
     Created { code: String },
+    /// État du salon avant le match, envoyé à chaque changement.
+    Room {
+        /// Mécaniques activées (identifiants).
+        mechanics: Vec<String>,
+        /// Joueurs présents (1 ou 2).
+        players: u8,
+        /// Qui est prêt.
+        ready: Vec<bool>,
+    },
     /// Un match commence. `you` : 0 = archer de gauche, 1 = archer de droite.
-    Start { seed: u64, you: usize },
+    /// `mechanics` : les mécaniques activées pour ce match.
+    Start {
+        seed: u64,
+        you: usize,
+        #[serde(default)]
+        mechanics: Vec<String>,
+    },
     /// Début d'un tour : il reste `ms` millisecondes pour tirer.
     Prepare { round: u32, turn: u32, ms: u32 },
     /// L'adversaire a tiré (sans dire comment).
