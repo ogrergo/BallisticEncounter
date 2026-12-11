@@ -187,6 +187,8 @@ async fn main() {
     let mut app = App::new(seed);
     loop {
         app.frame();
+        set_default_camera();
+        render::version();
         next_frame().await;
     }
 }
