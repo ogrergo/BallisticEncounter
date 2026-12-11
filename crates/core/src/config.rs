@@ -34,6 +34,9 @@ pub struct Config {
     /// Demi-épaisseur d'une flèche pour les chocs entre flèches (m) : deux
     /// flèches se percutent quand elles passent à moins de 2 × ce rayon.
     pub arrow_radius: f32,
+    /// Chocs physiques entre flèches : elles rebondissent l'une sur l'autre
+    /// et tournoient. Sinon, elles tombent à la verticale.
+    pub arrow_physics: bool,
 
     /// Hauteur d'un archer (m).
     pub archer_height: f32,
@@ -107,6 +110,7 @@ impl Default for Config {
             arrow_speed_max: 35.0,
             arrow_length: 1.1,
             arrow_radius: 0.08,
+            arrow_physics: true,
 
             archer_height: 1.8,
             archer_half_width: 0.3,
