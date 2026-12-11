@@ -87,6 +87,7 @@ fichier à jour.
 | Pseudo / compte | Par défaut dans le jeu | 💡 Idée | M |  |
 | 3-4 joueurs | Par défaut dans le jeu | ✅ Implémenté | L | Salon de 2 à 4 joueurs : le match part quand tous sont prêts, carte élargie au-delà de deux, chacun pour soi. Un départ en plein match ferme le salon. |
 | Spectateurs | Par défaut dans le jeu | 💡 Idée | M |  |
+| Couleur choisie par chaque joueur | Par défaut dans le jeu | 💡 Idée | S | Dans le salon, chacun choisit sa couleur pour se personnaliser. |
 
 ## Plateformes et présentation
 
