@@ -242,3 +242,31 @@ fn duel_placement_is_valid_for_many_seeds() {
         assert!(w.archers.iter().all(|a| a.hp == cfg.archer_hp));
     }
 }
+
+/// Une flèche plantée dans un archer ne l'empêche pas de tirer : elle ne doit
+/// pas arrêter les flèches qui partent de son arc (bug #12).
+#[test]
+fn an_arrow_stuck_in_an_archer_does_not_block_its_shots() {
+    let cfg = Config::default();
+    let base = flat_duel(&cfg, 20.0, 60.0);
+    for range in [tenths(5.0, 30.0), tenths(60.0, 85.0)] {
+        let hit = find_hit(&base, 0, 1, range, &cfg).expect("aucun tir ne touche");
+        let mut w = base.clone();
+        w.play_turn(&[Some(hit), None], &cfg);
+        let stuck = w.arrows.len() - 1;
+        assert_eq!(w.arrows[stuck].in_archer, Some(1));
+        for degrees in (0..360).step_by(5) {
+            let shot = Shot {
+                angle: (degrees as f32).to_radians(),
+                power: 1.0,
+            };
+            let mut t = w.clone();
+            let result = t.play_turn(&[None, Some(shot)], &cfg);
+            let blocked = result
+                .events
+                .iter()
+                .any(|(_, e)| matches!(e, Event::HitArrow { other, .. } if *other == stuck));
+            assert!(!blocked, "tir à {degrees}° bloqué par la flèche plantée");
+        }
+    }
+}
