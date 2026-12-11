@@ -402,12 +402,7 @@ pub fn preview(points: &[V], px: f32) {
 
 /// Numéro de version, discret, en bas à droite de l'écran.
 pub fn version() {
-    let label = concat!(
-        "v",
-        env!("CARGO_PKG_VERSION"),
-        " \u{b7} ",
-        env!("BALLISTIC_COMMIT")
-    );
+    let label = concat!("v", env!("BALLISTIC_BUILD"));
     let size = 16.0;
     let m = measure(label, size);
     text(
@@ -419,31 +414,12 @@ pub fn version() {
     );
 }
 
-/// Force du vent en mots, pour l'indicateur.
-fn wind_word(ratio: f32) -> &'static str {
-    match ratio {
-        r if r < 0.02 => "calme",
-        r if r < 0.35 => "faible",
-        r if r < 0.7 => "moyen",
-        _ => "fort",
-    }
-}
-
-/// Indicateur de vent en coordonnées écran, ancré en haut à droite, sans cadre :
-/// la force en mots et en chiffre, et une grosse flèche dont la longueur suit la
-/// force.
+/// Indicateur de vent en coordonnées écran, ancré en haut à droite : une grosse
+/// flèche dont la longueur suit la force, sans texte ni cadre.
 pub fn wind(wind: f32, wind_max: f32, top_right: Vec2) {
     let ratio = (wind.abs() / wind_max.max(0.01)).min(1.0);
     let w = 230.0;
     let (x, y) = (top_right.x - w, top_right.y);
-
-    let title = if ratio < 0.02 {
-        "VENT : calme".to_string()
-    } else {
-        format!("VENT : {} ({:.1})", wind_word(ratio), wind.abs())
-    };
-    let m = measure(&title, 22.0);
-    text(&title, x + (w - m.width) / 2.0, y + 28.0, 22.0, INK);
     if ratio < 0.02 {
         return;
     }
@@ -451,7 +427,7 @@ pub fn wind(wind: f32, wind_max: f32, top_right: Vec2) {
     // Flèche épaisse : au moins un quart de la largeur, même par vent faible.
     let dir = wind.signum();
     let len = 50.0 + 140.0 * ratio;
-    let (cx, cy) = (x + w / 2.0, y + 62.0);
+    let (cx, cy) = (x + w / 2.0, y + 30.0);
     let (a, b) = (cx - dir * len / 2.0, cx + dir * len / 2.0);
     let head = 18.0;
     let color = ACCENT;
