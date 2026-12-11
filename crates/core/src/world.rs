@@ -1,4 +1,4 @@
-use crate::geom::{segment_aabb, segment_distance, segment_segment};
+use crate::geom::{segment_aabb, segment_circle, segment_distance, segment_segment};
 use crate::{Aabb, Config, Rng, Terrain, Vec2};
 
 /// Distance épaule-poignée quand le bras est tendu (m).
@@ -10,6 +10,17 @@ const BOW_BEND_POWER: f32 = 0.2;
 const NOCK_GAP: f32 = 0.05;
 /// Recul de la corde à pleine puissance (m).
 const DRAW_LENGTH: f32 = 0.5;
+
+/// Rayon de l'explosion d'une flèche explosive (m), mesuré jusqu'au corps.
+pub const EXPLOSION_RADIUS: f32 = 2.5;
+/// Part de la vitesse gardée à chaque rebond.
+const RESTITUTION: f32 = 0.55;
+/// Sous cette vitesse après un rebond, la flèche se plante (m/s).
+const MIN_BOUNCE_SPEED: f32 = 5.0;
+/// Rebonds au plus par flèche.
+const MAX_BOUNCES: u8 = 4;
+/// Rayon d'un ballon (m).
+const BALLOON_RADIUS: f32 = 0.7;
 
 /// Géométrie de l'arc tendu, partagée entre la physique et le dessin.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -36,6 +47,57 @@ pub struct Shot {
     pub power: f32,
 }
 
+/// Pouvoir d'une flèche.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArrowKind {
+    Normal,
+    /// Plus lente, enlève 2 PV.
+    Heavy,
+    /// Explose à l'impact : 1 PV aux archers proches.
+    Explosive,
+    /// Son tireur apparaît là où elle se plante, à la fin du tour.
+    Teleport,
+    /// Rebondit sur le sol, les obstacles et les flèches plantées.
+    Bouncy,
+}
+
+impl ArrowKind {
+    /// Les flèches spéciales.
+    pub const SPECIALS: [ArrowKind; 4] = [
+        ArrowKind::Heavy,
+        ArrowKind::Explosive,
+        ArrowKind::Teleport,
+        ArrowKind::Bouncy,
+    ];
+
+    /// Nom affiché (sans accents : la police par défaut n'en a pas).
+    pub fn name(self) -> &'static str {
+        match self {
+            ArrowKind::Normal => "Normale",
+            ArrowKind::Heavy => "Lourde",
+            ArrowKind::Explosive => "Explosive",
+            ArrowKind::Teleport => "Teleportation",
+            ArrowKind::Bouncy => "Rebondissante",
+        }
+    }
+
+    /// PV enlevés par une touche directe.
+    pub fn damage(self) -> u8 {
+        match self {
+            ArrowKind::Heavy => 2,
+            _ => 1,
+        }
+    }
+
+    /// Facteur sur la vitesse de départ.
+    pub fn speed_factor(self) -> f32 {
+        match self {
+            ArrowKind::Heavy => 0.75,
+            _ => 1.0,
+        }
+    }
+}
+
 /// Côté de la map où se tient un archer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
@@ -47,9 +109,12 @@ pub enum Side {
 pub struct Archer {
     /// Position des pieds, posés sur le sol.
     pub pos: Vec2,
+    /// Côté vers lequel il regarde au repos : `Left` = il est à gauche et vise à droite.
     pub side: Side,
     /// Points de vie restants.
     pub hp: u8,
+    /// Flèche spéciale gagnée (ballon), tirée au tir suivant.
+    pub special: Option<ArrowKind>,
 }
 
 impl Archer {
@@ -111,6 +176,29 @@ impl Target {
     }
 }
 
+/// Aspect d'un obstacle, pour le dessin. La collision est la même : une boîte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObstacleLook {
+    Rock,
+    Wall,
+    Trunk,
+    Foliage,
+}
+
+/// Obstacle de la carte : les flèches s'y plantent (ou y rebondissent).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Obstacle {
+    pub aabb: Aabb,
+    pub look: ObstacleLook,
+}
+
+/// Ballon en l'air : le percer donne une flèche spéciale à son tireur.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Balloon {
+    pub pos: Vec2,
+    pub radius: f32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArrowState {
     Flying,
@@ -140,6 +228,9 @@ pub struct Arrow {
     /// affichée mais n'arrête plus rien : sinon, plantée en travers du corps,
     /// elle bloquerait les tirs de l'archer touché.
     pub in_archer: Option<usize>,
+    pub kind: ArrowKind,
+    /// Rebonds déjà faits.
+    pub bounces: u8,
 }
 
 impl Arrow {
@@ -177,11 +268,37 @@ pub enum Event {
         other: usize,
         at: Vec2,
     },
+    /// La flèche s'est plantée dans un obstacle.
+    HitObstacle {
+        arrow: usize,
+        at: Vec2,
+    },
     /// Deux flèches en vol se sont percutées : elles tombent toutes les deux.
     ArrowsCollided {
         a: usize,
         b: usize,
         at: Vec2,
+    },
+    /// La flèche a rebondi (roche, ou flèche rebondissante).
+    Bounce {
+        arrow: usize,
+        at: Vec2,
+    },
+    /// Une flèche explosive a explosé.
+    Explosion {
+        arrow: usize,
+        at: Vec2,
+    },
+    /// Un archer est pris dans une explosion (dégâts à la fin du tour).
+    Blasted {
+        archer: usize,
+        at: Vec2,
+    },
+    /// Un ballon est percé : le tireur gagne une flèche spéciale.
+    BalloonPopped {
+        arrow: usize,
+        at: Vec2,
+        kind: ArrowKind,
     },
     OutOfBounds {
         arrow: usize,
@@ -197,6 +314,15 @@ pub struct TurnResult {
     pub hp: Vec<u8>,
 }
 
+/// Flèche d'une rafale qui partira plus tard dans le tour.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Volley {
+    /// Pas de simulation où elle part.
+    pub tick: u64,
+    pub owner: usize,
+    pub shot: Shot,
+}
+
 /// État complet d'une manche : terrain, archers, flèches.
 #[derive(Debug, Clone, PartialEq)]
 pub struct World {
@@ -210,10 +336,19 @@ pub struct World {
     pub hits: u32,
     /// Dégâts reçus pendant le tour en cours, appliqués par [`World::end_turn`].
     pub pending_damage: Vec<u8>,
+    /// Téléportations du tour en cours (abscisse d'arrivée), appliquées par [`World::end_turn`].
+    pub pending_teleport: Vec<Option<f32>>,
     pub tick: u64,
-    /// Vent de la manche : accélération horizontale des flèches en vol (m/s²,
-    /// positif vers la droite).
+    /// Vent : accélération horizontale des flèches en vol (m/s², positif vers la droite).
     pub wind: f32,
+    /// Zones de roche (abscisses de début et de fin) : les flèches y rebondissent.
+    pub rock_zones: Vec<(f32, f32)>,
+    pub obstacles: Vec<Obstacle>,
+    pub balloons: Vec<Balloon>,
+    /// Pouvoir de toutes les flèches de la manche (mode « flèche absolue »).
+    pub arrow_kind: Option<ArrowKind>,
+    /// Flèches de rafale pas encore parties.
+    pub volleys: Vec<Volley>,
 }
 
 impl World {
@@ -242,17 +377,30 @@ impl World {
         Self::assemble(seed, terrain, vec![archer], Some(target))
     }
 
-    /// Duel : un archer de chaque côté, à 40-80 m l'un de l'autre.
+    /// Manche d'un match : `cfg.players` archers (un de chaque côté à 40-80 m
+    /// l'un de l'autre pour un duel), plus ce que les mécaniques ajoutent.
     pub fn duel(seed: u64, cfg: &Config) -> Self {
         let mut rng = Rng::new(seed);
         let terrain = Terrain::generate(&mut rng, cfg);
-        let (left_x, right_x) = place_pair(&mut rng, cfg);
-        let mut world = Self::duel_on(seed, terrain, left_x, right_x, cfg);
-        if cfg.wind_max > 0.0 {
-            // Tirage à part : le terrain et les positions restent ceux de la graine.
-            let mut wind_rng = Rng::new(seed ^ 0x57_1D_57_1D);
-            world.wind = wind_rng.range(-cfg.wind_max, cfg.wind_max);
-        }
+        let mut world = if cfg.players <= 2 {
+            let (left_x, right_x) = place_pair(&mut rng, cfg);
+            Self::duel_on(seed, terrain, left_x, right_x, cfg)
+        } else {
+            let xs = place_many(&mut rng, cfg.players, cfg);
+            let archers = xs
+                .iter()
+                .map(|&x| {
+                    let side = if x < cfg.map_width / 2.0 {
+                        Side::Left
+                    } else {
+                        Side::Right
+                    };
+                    make_archer(&terrain, x, side, cfg)
+                })
+                .collect();
+            Self::assemble(seed, terrain, archers, None)
+        };
+        world.decorate(cfg);
         world
     }
 
@@ -275,13 +423,172 @@ impl World {
             arrows: Vec::new(),
             hits: 0,
             pending_damage: vec![0; n],
+            pending_teleport: vec![None; n],
             tick: 0,
             wind: 0.0,
+            rock_zones: Vec::new(),
+            obstacles: Vec::new(),
+            balloons: Vec::new(),
+            arrow_kind: None,
+            volleys: Vec::new(),
         }
     }
 
+    /// Ajoute ce que les mécaniques demandent : vent, roche, obstacles,
+    /// ballons, pouvoir des flèches. Chaque tirage a sa propre graine : le
+    /// terrain et les positions restent ceux de la graine de la manche.
+    pub fn decorate(&mut self, cfg: &Config) {
+        if cfg.wind_max > 0.0 {
+            self.wind = Rng::new(self.seed ^ 0x57_1D_57_1D).range(-cfg.wind_max, cfg.wind_max);
+        }
+        let mut rng = Rng::new(self.seed ^ 0x0B57_AC1E);
+        for _ in 0..cfg.rock_zones {
+            let width = rng.range(6.0, 12.0);
+            let x = rng.range(0.0, cfg.map_width - width);
+            self.rock_zones.push((x, x + width));
+        }
+        self.place_obstacles(&mut rng, cfg);
+        for _ in 0..cfg.balloons {
+            self.spawn_balloon(&mut rng);
+        }
+        if cfg.balloons == 0 && !cfg.arsenal.is_empty() {
+            let i = (rng.next_u64() % cfg.arsenal.len() as u64) as usize;
+            self.arrow_kind = Some(cfg.arsenal[i]);
+        }
+    }
+
+    /// Début du tour `turn` (après le premier) : nouveau vent si demandé, et
+    /// les ballons percés repoussent.
+    pub fn new_turn(&mut self, turn: u32, cfg: &Config) {
+        let salt = u64::from(turn).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        if cfg.wind_per_turn && cfg.wind_max > 0.0 {
+            self.wind =
+                Rng::new(self.seed ^ 0x57_1D_57_1D ^ salt).range(-cfg.wind_max, cfg.wind_max);
+        }
+        let mut rng = Rng::new(self.seed ^ 0xBA11_0075 ^ salt);
+        while self.balloons.len() < cfg.balloons as usize {
+            self.spawn_balloon(&mut rng);
+        }
+    }
+
+    /// Abscisses entre l'archer le plus à gauche et le plus à droite, avec une marge.
+    fn middle(&self, margin: f32) -> (f32, f32) {
+        let lo = self
+            .archers
+            .iter()
+            .map(|a| a.pos.x)
+            .fold(f32::INFINITY, f32::min);
+        let hi = self
+            .archers
+            .iter()
+            .map(|a| a.pos.x)
+            .fold(f32::NEG_INFINITY, f32::max);
+        (lo + margin, (hi - margin).max(lo + margin))
+    }
+
+    fn place_obstacles(&mut self, rng: &mut Rng, cfg: &Config) {
+        let (lo, hi) = self.middle(7.0);
+        for _ in 0..cfg.obstacles {
+            // Quelques essais pour ne pas coller un archer ni un autre obstacle.
+            let mut x = rng.range(lo, hi);
+            for _ in 0..20 {
+                let near_archer = self.archers.iter().any(|a| (a.pos.x - x).abs() < 6.0);
+                let near_obstacle = self
+                    .obstacles
+                    .iter()
+                    .any(|o| x > o.aabb.min.x - 3.0 && x < o.aabb.max.x + 3.0);
+                if !near_archer && !near_obstacle {
+                    break;
+                }
+                x = rng.range(lo, hi);
+            }
+            let look = match rng.next_u64() % 3 {
+                0 => ObstacleLook::Rock,
+                1 => ObstacleLook::Wall,
+                _ => ObstacleLook::Trunk,
+            };
+            let (half, height) = match look {
+                ObstacleLook::Rock => (rng.range(1.0, 1.75), rng.range(1.0, 2.0)),
+                ObstacleLook::Wall => (rng.range(0.3, 0.45), rng.range(3.0, 5.5)),
+                _ => (0.25, rng.range(2.5, 3.5)),
+            };
+            let base = self.lowest_ground(x - half, x + half) - 0.3;
+            let aabb = Aabb {
+                min: Vec2::new(x - half, base),
+                max: Vec2::new(x + half, base + 0.3 + height),
+            };
+            self.obstacles.push(Obstacle { aabb, look });
+            if look == ObstacleLook::Trunk {
+                let half = rng.range(1.5, 1.8);
+                let top = aabb.max.y - 0.2;
+                self.obstacles.push(Obstacle {
+                    aabb: Aabb {
+                        min: Vec2::new(x - half, top),
+                        max: Vec2::new(x + half, top + rng.range(2.2, 2.8)),
+                    },
+                    look: ObstacleLook::Foliage,
+                });
+            }
+        }
+    }
+
+    /// Point le plus bas du sol entre `x0` et `x1`.
+    fn lowest_ground(&self, x0: f32, x1: f32) -> f32 {
+        self.terrain
+            .segments_between(x0, x1)
+            .flat_map(|(a, b)| [a, b])
+            .filter(|p| p.x >= x0 && p.x <= x1)
+            .map(|p| p.y)
+            .fold(
+                self.terrain.height_at(x0).min(self.terrain.height_at(x1)),
+                f32::min,
+            )
+    }
+
+    fn spawn_balloon(&mut self, rng: &mut Rng) {
+        let (lo, hi) = self.middle(8.0);
+        let x = rng.range(lo, hi);
+        let y = self.terrain.height_at(x) + rng.range(9.0, 18.0);
+        self.balloons.push(Balloon {
+            pos: Vec2::new(x, y),
+            radius: BALLOON_RADIUS,
+        });
+    }
+
+    /// Vrai si l'abscisse `x` est dans une zone de roche.
+    pub fn on_rock(&self, x: f32) -> bool {
+        self.rock_zones.iter().any(|&(a, b)| x >= a && x <= b)
+    }
+
     /// Tire une flèche depuis l'arc de l'archer `owner`. Renvoie son indice.
+    ///
+    /// Elle a le pouvoir gagné par l'archer (ballon) s'il en a un, sinon celui
+    /// de la manche.
     pub fn fire(&mut self, owner: usize, shot: Shot, cfg: &Config) -> usize {
+        let kind = self.archers[owner]
+            .special
+            .take()
+            .or(self.arrow_kind)
+            .unwrap_or(ArrowKind::Normal);
+        self.fire_kind(owner, shot, kind, cfg)
+    }
+
+    /// Tir complet d'un tour : la première flèche part tout de suite, les
+    /// suivantes de la rafale (`cfg.arrows_per_turn`) partent plus tard.
+    pub fn launch(&mut self, owner: usize, shot: Shot, cfg: &Config) -> usize {
+        let i = self.fire(owner, shot, cfg);
+        let delay = libm::roundf(cfg.volley_delay / cfg.dt).max(1.0) as u64;
+        for k in 1..u64::from(cfg.arrows_per_turn) {
+            self.volleys.push(Volley {
+                tick: self.tick + delay * k,
+                owner,
+                shot,
+            });
+        }
+        i
+    }
+
+    fn fire_kind(&mut self, owner: usize, shot: Shot, kind: ArrowKind, cfg: &Config) -> usize {
         let dir = Vec2::from_angle(shot.angle);
         let mut pos = self.archers[owner]
             .bow_pose(shot.angle, shot.power, cfg)
@@ -294,19 +601,21 @@ impl World {
         }
         self.arrows.push(Arrow {
             pos,
-            vel: dir * cfg.arrow_speed(shot.power),
+            vel: dir * (cfg.arrow_speed(shot.power) * kind.speed_factor()),
             angle: shot.angle,
             state: ArrowState::Flying,
             owner,
             armed: false,
             in_archer: None,
+            kind,
+            bounces: 0,
         });
         self.arrows.len() - 1
     }
 
-    /// Vrai quand plus aucune flèche ne bouge.
+    /// Vrai quand plus aucune flèche ne bouge ni n'attend de partir.
     pub fn is_idle(&self) -> bool {
-        self.arrows.iter().all(|a| !a.is_moving())
+        self.volleys.is_empty() && self.arrows.iter().all(|a| !a.is_moving())
     }
 
     /// Retire les flèches qui ne bougent plus.
@@ -314,11 +623,52 @@ impl World {
         self.arrows.retain(|a| a.is_moving());
     }
 
-    /// Applique d'un coup les dégâts reçus pendant le tour.
-    pub fn end_turn(&mut self) {
+    /// Applique d'un coup les dégâts et les téléportations du tour.
+    pub fn end_turn(&mut self, cfg: &Config) {
         for (archer, dmg) in self.archers.iter_mut().zip(&mut self.pending_damage) {
             archer.hp = archer.hp.saturating_sub(*dmg);
             *dmg = 0;
+        }
+        for k in 0..self.archers.len() {
+            if let Some(x) = self.pending_teleport[k].take() {
+                if self.archers[k].is_alive() {
+                    self.move_archer(k, x, cfg);
+                }
+            }
+        }
+    }
+
+    /// Pose l'archer `k` au sol à l'abscisse `x` (dans la map, hors des obstacles).
+    fn move_archer(&mut self, k: usize, x: f32, cfg: &Config) {
+        let mut x = x.clamp(cfg.edge_margin, cfg.map_width - cfg.edge_margin);
+        let half = cfg.archer_half_width;
+        for o in &self.obstacles {
+            let (lo, hi) = (o.aabb.min.x - half - 0.1, o.aabb.max.x + half + 0.1);
+            if x > lo && x < hi {
+                x = if x - lo < hi - x { lo } else { hi };
+            }
+        }
+        let to = Vec2::new(x, self.terrain.height_at(x));
+        let delta = to - self.archers[k].pos;
+        self.archers[k].pos = to;
+        // Les flèches plantées dans l'archer le suivent.
+        for arrow in &mut self.arrows {
+            if arrow.in_archer == Some(k) {
+                arrow.pos += delta;
+            }
+        }
+        // Chacun regarde vers le gros des autres.
+        let n = self.archers.len();
+        if n > 1 {
+            let sum: f32 = self.archers.iter().map(|a| a.pos.x).sum();
+            for a in &mut self.archers {
+                let others = (sum - a.pos.x) / (n - 1) as f32;
+                a.side = if a.pos.x <= others {
+                    Side::Left
+                } else {
+                    Side::Right
+                };
+            }
         }
     }
 
@@ -328,7 +678,7 @@ impl World {
         for (owner, shot) in shots.iter().enumerate() {
             if let Some(shot) = shot {
                 if self.archers[owner].is_alive() {
-                    self.fire(owner, *shot, cfg);
+                    self.launch(owner, *shot, cfg);
                 }
             }
         }
@@ -339,7 +689,7 @@ impl World {
             step += 1;
             events.extend(self.step(cfg).into_iter().map(|e| (step, e)));
         }
-        self.end_turn();
+        self.end_turn(cfg);
         TurnResult {
             events,
             hp: self.archers.iter().map(|a| a.hp).collect(),
@@ -351,6 +701,7 @@ impl World {
     pub fn predict(&self, owner: usize, shot: Shot, cfg: &Config) -> Vec<Vec2> {
         let mut sim = self.clone();
         sim.arrows.retain(|a| a.state == ArrowState::Stuck);
+        sim.volleys.clear();
         let i = sim.fire(owner, shot, cfg);
         let mut points = vec![sim.arrows[i].pos];
         for _ in 0..60 * 20 {
@@ -367,6 +718,20 @@ impl World {
     pub fn step(&mut self, cfg: &Config) -> Vec<Event> {
         let mut events = Vec::new();
         self.tick += 1;
+
+        // 0. Les flèches de rafale dont c'est l'heure partent.
+        if !self.volleys.is_empty() {
+            let tick = self.tick;
+            let (due, later): (Vec<Volley>, Vec<Volley>) =
+                self.volleys.iter().partition(|v| v.tick <= tick);
+            self.volleys = later;
+            for v in due {
+                if self.archers[v.owner].is_alive() {
+                    let kind = self.arrow_kind.unwrap_or(ArrowKind::Normal);
+                    self.fire_kind(v.owner, v.shot, kind, cfg);
+                }
+            }
+        }
 
         // 1. Déplacements prévus pendant ce pas.
         let moves: Vec<Option<(Vec2, Vec2)>> = self
@@ -433,6 +798,13 @@ impl World {
             match self.first_impact(i, old.pos, new_pos, falling, cfg) {
                 Some((t, hit)) => {
                     let at = old.pos.lerp(new_pos, t);
+                    if !falling {
+                        self.pop_balloons(i, old.pos, at, cfg, &mut events);
+                    }
+                    if !falling && self.bounce(i, vel, at, hit) {
+                        events.push(Event::Bounce { arrow: i, at });
+                        continue;
+                    }
                     let arrow = &mut self.arrows[i];
                     arrow.pos = at;
                     arrow.vel = Vec2::ZERO;
@@ -440,29 +812,46 @@ impl World {
                         arrow.angle = vel.angle();
                     }
                     arrow.state = ArrowState::Stuck;
+                    let mut direct = None;
                     events.push(match hit {
-                        Hit::Ground => Event::HitGround { arrow: i, at },
+                        Hit::Ground(_) => Event::HitGround { arrow: i, at },
                         Hit::Target => {
                             self.hits += 1;
                             Event::HitTarget { arrow: i, at }
                         }
                         Hit::Archer(archer) => {
                             arrow.in_archer = Some(archer);
-                            self.pending_damage[archer] += 1;
+                            direct = Some(archer);
+                            let dmg = &mut self.pending_damage[archer];
+                            *dmg = dmg.saturating_add(old.kind.damage());
                             Event::HitArcher {
                                 arrow: i,
                                 archer,
                                 at,
                             }
                         }
-                        Hit::Arrow(other) => Event::HitArrow {
+                        Hit::Arrow(other, _) => Event::HitArrow {
                             arrow: i,
                             other,
                             at,
                         },
+                        Hit::Obstacle(_) => Event::HitObstacle { arrow: i, at },
                     });
+                    // Une flèche qui tombe après un choc a perdu son pouvoir.
+                    if !falling {
+                        match old.kind {
+                            ArrowKind::Explosive => self.explode(i, at, direct, cfg, &mut events),
+                            ArrowKind::Teleport if !matches!(hit, Hit::Archer(_) | Hit::Target) => {
+                                self.pending_teleport[old.owner] = Some(at.x);
+                            }
+                            _ => {}
+                        }
+                    }
                 }
                 None => {
+                    if !falling {
+                        self.pop_balloons(i, old.pos, new_pos, cfg, &mut events);
+                    }
                     let owner_box = self.archers[old.owner].aabb(cfg);
                     let arrow = &mut self.arrows[i];
                     arrow.pos = new_pos;
@@ -486,11 +875,104 @@ impl World {
         events
     }
 
+    /// Fait rebondir la flèche `i` si elle touche de la roche, ou si c'est une
+    /// flèche rebondissante qui touche autre chose qu'un archer. Renvoie vrai
+    /// si elle a rebondi.
+    fn bounce(&mut self, i: usize, vel: Vec2, at: Vec2, hit: Hit) -> bool {
+        let arrow = self.arrows[i];
+        let bouncy = arrow.kind == ArrowKind::Bouncy;
+        let normal = match hit {
+            Hit::Ground(n) if bouncy || self.on_rock(at.x) => n,
+            Hit::Arrow(_, n) | Hit::Obstacle(n) if bouncy => n,
+            _ => return false,
+        };
+        if arrow.bounces >= MAX_BOUNCES {
+            return false;
+        }
+        // La normale doit faire face à la flèche.
+        let n = if vel.dot(normal) > 0.0 {
+            -normal
+        } else {
+            normal
+        };
+        let out = vel.reflect(n) * RESTITUTION;
+        if out.length() < MIN_BOUNCE_SPEED {
+            return false;
+        }
+        let arrow = &mut self.arrows[i];
+        arrow.pos = at + n * 0.05;
+        arrow.vel = out;
+        arrow.angle = out.angle();
+        arrow.bounces += 1;
+        // Après un rebond, elle peut toucher son propre tireur.
+        arrow.armed = true;
+        true
+    }
+
+    /// Explosion d'une flèche : 1 PV à chaque archer proche, sauf celui
+    /// qu'elle a touché directement (il a déjà ses dégâts).
+    fn explode(
+        &mut self,
+        arrow: usize,
+        at: Vec2,
+        direct: Option<usize>,
+        cfg: &Config,
+        events: &mut Vec<Event>,
+    ) {
+        events.push(Event::Explosion { arrow, at });
+        for k in 0..self.archers.len() {
+            let archer = &self.archers[k];
+            if !archer.is_alive() || Some(k) == direct {
+                continue;
+            }
+            if archer.aabb(cfg).distance(at) <= EXPLOSION_RADIUS {
+                self.pending_damage[k] = self.pending_damage[k].saturating_add(1);
+                events.push(Event::Blasted { archer: k, at });
+            }
+        }
+    }
+
+    /// Ballons percés par la flèche `i` sur le trajet [p0, p1] : chacun donne
+    /// une flèche spéciale à son tireur.
+    fn pop_balloons(
+        &mut self,
+        i: usize,
+        p0: Vec2,
+        p1: Vec2,
+        cfg: &Config,
+        events: &mut Vec<Event>,
+    ) {
+        let mut j = 0;
+        while j < self.balloons.len() {
+            let b = self.balloons[j];
+            if segment_circle(p0, p1, b.pos, b.radius).is_none() {
+                j += 1;
+                continue;
+            }
+            self.balloons.remove(j);
+            let pool: &[ArrowKind] = if cfg.arsenal.is_empty() {
+                &ArrowKind::SPECIALS
+            } else {
+                &cfg.arsenal
+            };
+            let mut rng =
+                Rng::new(self.seed ^ self.tick.wrapping_mul(0x2545_F491_4F6C_DD1D) ^ j as u64);
+            let kind = pool[(rng.next_u64() % pool.len() as u64) as usize];
+            let owner = self.arrows[i].owner;
+            self.archers[owner].special = Some(kind);
+            events.push(Event::BalloonPopped {
+                arrow: i,
+                at: b.pos,
+                kind,
+            });
+        }
+    }
+
     /// Premier obstacle touché par le segment parcouru pendant le pas.
     ///
     /// Tester le segment entier (et pas seulement la nouvelle position) empêche
     /// une flèche rapide de traverser un obstacle fin. Une flèche qui tombe ne
-    /// blesse personne : seuls le sol et les flèches plantées l'arrêtent.
+    /// blesse personne : seuls le sol, les obstacles et les flèches plantées l'arrêtent.
     fn first_impact(
         &self,
         me: usize,
@@ -508,15 +990,25 @@ impl World {
 
         for (a, b) in self.terrain.segments_between(p0.x, p1.x) {
             if let Some(t) = segment_segment(p0, p1, a, b) {
-                consider(t, Hit::Ground);
+                let mut n = (b - a).perp().normalized();
+                if n.y < 0.0 {
+                    n = -n;
+                }
+                consider(t, Hit::Ground(n));
             }
         }
         for (j, other) in self.arrows.iter().enumerate() {
             if j == me || other.state != ArrowState::Stuck || other.in_archer.is_some() {
                 continue;
             }
-            if let Some(t) = segment_segment(p0, p1, other.tail(cfg), other.pos) {
-                consider(t, Hit::Arrow(j));
+            let tail = other.tail(cfg);
+            if let Some(t) = segment_segment(p0, p1, tail, other.pos) {
+                consider(t, Hit::Arrow(j, (other.pos - tail).perp().normalized()));
+            }
+        }
+        for o in &self.obstacles {
+            if let Some(t) = segment_aabb(p0, p1, &o.aabb) {
+                consider(t, Hit::Obstacle(o.aabb.normal_at(p0.lerp(p1, t))));
             }
         }
         if falling {
@@ -549,11 +1041,20 @@ fn place_pair(rng: &mut Rng, cfg: &Config) -> (f32, f32) {
     (left, right)
 }
 
+/// `n` positions réparties sur la map, chacune tirée dans sa part.
+fn place_many(rng: &mut Rng, n: usize, cfg: &Config) -> Vec<f32> {
+    let slot = (cfg.map_width - 2.0 * cfg.edge_margin) / n as f32;
+    (0..n)
+        .map(|i| cfg.edge_margin + slot * (i as f32 + 0.5) + rng.range(-0.25, 0.25) * slot)
+        .collect()
+}
+
 fn make_archer(terrain: &Terrain, x: f32, side: Side, cfg: &Config) -> Archer {
     Archer {
         pos: Vec2::new(x, terrain.height_at(x)),
         side,
         hp: cfg.archer_hp,
+        special: None,
     }
 }
 
@@ -608,10 +1109,14 @@ const SUBSTEPS: u32 = 8;
 
 #[derive(Debug, Clone, Copy)]
 enum Hit {
-    Ground,
+    /// Le sol, avec sa normale.
+    Ground(Vec2),
     Target,
     Archer(usize),
-    Arrow(usize),
+    /// Une flèche plantée, avec la normale de son fût.
+    Arrow(usize, Vec2),
+    /// Un obstacle, avec la normale de la face touchée.
+    Obstacle(Vec2),
 }
 
 #[cfg(test)]
@@ -786,6 +1291,8 @@ mod tests {
             owner: 0,
             armed: true,
             in_archer: None,
+            kind: ArrowKind::Normal,
+            bounces: 0,
         });
         // Tir tendu : la flèche passe vers 1 m de haut à x = 10 m.
         w.fire(

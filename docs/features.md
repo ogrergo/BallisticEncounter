@@ -1,117 +1,146 @@
 # Fonctionnalités et idées
 
 La liste de tout ce qu'on a fait, de ce qu'on peut tester, et des idées pour
-plus tard. Une ligne par idée : on la déplace de statut au lieu d'en créer une
+plus tard. Une ligne par idée : on change son avancement au lieu d'en créer une
 nouvelle.
 
-## Statuts
+Le tableau interactif (artifact « Fonctionnalités Ballistic Encounter ») fait
+foi ; son bouton Markdown donne les tableaux ci-dessous pour remettre ce
+fichier à jour.
 
-| Statut | Sens |
-| --- | --- |
-| ✅ Fait | Dans le jeu, toujours actif. |
-| 🎛️ Activable | Mécanique optionnelle, à cocher dans le salon en ligne (voir plus bas). |
-| 🔨 En cours | Quelqu'un travaille dessus. |
-| 💡 Idée | Pas encore commencé. |
-| ❌ Écarté | Essayé ou discuté, pas retenu (on garde la raison). |
-
-**Taille** : S = quelques heures, M = une ou deux soirées, L = gros chantier.
-**Activable ?** : oui si l'idée peut devenir une case du salon (elle ne change
-que les règles ou la physique d'un match), non si c'est un mode ou un écran.
+- **Où** : *Par défaut dans le jeu* (toujours actif), *Option du salon* (case
+  OUI / NON dans le salon en ligne) ou *À décider*.
+- **Avancement** : 💡 Idée, 📌 À implémenter, 🔨 En cours, ✅ Implémenté, ❌ Écarté.
+- **Taille** : S = quelques heures, M = une ou deux soirées, L = gros chantier.
 
 ## Physique et environnement
 
-| Idée | Statut | Taille | Activable ? | Notes |
+| Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
-| Gravité, tirs simultanés, flèches qui se percutent | ✅ Fait | | | Cœur du jeu. |
-| Flèches plantées = obstacles pendant la manche | ✅ Fait | | | |
-| Vent par manche | 🎛️ Activable | S | oui | Tiré au sort à chaque manche, affiché en haut à droite. |
-| Gravité faible | 🎛️ Activable | S | oui | Gravité divisée par deux. |
-| Vent qui change à chaque tour | 💡 Idée | S | oui | Variante plus chaotique du vent. |
-| Frottement de l'air | 💡 Idée | S | oui | Les tirs longs perdent de la vitesse. |
-| Rebond sur la roche | 💡 Idée | M | oui | Certaines zones du sol renvoient la flèche au lieu de la planter. |
-| Gravité inversée en milieu de carte | 💡 Idée | M | oui | Bande verticale où les flèches remontent. |
+| Gravité, tirs simultanés, flèches qui se percutent | Par défaut dans le jeu | ✅ Implémenté |  | Cœur du jeu. |
+| Flèches plantées = obstacles pendant la manche | Par défaut dans le jeu | ✅ Implémenté |  |  |
+| Vent par manche | Option du salon | ✅ Implémenté | S | Tiré au sort à chaque manche, affiché en haut à droite. |
+| Gravité faible | Option du salon | 💡 Idée | S | Gravité divisée par deux. |
+| Vent qui change à chaque tour | Option du salon | ✅ Implémenté | S | Case « Vent tournant » : le vent est tiré à nouveau à chaque tour (active le vent). |
+| Frottement de l'air | Option du salon | 💡 Idée | S | Les tirs longs perdent de la vitesse. |
+| Rebond sur la roche | Option du salon | ✅ Implémenté | M | Case « Roche » : 3 zones grises par manche, les flèches y rebondissent (4 rebonds au plus). |
+| Gravité inversée en milieu de carte | Option du salon | 💡 Idée | M | Bande verticale où les flèches remontent. |
 
 ## Règles du match
 
-| Idée | Statut | Taille | Activable ? | Notes |
+| Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
-| 3 PV, chrono 15 s, 3 manches gagnantes, double KO = nulle | ✅ Fait | | | |
-| Mort subite (1 PV) | 🎛️ Activable | S | oui | La première touche gagne la manche. |
-| Chrono éclair (5 s) | 💡 Idée | S | oui | Demande de passer la durée au serveur par salon. |
-| Bonus tête (2 dégâts) | 💡 Idée | S | oui | Écarté au jalon 1, à retester en option. |
-| Deux flèches par tour | 💡 Idée | M | oui | Tir en rafale, la seconde part 0,3 s après. |
-| Flèches plantées retirées à chaque tour | 💡 Idée | S | oui | Pas d'obstacles qui s'accumulent. |
-| Match en 1 manche / en 5 manches | 💡 Idée | S | oui | Plutôt un réglage qu'une case. |
+| 3 PV, chrono 15 s, 3 manches gagnantes, double KO = nulle | Par défaut dans le jeu | ✅ Implémenté |  |  |
+| Mort subite (1 PV) | Option du salon | ✅ Implémenté | S | La première touche gagne la manche. |
+| Chrono éclair (5 s) | Option du salon | 💡 Idée | S | Demande de passer la durée au serveur par salon. |
+| Bonus tête (2 dégâts) | Option du salon | 💡 Idée | S | Écarté au jalon 1, à retester en option. |
+| Deux flèches par tour | Option du salon | ✅ Implémenté | M | Case « Deux flèches » : la seconde part 0,3 s après, avec le même réglage. |
+| Flèches plantées retirées à chaque tour | Option du salon | 💡 Idée | S | Pas d'obstacles qui s'accumulent. |
+| Match en 1 manche / en 5 manches | Option du salon | 💡 Idée | S | Plutôt un réglage qu'une case. |
 
 ## Visée et aides
 
-| Idée | Statut | Taille | Activable ? | Notes |
+| Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
-| Visée glisser-relâcher, courbure de l'arc = charge | ✅ Fait | | | |
-| Trace du dernier tir | ✅ Fait | | | |
-| Aperçu de trajectoire | 🎛️ Activable | S | oui | Écarté par défaut au jalon 1, gardé en option pour s'entraîner. |
-| Aperçu limité (début de la courbe seulement) | 💡 Idée | S | oui | Compromis entre aide et difficulté. |
-| Voir la flèche adverse en vol de l'autre côté | 💡 Idée | S | non | Caméra qui suit les deux flèches. |
+| Visée glisser-relâcher, courbure de l'arc = charge | Par défaut dans le jeu | ✅ Implémenté |  |  |
+| Trace du dernier tir | Par défaut dans le jeu | ✅ Implémenté |  |  |
+| Aperçu de trajectoire | Option du salon | ✅ Implémenté | S | Écarté par défaut au jalon 1, gardé en option pour s'entraîner. |
+| Aperçu limité (début de la courbe seulement) | Option du salon | ✅ Implémenté | S | Case « Aperçu court » : les 0,6 premières secondes du vol. L'aperçu complet l'emporte si les deux sont cochés. |
+| Voir la flèche adverse en vol de l'autre côté | Par défaut dans le jeu | 💡 Idée | S | Caméra qui suit les deux flèches. |
 
 ## Flèches spéciales
 
-| Idée | Statut | Taille | Activable ? | Notes |
+| Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
-| Flèche lourde (plus lente, 2 dégâts) | 💡 Idée | M | oui | Choix de flèche avant le tir. |
-| Flèche explosive (dégâts de zone) | 💡 Idée | M | oui | |
-| Flèche fantôme (ne percute pas les autres flèches) | 💡 Idée | S | oui | |
-| Bouclier : tirer pour parer au lieu d'attaquer | 💡 Idée | M | oui | Joue avec la collision des flèches. |
+| Flèche lourde (plus lente, 2 dégâts) | Option du salon | ✅ Implémenté | M | Case « Flèche lourde » : vitesse × 0,75, enlève 2 PV. |
+| Flèche explosive (dégâts de zone) | Option du salon | ✅ Implémenté | M | Case « Flèche explosive » : 1 PV aux archers à moins de 2,5 m de l'impact. |
+| Flèche fantôme (ne percute pas les autres flèches) | Option du salon | ❌ Écarté | S |  |
+| Bouclier : tirer pour parer au lieu d'attaquer | Option du salon | ❌ Écarté | M | Joue avec la collision des flèches. |
+| Flèche de téléportation | Option du salon | ✅ Implémenté |  | Case « Flèche téléportation » : l'archer apparaît là où elle se plante, à la fin du tour. |
+| Flèche rebondissante | Option du salon | ✅ Implémenté |  | Case « Flèche rebondissante » : rebondit sur le sol, les obstacles et les flèches plantées. |
+| Mode flèche absolue | Option du salon | ✅ Implémenté |  | Cocher des flèches spéciales sans les ballons : toutes les flèches d'une manche ont le même pouvoir, tiré parmi celles cochées (une seule cochée = toujours elle). |
+| Bonus à tirer (petits ballons) | Option du salon | ✅ Implémenté |  | Case « Ballons bonus » : 2 ballons qui repoussent à chaque tour ; en percer un donne une flèche spéciale pour le tir suivant, tirée parmi les flèches cochées (toutes si aucune). |
 
 ## Déplacement et carte
 
-| Idée | Statut | Taille | Activable ? | Notes |
+| Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
-| Positions et collines aléatoires à chaque manche | ✅ Fait | | | |
-| Se déplacer / se baisser | 💡 Idée | M | oui | Petit pas à gauche ou à droite pendant la préparation. |
-| Obstacles sur la carte (rochers, murs, arbres) | 💡 Idée | M | oui | Écarté au jalon 1 pour garder la carte lisible. |
-| Archers en hauteur (tours, falaises) | 💡 Idée | M | oui | |
-| Terrain destructible | 💡 Idée | L | oui | |
+| Positions et collines aléatoires à chaque manche | Par défaut dans le jeu | ✅ Implémenté |  |  |
+| Se déplacer / se baisser | Option du salon | 💡 Idée | M | Petit pas à gauche ou à droite pendant la préparation. |
+| Obstacles sur la carte (rochers, murs, arbres) | Option du salon | ✅ Implémenté | M | Case « Obstacles » : 2 obstacles (rocher, mur ou arbre) entre les archers à chaque manche. |
+| Archers en hauteur (tours, falaises) | Option du salon | 💡 Idée | M |  |
+| Terrain destructible | Option du salon | 💡 Idée | L |  |
 
 ## En ligne et social
 
-| Idée | Statut | Taille | Activable ? | Notes |
+| Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
-| Salons par code, revanche | ✅ Fait | | | Serveur Render. |
-| Mécaniques à cocher dans le salon | ✅ Fait | | | Synchronisées entre les deux joueurs. |
-| Changer les mécaniques entre deux revanches | 💡 Idée | S | non | Aujourd'hui la revanche garde les mêmes. |
-| Matchmaking automatique | 💡 Idée | M | non | |
-| Pseudo / compte | 💡 Idée | M | non | |
-| 3-4 joueurs | 💡 Idée | L | non | Le moteur gère déjà N archers, pas le serveur ni l'écran. |
-| Spectateurs | 💡 Idée | M | non | |
+| Salons par code, revanche | Par défaut dans le jeu | ✅ Implémenté |  | Serveur Render. |
+| Mécaniques à cocher dans le salon | Par défaut dans le jeu | ✅ Implémenté |  | Synchronisées entre les joueurs. |
+| Changer les mécaniques entre deux revanches | Par défaut dans le jeu | 💡 Idée | S | Aujourd'hui la revanche garde les mêmes. |
+| Matchmaking automatique | Par défaut dans le jeu | 💡 Idée | M |  |
+| Pseudo / compte | Par défaut dans le jeu | 💡 Idée | M |  |
+| 3-4 joueurs | Par défaut dans le jeu | ✅ Implémenté | L | Salon de 2 à 4 joueurs : le match part quand tous sont prêts, carte élargie au-delà de deux, chacun pour soi. Un départ en plein match ferme le salon. |
+| Spectateurs | Par défaut dans le jeu | 💡 Idée | M |  |
 
 ## Plateformes et présentation
 
-| Idée | Statut | Taille | Activable ? | Notes |
+| Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
-| Jeu dans le navigateur (WebAssembly) | ✅ Fait | | | GitHub Pages. |
-| Entraînement, contre l'IA | ✅ Fait | | | |
-| Mobile (visée au doigt) | 💡 Idée | M | non | |
-| Visuel amélioré (décor, animations) | 💡 Idée | M | non | |
-| Sons | 💡 Idée | S | non | |
-| Mode à deux sur le même écran | ❌ Écarté | | | Décision : chaque joueur a son écran et sa souris. |
+| Jeu dans le navigateur (WebAssembly) | Par défaut dans le jeu | ✅ Implémenté |  | GitHub Pages. |
+| Entraînement, contre l'IA | Par défaut dans le jeu | ✅ Implémenté |  |  |
+| Mobile (visée au doigt) | Par défaut dans le jeu | 💡 Idée | M |  |
+| Visuel amélioré (décor, animations) | Par défaut dans le jeu | 💡 Idée | M |  |
+| Sons | Par défaut dans le jeu | 💡 Idée | S |  |
+| Mode à deux sur le même écran | À décider | ❌ Écarté |  | Décision : chaque joueur a son écran et sa souris. |
 
 ## Mécaniques activables : comment ça marche
 
-Dans le duel en ligne, après avoir créé ou rejoint un salon, chaque mécanique
-est une case OUI / NON. Les deux joueurs peuvent cliquer ; le serveur garde
-l'état et le renvoie aux deux, donc ils voient toujours la même chose.
-Changer une case annule les « prêt » : le match part quand les deux joueurs ont
-validé les mêmes règles. La revanche garde les mécaniques.
+Dans le duel en ligne, après avoir créé ou rejoint un salon (2 à 4 joueurs),
+chaque mécanique est une case OUI / NON. Tout le monde peut cliquer ; le
+serveur garde l'état et le renvoie à tous, donc chacun voit la même chose.
+Changer une case annule les « prêt » : le match part quand tous les joueurs
+présents ont validé les mêmes règles. La revanche garde les mécaniques.
 
-Une mécanique ne fait que modifier la `Config` du match : le serveur et les deux
+| Case | Effet |
+| --- | --- |
+| Vent | Un vent tiré au sort à chaque manche pousse les flèches. |
+| Vent tournant | Le vent change à chaque tour (active le vent). |
+| Gravité faible | Gravité divisée par deux. |
+| Roche | 3 zones de roche grises par manche : les flèches y rebondissent. |
+| Obstacles | 2 obstacles (rocher, mur ou arbre) entre les archers. |
+| Mort subite | 1 PV : la première touche gagne la manche. |
+| Deux flèches | Une seconde flèche part 0,3 s après la première, même réglage. |
+| Aperçu de trajectoire | Toute la trajectoire s'affiche pendant la visée. |
+| Aperçu court | Seulement les 0,6 premières secondes de la trajectoire. |
+| Flèche lourde | Vitesse × 0,75, enlève 2 PV. |
+| Flèche explosive | 1 PV aux archers à moins de 2,5 m de l'impact (en plus de la touche directe). |
+| Flèche téléportation | Le tireur apparaît là où elle se plante (pas dans un archer), à la fin du tour. |
+| Flèche rebondissante | Rebondit sur le sol, les obstacles et les flèches plantées (4 fois au plus). |
+| Ballons bonus | 2 ballons en l'air, qui repoussent à chaque tour : en percer un donne une flèche spéciale au tir suivant. |
+
+**Flèches spéciales** : les quatre cases « Flèche … » forment l'arsenal du
+match. Sans les ballons, c'est le mode *flèche absolue* : toutes les flèches
+d'une manche ont le même pouvoir, tiré au sort parmi les flèches cochées (une
+seule cochée = toujours elle). Avec les ballons, les flèches restent normales
+et chaque ballon percé donne une flèche tirée parmi celles cochées (parmi les
+quatre si aucune n'est cochée). Le pouvoir de ta prochaine flèche s'affiche
+sous le chrono, et l'empennage prend sa couleur.
+
+**3-4 joueurs** : chacun pour soi, le dernier debout gagne la manche. La carte
+s'élargit de 45 m par joueur au-delà de deux. Si un joueur quitte en plein
+match, le salon se ferme pour tous (avant le match, il libère juste sa place).
+
+Une mécanique ne fait que modifier la `Config` du match : le serveur et les
 clients calculent la même, et la simulation reste déterministe.
 
 Pour en ajouter une :
 
 1. `crates/core/src/rules.rs` : une variante dans `Mechanic` (et dans
    `Mechanic::ALL`), son identifiant, son nom, sa description.
-2. Son effet dans `Rules::config` (un champ de `Config` à changer ou à créer).
+2. Son effet dans `Rules::config_for` (un champ de `Config` à changer ou à
+   créer), et ce qu'il fait dans `crates/core/src/world.rs`.
 3. Si elle a besoin d'un affichage (comme l'indicateur de vent), dans
-   `crates/client/src/duel.rs`.
+   `crates/client/src/duel.rs` ou `crates/client/src/render.rs`.
 4. Mettre à jour ce fichier, puis redéployer le serveur (Render) en même temps
    que le site : sinon le serveur ne connaît pas la nouvelle case.

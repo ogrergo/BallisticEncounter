@@ -1,0 +1,306 @@
+//! Tests des mécaniques du salon : rafale, flèches spéciales, roche,
+//! obstacles, ballons, vent par tour, matchs à plus de deux.
+
+use ballistic_core::{
+    best_shot, Aabb, ArrowKind, ArrowState, Balloon, Config, Event, Match, Mechanic, Obstacle,
+    ObstacleLook, Phase, Rules, Shot, Terrain, Vec2, World,
+};
+
+fn flat_duel(cfg: &Config, left_x: f32, right_x: f32) -> World {
+    World::duel_on(0, Terrain::flat(cfg, 0.0), left_x, right_x, cfg)
+}
+
+fn events_of(world: &mut World, shots: &[Option<Shot>], cfg: &Config) -> Vec<Event> {
+    world
+        .play_turn(shots, cfg)
+        .events
+        .into_iter()
+        .map(|(_, e)| e)
+        .collect()
+}
+
+/// Un tir de l'archer 0 dont la flèche se plante dans le sol entre `x0` et `x1`.
+fn landing_between(world: &World, x0: f32, x1: f32, cfg: &Config) -> (Shot, f32) {
+    for p in 0..=200 {
+        let shot = Shot {
+            angle: 0.6,
+            power: p as f32 / 200.0,
+        };
+        let mut w = world.clone();
+        w.arrow_kind = None;
+        w.fire(0, shot, cfg);
+        while !w.is_idle() {
+            w.step(cfg);
+        }
+        let a = w.arrows[0];
+        if a.state == ArrowState::Stuck && a.in_archer.is_none() && a.pos.x > x0 && a.pos.x < x1 {
+            return (shot, a.pos.x);
+        }
+    }
+    panic!("aucun tir ne tombe entre {x0} et {x1}");
+}
+
+#[test]
+fn double_shot_fires_a_second_arrow_later() {
+    let cfg = Config {
+        arrows_per_turn: 2,
+        ..Config::default()
+    };
+    let mut w = flat_duel(&cfg, 20.0, 70.0);
+    let shot = Shot {
+        angle: 0.5,
+        power: 0.8,
+    };
+    w.play_turn(&[Some(shot), None], &cfg);
+    assert_eq!(w.arrows.len(), 2);
+    assert!(w.arrows.iter().all(|a| a.owner == 0));
+    // Même réglage : la seconde tombe au même endroit (ou se plante dans la première).
+    assert!(w.arrows.iter().all(|a| a.state == ArrowState::Stuck));
+    assert!((w.arrows[0].pos.x - w.arrows[1].pos.x).abs() < 1.5);
+}
+
+#[test]
+fn heavy_arrow_removes_two_hp() {
+    let cfg = Config {
+        arsenal: vec![ArrowKind::Heavy],
+        ..Config::default()
+    };
+    let mut w = World::duel(5, &cfg);
+    assert_eq!(w.arrow_kind, Some(ArrowKind::Heavy));
+    let shot = best_shot(&w, 0, 1, &cfg);
+    let hp = w.play_turn(&[Some(shot), None], &cfg).hp;
+    assert_eq!(hp[1], cfg.archer_hp - 2);
+}
+
+#[test]
+fn explosion_hurts_archers_nearby() {
+    let cfg = Config::default();
+    let mut w = flat_duel(&cfg, 10.0, 40.0);
+    let (shot, x) = landing_between(&w, 38.0, 39.5, &cfg);
+    w.arrow_kind = Some(ArrowKind::Explosive);
+    let events = events_of(&mut w, &[Some(shot), None], &cfg);
+    assert!(
+        events.iter().any(|e| matches!(e, Event::Explosion { .. })),
+        "{events:?}"
+    );
+    assert_eq!(w.archers[1].hp, cfg.archer_hp - 1, "impact à x = {x}");
+    assert_eq!(w.archers[0].hp, cfg.archer_hp);
+}
+
+#[test]
+fn teleport_arrow_moves_its_archer() {
+    let cfg = Config::default();
+    let mut w = flat_duel(&cfg, 10.0, 60.0);
+    let (shot, x) = landing_between(&w, 30.0, 40.0, &cfg);
+    w.arrow_kind = Some(ArrowKind::Teleport);
+    w.play_turn(&[Some(shot), None], &cfg);
+    assert!((w.archers[0].pos.x - x).abs() < 0.01);
+    assert_eq!(w.archers[0].pos.y, 0.0);
+}
+
+#[test]
+fn bouncy_arrows_and_rock_bounce() {
+    let cfg = Config::default();
+    let shot = Shot {
+        angle: 0.3,
+        power: 1.0,
+    };
+    let landing = |kind: Option<ArrowKind>, rock: bool| {
+        let mut w = flat_duel(&cfg, 10.0, 95.0);
+        w.archers[1].hp = 0;
+        w.arrow_kind = kind;
+        if rock {
+            w.rock_zones.push((0.0, cfg.map_width));
+        }
+        let events = events_of(&mut w, &[Some(shot), None], &cfg);
+        let bounced = events.iter().any(|e| matches!(e, Event::Bounce { .. }));
+        (bounced, w.arrows[0].pos.x)
+    };
+    let (plain_bounced, plain) = landing(None, false);
+    let (bouncy_bounced, bouncy) = landing(Some(ArrowKind::Bouncy), false);
+    let (rock_bounced, rock) = landing(None, true);
+    assert!(!plain_bounced);
+    assert!(bouncy_bounced && bouncy > plain + 5.0, "{plain} {bouncy}");
+    assert!(rock_bounced && rock > plain + 5.0, "{plain} {rock}");
+}
+
+#[test]
+fn obstacles_stop_arrows() {
+    let cfg = Config::default();
+    let mut w = flat_duel(&cfg, 10.0, 40.0);
+    w.obstacles.push(Obstacle {
+        aabb: Aabb {
+            min: Vec2::new(25.0, -0.3),
+            max: Vec2::new(25.8, 5.0),
+        },
+        look: ObstacleLook::Wall,
+    });
+    let shot = Shot {
+        angle: 0.05,
+        power: 1.0,
+    };
+    let events = events_of(&mut w, &[Some(shot), None], &cfg);
+    assert!(
+        matches!(events.last(), Some(Event::HitObstacle { .. })),
+        "{events:?}"
+    );
+    assert_eq!(w.archers[1].hp, cfg.archer_hp);
+}
+
+#[test]
+fn generated_obstacles_stay_between_archers() {
+    let cfg = Config {
+        obstacles: 2,
+        ..Config::default()
+    };
+    for seed in 0..100 {
+        let w = World::duel(seed, &cfg);
+        assert!(w.obstacles.len() >= 2);
+        let (a, b) = (w.archers[0].pos.x, w.archers[1].pos.x);
+        for o in &w.obstacles {
+            assert!(
+                o.aabb.min.x > a + 2.0 && o.aabb.max.x < b - 2.0,
+                "graine {seed}"
+            );
+        }
+        // Mêmes terrain et positions qu'un duel sans obstacles.
+        let plain = World::duel(seed, &Config::default());
+        assert_eq!(plain.archers, w.archers);
+    }
+}
+
+#[test]
+fn popped_balloon_gives_a_special_arrow() {
+    let cfg = Config::default();
+    let mut w = flat_duel(&cfg, 10.0, 60.0);
+    let shot = Shot {
+        angle: 0.5,
+        power: 0.9,
+    };
+    // Un ballon sur la trajectoire.
+    let path = w.predict(0, shot, &cfg);
+    w.balloons.push(Balloon {
+        pos: path[path.len() / 3],
+        radius: 0.7,
+    });
+    let events = events_of(&mut w, &[Some(shot), None], &cfg);
+    let kind = events
+        .iter()
+        .find_map(|e| match e {
+            Event::BalloonPopped { kind, .. } => Some(*kind),
+            _ => None,
+        })
+        .expect("ballon percé");
+    assert!(w.balloons.is_empty());
+    assert_eq!(w.archers[0].special, Some(kind));
+    // Le tir suivant part avec, puis on revient aux flèches normales.
+    let i = w.fire(0, shot, &cfg);
+    assert_eq!(w.arrows[i].kind, kind);
+    assert_eq!(w.archers[0].special, None);
+}
+
+#[test]
+fn wind_changes_every_turn_when_asked() {
+    let mut rules = Rules::default();
+    rules.set(Mechanic::WindPerTurn, true);
+    let cfg = rules.config();
+    let mut m = Match::new(3, &cfg);
+    let mut winds = vec![m.world.wind];
+    for _ in 0..4 {
+        while !m.is_ready(&cfg) {
+            m.tick();
+        }
+        m.resolve_turn(&cfg);
+        winds.push(m.world.wind);
+    }
+    winds.dedup();
+    assert_eq!(winds.len(), 5, "{winds:?}");
+}
+
+#[test]
+fn balloons_grow_back_each_turn() {
+    let mut rules = Rules::default();
+    rules.set(Mechanic::Balloons, true);
+    let cfg = rules.config();
+    let mut m = Match::new(8, &cfg);
+    assert_eq!(m.world.balloons.len(), cfg.balloons as usize);
+    m.world.balloons.clear();
+    while !m.is_ready(&cfg) {
+        m.tick();
+    }
+    m.resolve_turn(&cfg);
+    assert_eq!(m.world.balloons.len(), cfg.balloons as usize);
+}
+
+#[test]
+fn four_players_spread_over_a_wider_map() {
+    let cfg = Rules::default().config_for(4);
+    for seed in 0..50 {
+        let w = World::duel(seed, &cfg);
+        assert_eq!(w.archers.len(), 4);
+        for pair in w.archers.windows(2) {
+            assert!(pair[1].pos.x - pair[0].pos.x > 20.0, "graine {seed}");
+        }
+        for a in &w.archers {
+            assert!(a.pos.x > 0.0 && a.pos.x < cfg.map_width);
+            assert!((a.pos.y - w.terrain.height_at(a.pos.x)).abs() < 1e-4);
+        }
+    }
+}
+
+#[test]
+fn three_player_match_reaches_an_end() {
+    let cfg = Rules::default().config_for(3);
+    let mut m = Match::new(12, &cfg);
+    assert_eq!(m.scores.len(), 3);
+    for _ in 0..200 {
+        if let Phase::MatchOver { .. } = m.phase {
+            return;
+        }
+        if let Phase::RoundOver { .. } = m.phase {
+            m.next_round(&cfg);
+            continue;
+        }
+        // Un seul tireur par tour (des tirs croisés parfaits se percuteraient),
+        // sur le vivant suivant.
+        let alive: Vec<usize> = (0..3).filter(|&i| m.world.archers[i].is_alive()).collect();
+        let shooter = alive[m.turn as usize % alive.len()];
+        let victim = alive[(m.turn as usize + 1) % alive.len()];
+        let shot = best_shot(&m.world, shooter, victim, &cfg);
+        m.submit(shooter, shot);
+        while !m.is_ready(&cfg) {
+            m.tick();
+        }
+        m.resolve_turn(&cfg);
+    }
+    panic!("le match ne finit pas : {:?}", m.phase);
+}
+
+#[test]
+fn every_mechanic_together_stays_deterministic() {
+    let mut rules = Rules::default();
+    for m in Mechanic::ALL {
+        rules.set(m, true);
+    }
+    let cfg = rules.config_for(3);
+    let play = || {
+        let mut m = Match::new(99, &cfg);
+        for turn in 0..6 {
+            for i in 0..3 {
+                m.submit(
+                    i,
+                    Shot {
+                        angle: 0.3 + 0.4 * i as f32 + 0.1 * turn as f32,
+                        power: 0.5 + 0.08 * turn as f32,
+                    },
+                );
+            }
+            if m.phase != Phase::Preparing {
+                break;
+            }
+            m.resolve_turn(&cfg);
+        }
+        m
+    };
+    assert_eq!(play(), play());
+}

@@ -61,32 +61,44 @@ pub enum ServerMsg {
     Room {
         /// Mécaniques activées (identifiants).
         mechanics: Vec<String>,
-        /// Joueurs présents (1 ou 2).
+        /// Joueurs présents (1 à 4).
         players: u8,
-        /// Qui est prêt.
+        /// Qui est prêt, dans l'ordre des joueurs présents.
         ready: Vec<bool>,
+        /// Ta place dans `ready`.
+        #[serde(default)]
+        you: usize,
     },
-    /// Un match commence. `you` : 0 = archer de gauche, 1 = archer de droite.
-    /// `mechanics` : les mécaniques activées pour ce match.
+    /// Un match commence. `you` : ton archer, de gauche à droite (0 = le plus à gauche).
+    /// `mechanics` : les mécaniques activées pour ce match ; `players` : le nombre d'archers.
     Start {
         seed: u64,
         you: usize,
         #[serde(default)]
         mechanics: Vec<String>,
+        #[serde(default = "two")]
+        players: usize,
     },
     /// Début d'un tour : il reste `ms` millisecondes pour tirer.
     Prepare { round: u32, turn: u32, ms: u32 },
-    /// L'adversaire a tiré (sans dire comment).
-    OpponentReady,
+    /// Un adversaire (le joueur `player`) a tiré, sans dire comment.
+    OpponentReady {
+        #[serde(default)]
+        player: usize,
+    },
     /// Le tour est joué : les tirs de chacun (`None` = n'a pas tiré) et les PV après le tour.
     Turn {
         shots: Vec<Option<Shot>>,
         hp: Vec<u8>,
     },
-    /// L'adversaire s'est déconnecté : le salon est fermé.
+    /// Un adversaire s'est déconnecté pendant le match : le salon est fermé.
     OpponentLeft,
     /// Erreur (code inconnu, salon plein…).
     Error { message: String },
+}
+
+fn two() -> usize {
+    2
 }
 
 impl ClientMsg {

@@ -39,6 +39,26 @@ impl Vec2 {
     pub fn dot(self, o: Vec2) -> f32 {
         self.x * o.x + self.y * o.y
     }
+
+    /// Vecteur unitaire de même direction (nul si le vecteur est nul).
+    pub fn normalized(self) -> Vec2 {
+        let len = self.length();
+        if len > 0.0 {
+            self * (1.0 / len)
+        } else {
+            Vec2::ZERO
+        }
+    }
+
+    /// Vecteur tourné d'un quart de tour dans le sens trigonométrique.
+    pub fn perp(self) -> Vec2 {
+        Vec2::new(-self.y, self.x)
+    }
+
+    /// Symétrique de la vitesse `self` sur une surface de normale `n` (unitaire).
+    pub fn reflect(self, n: Vec2) -> Vec2 {
+        self - n * (2.0 * self.dot(n))
+    }
 }
 
 impl Add for Vec2 {
@@ -87,6 +107,62 @@ impl Aabb {
     pub fn contains(&self, p: Vec2) -> bool {
         p.x >= self.min.x && p.x <= self.max.x && p.y >= self.min.y && p.y <= self.max.y
     }
+
+    pub fn center(&self) -> Vec2 {
+        self.min.lerp(self.max, 0.5)
+    }
+
+    /// Distance du point `p` à la boîte (0 dedans).
+    pub fn distance(&self, p: Vec2) -> f32 {
+        let q = Vec2::new(
+            p.x.clamp(self.min.x, self.max.x),
+            p.y.clamp(self.min.y, self.max.y),
+        );
+        (p - q).length()
+    }
+
+    /// Normale sortante de la face la plus proche du point `p` (sur le bord).
+    pub fn normal_at(&self, p: Vec2) -> Vec2 {
+        let faces = [
+            ((p.x - self.min.x).abs(), Vec2::new(-1.0, 0.0)),
+            ((self.max.x - p.x).abs(), Vec2::new(1.0, 0.0)),
+            ((p.y - self.min.y).abs(), Vec2::new(0.0, -1.0)),
+            ((self.max.y - p.y).abs(), Vec2::new(0.0, 1.0)),
+        ];
+        faces
+            .into_iter()
+            .fold((f32::INFINITY, Vec2::ZERO), |best, f| {
+                if f.0 < best.0 {
+                    f
+                } else {
+                    best
+                }
+            })
+            .1
+    }
+}
+
+/// Première entrée du segment [p0, p1] dans le disque de centre `c` et de rayon `r`.
+///
+/// Renvoie la position `t` le long du segment, 0 si p0 est déjà dedans.
+pub fn segment_circle(p0: Vec2, p1: Vec2, c: Vec2, r: f32) -> Option<f32> {
+    let d = p1 - p0;
+    let f = p0 - c;
+    let cc = f.dot(f) - r * r;
+    if cc <= 0.0 {
+        return Some(0.0);
+    }
+    let a = d.dot(d);
+    if a == 0.0 {
+        return None;
+    }
+    let b = 2.0 * f.dot(d);
+    let disc = b * b - 4.0 * a * cc;
+    if disc < 0.0 {
+        return None;
+    }
+    let t = (-b - libm::sqrtf(disc)) / (2.0 * a);
+    (0.0..=1.0).contains(&t).then_some(t)
 }
 
 /// Intersection des segments [a0, a1] et [b0, b1].
@@ -179,6 +255,33 @@ mod tests {
         // Bout à bout, écart de 1.
         let d = segment_distance(v(0.0, 0.0), v(1.0, 0.0), v(2.0, 0.0), v(3.0, 0.0));
         assert!((d - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn segment_crosses_circle() {
+        let v = Vec2::new;
+        let t = segment_circle(v(0.0, 0.0), v(4.0, 0.0), v(2.0, 0.0), 1.0).unwrap();
+        assert!((t - 0.25).abs() < 1e-6);
+        assert_eq!(
+            segment_circle(v(0.0, 2.0), v(4.0, 2.0), v(2.0, 0.0), 1.0),
+            None
+        );
+        assert_eq!(
+            segment_circle(v(0.0, 0.0), v(0.5, 0.0), v(2.0, 0.0), 1.0),
+            None
+        );
+    }
+
+    #[test]
+    fn box_normal_and_distance() {
+        let b = Aabb {
+            min: Vec2::new(0.0, 0.0),
+            max: Vec2::new(2.0, 4.0),
+        };
+        assert_eq!(b.normal_at(Vec2::new(0.0, 2.0)), Vec2::new(-1.0, 0.0));
+        assert_eq!(b.normal_at(Vec2::new(1.0, 4.0)), Vec2::new(0.0, 1.0));
+        assert_eq!(b.distance(Vec2::new(1.0, 1.0)), 0.0);
+        assert!((b.distance(Vec2::new(5.0, 4.0)) - 3.0).abs() < 1e-6);
     }
 
     #[test]
