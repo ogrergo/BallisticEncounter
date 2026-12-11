@@ -23,6 +23,16 @@ impl Net {
         (!url.is_empty()).then_some(url)
     }
 
+    /// Pseudo mémorisé lors d'une visite précédente (vide sinon).
+    pub fn load_name() -> String {
+        imp::load_name()
+    }
+
+    /// Mémorise le pseudo pour les prochaines visites.
+    pub fn save_name(name: &str) {
+        imp::save_name(name)
+    }
+
     pub fn connect(url: &str) -> Self {
         imp::connect(url);
         Self(())
@@ -65,6 +75,19 @@ mod imp {
         fn net_next_len() -> i32;
         fn net_take(ptr: *mut u8);
         fn net_close();
+        fn net_load_name(ptr: *mut u8, cap: u32) -> u32;
+        fn net_save_name(ptr: *const u8, len: u32);
+    }
+
+    pub fn load_name() -> String {
+        let mut buf = vec![0u8; 256];
+        let len = unsafe { net_load_name(buf.as_mut_ptr(), buf.len() as u32) };
+        buf.truncate(len as usize);
+        String::from_utf8(buf).unwrap_or_default()
+    }
+
+    pub fn save_name(name: &str) {
+        unsafe { net_save_name(name.as_ptr(), name.len() as u32) }
     }
 
     pub fn server_url() -> String {
@@ -121,4 +144,8 @@ mod imp {
         None
     }
     pub fn close() {}
+    pub fn load_name() -> String {
+        String::new()
+    }
+    pub fn save_name(_name: &str) {}
 }

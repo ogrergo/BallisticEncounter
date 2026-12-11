@@ -1,10 +1,10 @@
-//! Écrans avant un duel en ligne : créer un salon ou en rejoindre un avec son
-//! code, puis choisir ensemble les mécaniques du match.
+//! Écrans avant un duel en ligne : choisir son pseudo, créer un salon ou en
+//! rejoindre un avec son code, puis choisir ensemble les mécaniques du match.
 
 use crate::net::{Net, NetState};
 use crate::render;
 use ballistic_core::{Mechanic, Rules, MAX_PLAYERS};
-use ballistic_proto::{ClientMsg, ServerMsg};
+use ballistic_proto::{clean_name, name_char_ok, ClientMsg, ServerMsg, NAME_MAX};
 use macroquad::prelude::*;
 
 /// Longueur des codes de salon.
@@ -35,6 +35,8 @@ struct RoomState {
     ready: Vec<bool>,
     /// Notre place dans `ready`.
     you: usize,
+    /// Pseudos, dans le même ordre.
+    names: Vec<String>,
 }
 
 /// Ce que l'écran demande à l'application.
@@ -48,6 +50,8 @@ pub enum LobbyOutcome {
         you: usize,
         players: usize,
         rules: Rules,
+        /// Pseudos des archers, de gauche à droite.
+        names: Vec<String>,
         rest: Vec<ServerMsg>,
     },
 }
@@ -55,6 +59,8 @@ pub enum LobbyOutcome {
 pub struct Lobby {
     stage: Stage,
     error: Option<String>,
+    /// Pseudo en cours de saisie (mémorisé d'une visite à l'autre).
+    name: String,
 }
 
 impl Lobby {
@@ -62,10 +68,13 @@ impl Lobby {
         Self {
             stage: Stage::Choose,
             error: None,
+            name: clean_name(&Net::load_name()),
         }
     }
 
     fn connect(&mut self, first: ClientMsg) {
+        self.name = clean_name(&self.name);
+        Net::save_name(&self.name);
         match Net::server_url() {
             Some(url) => {
                 self.error = None;
@@ -97,7 +106,16 @@ impl Lobby {
             };
         }
         match &mut self.stage {
-            Stage::Choose => {}
+            Stage::Choose => {
+                while let Some(c) = get_char_pressed() {
+                    if name_char_ok(c) && self.name.chars().count() < NAME_MAX {
+                        self.name.push(c);
+                    }
+                }
+                if is_key_pressed(KeyCode::Backspace) {
+                    self.name.pop();
+                }
+            }
             Stage::Typing { code } => {
                 while let Some(c) = get_char_pressed() {
                     if c.is_ascii_alphabetic() && code.len() < CODE_LEN {
@@ -116,6 +134,9 @@ impl Lobby {
                 NetState::Connecting => {}
                 NetState::Open => {
                     net.send(first);
+                    net.send(&ClientMsg::SetName {
+                        name: self.name.clone(),
+                    });
                     let code = match first {
                         ClientMsg::Join { code } => Some(code.clone()),
                         _ => None,
@@ -149,12 +170,14 @@ impl Lobby {
                             players,
                             ready,
                             you,
+                            names,
                         } => {
                             *room = Some(RoomState {
                                 rules: Rules::from_ids(&mechanics),
                                 players,
                                 ready,
                                 you,
+                                names,
                             });
                         }
                         ServerMsg::Start {
@@ -162,6 +185,7 @@ impl Lobby {
                             you,
                             mechanics,
                             players,
+                            names,
                         } => {
                             let Stage::Waiting { net, .. } =
                                 std::mem::replace(&mut self.stage, Stage::Choose)
@@ -174,6 +198,7 @@ impl Lobby {
                                 you,
                                 players,
                                 rules: Rules::from_ids(&mechanics),
+                                names,
                                 rest: messages.collect(),
                             };
                         }
@@ -201,18 +226,20 @@ impl Lobby {
         }
         match &self.stage {
             Stage::Choose => {
-                if render::button("Creer un salon", c, 320.0) {
+                name_field(&self.name, c + vec2(0.0, -10.0));
+                if render::button("Creer un salon", c + vec2(0.0, 76.0), 320.0) {
                     self.connect(ClientMsg::Create);
-                } else if render::button("Rejoindre un salon", c + vec2(0.0, 76.0), 320.0) {
+                } else if render::button("Rejoindre un salon", c + vec2(0.0, 152.0), 320.0) {
                     self.error = None;
                     // Vide les touches tapées avant d'arriver ici.
                     while get_char_pressed().is_some() {}
                     self.stage = Stage::Typing {
                         code: String::new(),
                     };
-                } else if render::button("Retour", c + vec2(0.0, 152.0), 320.0) {
+                } else if render::button("Retour", c + vec2(0.0, 228.0), 320.0) {
                     return LobbyOutcome::Back;
                 }
+                hint("Tape ton pseudo au clavier    Echap : retour");
             }
             Stage::Typing { code } => {
                 render::centered_text("Tape le code du salon :", c.y - 40.0, 28.0, render::QUIET);
@@ -268,9 +295,10 @@ fn draw_room(net: &Net, code: Option<&str>, room: &RoomState) {
         None => render::centered_text(&format!("Dans le salon ({who})"), top, 28.0, render::QUIET),
     }
 
+    draw_players(room, top + 36.0);
     render::centered_text(
         "Mecaniques du match (tout le monde peut changer) :",
-        top + 34.0,
+        top + 68.0,
         22.0,
         render::QUIET,
     );
@@ -284,7 +312,7 @@ fn draw_room(net: &Net, code: Option<&str>, room: &RoomState) {
     };
     let width = ((screen_width() - 40.0) / cols as f32 - 12.0).min(400.0);
     let rows = Mechanic::ALL.len().div_ceil(cols);
-    let first = top + 78.0;
+    let first = top + 108.0;
     for (i, m) in Mechanic::ALL.into_iter().enumerate() {
         let (col, row) = (i / rows, i % rows);
         let x = cx + (col as f32 - (cols as f32 - 1.0) / 2.0) * (width + 12.0);
@@ -342,6 +370,77 @@ fn draw_room(net: &Net, code: Option<&str>, room: &RoomState) {
         render::centered_text(&status, y + 56.0, 22.0, render::QUIET);
     }
     hint("Changer une mecanique annule les \"pret\".    Echap : quitter le salon");
+}
+
+/// Champ du pseudo : cadre avec le texte tapé et un curseur qui clignote.
+fn name_field(name: &str, center: Vec2) {
+    let (w, h) = (320.0, 52.0);
+    render::centered_text(
+        "Ton pseudo :",
+        center.y - h / 2.0 - 12.0,
+        22.0,
+        render::QUIET,
+    );
+    let rect = Rect::new(center.x - w / 2.0, center.y - h / 2.0, w, h);
+    draw_rectangle(rect.x, rect.y, rect.w, rect.h, WHITE);
+    draw_rectangle_lines(rect.x, rect.y, rect.w, rect.h, 2.0, render::ACCENT);
+    let size = 30.0;
+    let shown = if name.is_empty() { "Joueur" } else { name };
+    let color = if name.is_empty() {
+        render::QUIET
+    } else {
+        render::INK
+    };
+    let m = render::measure(shown, size);
+    let baseline = center.y + render::measure("Jg", size).offset_y / 2.0 - 4.0;
+    let x = center.x - m.width / 2.0;
+    render::text(shown, x, baseline, size, color);
+    if (get_time() * 2.0) as i64 % 2 == 0 {
+        let cx = if name.is_empty() {
+            x
+        } else {
+            x + m.width + 3.0
+        };
+        draw_line(cx, center.y - 16.0, cx, center.y + 16.0, 2.0, render::INK);
+    }
+}
+
+/// Les joueurs du salon, côte à côte : le nôtre en couleur, « (pret) » quand
+/// c'est le cas.
+fn draw_players(room: &RoomState, y: f32) {
+    let size = 24.0;
+    let gap = 40.0;
+    let entries: Vec<(String, Color)> = (0..room.ready.len())
+        .map(|i| {
+            let name = room
+                .names
+                .get(i)
+                .cloned()
+                .unwrap_or_else(|| format!("Joueur {}", i + 1));
+            let ready = room.ready.get(i).copied().unwrap_or(false);
+            let label = if ready {
+                format!("{name} (pret)")
+            } else {
+                name
+            };
+            let color = if i == room.you {
+                render::ACCENT
+            } else {
+                render::INK
+            };
+            (label, color)
+        })
+        .collect();
+    let widths: Vec<f32> = entries
+        .iter()
+        .map(|(s, _)| render::measure(s, size).width)
+        .collect();
+    let total = widths.iter().sum::<f32>() + gap * (entries.len().saturating_sub(1)) as f32;
+    let mut x = (screen_width() - total) / 2.0;
+    for ((label, color), w) in entries.iter().zip(&widths) {
+        render::text(label, x, y, size, *color);
+        x += w + gap;
+    }
 }
 
 fn hint(text: &str) {

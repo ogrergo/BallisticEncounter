@@ -40,6 +40,9 @@ pub enum ClientMsg {
     Create,
     /// Rejoindre le salon `code`.
     Join { code: String },
+    /// Dans le salon, avant le match : choisir son pseudo (nettoyé par
+    /// `clean_name` ; vide = « Joueur N »). Envoyé juste après `Create` ou `Join`.
+    SetName { name: String },
     /// Dans le salon, avant le match : activer ou couper une mécanique
     /// (identifiant de `ballistic_core::Mechanic`). Remet « prêt » à zéro.
     SetMechanic { id: String, on: bool },
@@ -68,6 +71,9 @@ pub enum ServerMsg {
         /// Ta place dans `ready`.
         #[serde(default)]
         you: usize,
+        /// Pseudos, dans le même ordre que `ready`.
+        #[serde(default)]
+        names: Vec<String>,
     },
     /// Un match commence. `you` : ton archer, de gauche à droite (0 = le plus à gauche).
     /// `mechanics` : les mécaniques activées pour ce match ; `players` : le nombre d'archers.
@@ -78,6 +84,9 @@ pub enum ServerMsg {
         mechanics: Vec<String>,
         #[serde(default = "two")]
         players: usize,
+        /// Pseudos des archers, de gauche à droite.
+        #[serde(default)]
+        names: Vec<String>,
     },
     /// Début d'un tour : il reste `ms` millisecondes pour tirer.
     Prepare { round: u32, turn: u32, ms: u32 },
@@ -99,6 +108,33 @@ pub enum ServerMsg {
 
 fn two() -> usize {
     2
+}
+
+/// Longueur maximale d'un pseudo (en caractères).
+pub const NAME_MAX: usize = 14;
+
+/// Caractère accepté dans un pseudo : lettres (accents compris), chiffres,
+/// espace et quelques signes.
+pub fn name_char_ok(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.' | '\'')
+}
+
+/// Pseudo nettoyé : caractères acceptés seulement, espaces en trop retirés,
+/// `NAME_MAX` caractères au plus. Peut être vide.
+pub fn clean_name(name: &str) -> String {
+    let kept: String = name
+        .chars()
+        .filter(|&c| name_char_ok(c))
+        .take(NAME_MAX * 4)
+        .collect();
+    let words: Vec<&str> = kept.split_whitespace().collect();
+    words
+        .join(" ")
+        .chars()
+        .take(NAME_MAX)
+        .collect::<String>()
+        .trim_end()
+        .to_string()
 }
 
 impl ClientMsg {
@@ -168,5 +204,22 @@ mod tests {
         };
         assert_eq!(ServerMsg::from_json(&turn.to_json()), Some(turn));
         assert_eq!(ServerMsg::from_json("pas du json"), None);
+    }
+
+    #[test]
+    fn names_are_cleaned() {
+        assert_eq!(clean_name("  Zoé   la brave\t "), "Zoé la brave");
+        assert_eq!(clean_name("<b>Bob</b>"), "bBobb");
+        assert_eq!(clean_name("abcdefghijklmnopqrstuvwxyz"), "abcdefghijklmn");
+        assert_eq!(clean_name("abcdefghijklm nop"), "abcdefghijklm");
+        assert_eq!(clean_name("   "), "");
+    }
+
+    #[test]
+    fn old_room_messages_still_parse() {
+        let msg = ServerMsg::from_json(
+            r#"{"type":"Room","mechanics":[],"players":2,"ready":[false,true],"you":1}"#,
+        );
+        assert!(matches!(msg, Some(ServerMsg::Room { names, .. }) if names.is_empty()));
     }
 }
