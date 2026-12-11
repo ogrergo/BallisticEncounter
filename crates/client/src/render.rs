@@ -410,15 +410,13 @@ fn wind_word(ratio: f32) -> &'static str {
     }
 }
 
-/// Indicateur de vent en coordonnées écran, ancré en haut à droite : un
-/// cartouche avec la force en mots et en chiffre, et une grosse flèche dont la
-/// longueur suit la force.
+/// Indicateur de vent en coordonnées écran, ancré en haut à droite, sans cadre :
+/// la force en mots et en chiffre, et une grosse flèche dont la longueur suit la
+/// force.
 pub fn wind(wind: f32, wind_max: f32, top_right: Vec2) {
     let ratio = (wind.abs() / wind_max.max(0.01)).min(1.0);
-    let (w, h) = (230.0, 92.0);
+    let w = 230.0;
     let (x, y) = (top_right.x - w, top_right.y);
-    draw_rectangle(x, y, w, h, WHITE);
-    draw_rectangle_lines(x, y, w, h, 3.0, INK);
 
     let title = if ratio < 0.02 {
         "VENT : calme".to_string()
@@ -464,7 +462,7 @@ pub fn wind_streaks(wind: f32, wind_max: f32) {
     let (sw, sh) = (screen_width(), screen_height());
     let t = get_time() as f32;
     let dir = wind.signum();
-    let count = (10.0 + 40.0 * ratio) as usize;
+    let count = (6.0 + 18.0 * ratio) as usize;
     // Pseudo-hasard stable par traînée.
     let hash = |i: usize, k: u32| {
         let n = (i as u32)
@@ -474,7 +472,7 @@ pub fn wind_streaks(wind: f32, wind_max: f32) {
         ((n ^ (n >> 16)) & 0xffff) as f32 / 65535.0
     };
     for i in 0..count {
-        let len = (30.0 + 50.0 * hash(i, 1)) * (0.5 + ratio);
+        let len = (20.0 + 30.0 * hash(i, 1)) * (0.5 + ratio);
         let speed = (250.0 + 250.0 * hash(i, 2)) * (0.3 + ratio);
         let span = sw + 2.0 * len;
         let x = (hash(i, 3) * span + t * speed).rem_euclid(span) - len;
@@ -483,7 +481,7 @@ pub fn wind_streaks(wind: f32, wind_max: f32) {
         let y = hash(i, 4) * sh * 0.9 + 6.0 * (t * 2.0 + i as f32).sin();
         // Couleurs opaques : une transparence laisserait voir le blanc de la
         // page à travers le canevas WebGL.
-        let k = 0.5 + 0.25 * hash(i, 5);
+        let k = 0.15 + 0.15 * hash(i, 5);
         let mix = |a: f32, b: f32| a + (b - a) * k;
         let color = Color::new(
             mix(BACKGROUND.r, INK.r),
@@ -491,6 +489,6 @@ pub fn wind_streaks(wind: f32, wind_max: f32) {
             mix(BACKGROUND.b, INK.b),
             1.0,
         );
-        draw_line(x, y, x - dir * len, y, 2.0, color);
+        draw_line(x, y, x - dir * len, y, 1.5, color);
     }
 }
