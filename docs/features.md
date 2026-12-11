@@ -57,9 +57,12 @@ fichier à jour.
 | Flèche fantôme (ne percute pas les autres flèches) | Option du salon | ❌ Écarté | S |  |
 | Bouclier : tirer pour parer au lieu d'attaquer | Option du salon | ❌ Écarté | M | Joue avec la collision des flèches. |
 | Flèche de téléportation | Option du salon | ✅ Implémenté |  | Case « Flèche téléportation » : l'archer apparaît là où elle se plante, à la fin du tour. |
-| Flèche rebondissante | Option du salon | ✅ Implémenté |  | Case « Flèche rebondissante » : rebondit sur le sol, les obstacles et les flèches plantées. |
+| Flèche rebondissante | Option du salon | ✅ Implémenté |  | Case « Flèche rebondissante » : rebondit sur le sol, les obstacles et les flèches plantées en gardant 95 % de sa vitesse (12 rebonds au plus). |
 | Mode flèche absolue | Option du salon | ✅ Implémenté |  | Cocher des flèches spéciales sans les ballons : toutes les flèches d'une manche ont le même pouvoir, tiré parmi celles cochées (une seule cochée = toujours elle). |
 | Bonus à tirer (petits ballons) | Option du salon | ✅ Implémenté |  | Case « Ballons bonus » : 2 ballons qui repoussent à chaque tour ; en percer un donne une flèche spéciale pour le tir suivant, tirée parmi les flèches cochées (toutes si aucune). |
+| Fleche shotgun | Option du salon | 📌 À implémenter |  | plusieurs fleches sont tirees en cone |
+| Flèche explosive à souffle | Option du salon | 💡 Idée | M | Refaire l'explosive : le dégât de zone n'est pas très intéressant. Un souffle qui repousse les archers et les flèches proches à la place. |
+| Revoir ou écarter la flèche lourde | Option du salon | 💡 Idée | S | Avis de Louis : les flèches lentes sont nulles, pas très intéressantes. Gardée dans le jeu pour l'instant. |
 
 ## Déplacement et carte
 
@@ -70,6 +73,8 @@ fichier à jour.
 | Obstacles sur la carte (rochers, murs, arbres) | Option du salon | ✅ Implémenté | M | Case « Obstacles » : 2 obstacles (rocher, mur ou arbre) entre les archers à chaque manche. |
 | Archers en hauteur (tours, falaises) | Option du salon | 💡 Idée | M |  |
 | Terrain destructible | Option du salon | 💡 Idée | L |  |
+| Carte « planètes » | À décider | 💡 Idée | L | Les archers sont sur des planètes ; la gravité dépend de la position (attirée par chaque planète) au lieu d'être fixe vers le bas. Le fun : mettre des flèches en orbite. |
+| Portails de téléportation | Option du salon | 💡 Idée | M | Une flèche qui traverse un portail ressort par le portail jumeau, avec le même angle et la même vitesse. |
 
 ## En ligne et social
 
@@ -82,6 +87,7 @@ fichier à jour.
 | Pseudo / compte | Par défaut dans le jeu | 💡 Idée | M |  |
 | 3-4 joueurs | Par défaut dans le jeu | ✅ Implémenté | L | Salon de 2 à 4 joueurs : le match part quand tous sont prêts, carte élargie au-delà de deux, chacun pour soi. Un départ en plein match ferme le salon. |
 | Spectateurs | Par défaut dans le jeu | 💡 Idée | M |  |
+| Couleur choisie par chaque joueur | Par défaut dans le jeu | 💡 Idée | S | Dans le salon, chacun choisit sa couleur pour se personnaliser. |
 
 ## Plateformes et présentation
 
@@ -116,7 +122,7 @@ présents ont validé les mêmes règles. La revanche garde les mécaniques.
 | Flèche lourde | Vitesse × 0,75, enlève 2 PV. |
 | Flèche explosive | 1 PV aux archers à moins de 2,5 m de l'impact (en plus de la touche directe). |
 | Flèche téléportation | Le tireur apparaît là où elle se plante (pas dans un archer), à la fin du tour. |
-| Flèche rebondissante | Rebondit sur le sol, les obstacles et les flèches plantées (4 fois au plus). |
+| Flèche rebondissante | Rebondit sur le sol, les obstacles et les flèches plantées en perdant très peu de vitesse (12 fois au plus). |
 | Ballons bonus | 2 ballons en l'air, qui repoussent à chaque tour : en percer un donne une flèche spéciale au tir suivant. |
 
 **Flèches spéciales** : les quatre cases « Flèche … » forment l'arsenal du
