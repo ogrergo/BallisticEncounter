@@ -153,13 +153,18 @@ pub fn extras(world: &World, px: f32) {
     }
 }
 
-/// Trace légère du dernier tir.
+/// Trace du dernier tir : un pointillé opaque et bien foncé, pour rester lisible
+/// sur le ciel comme sur le sol (une transparence laisserait voir le blanc de la
+/// page à travers le canevas WebGL).
 pub fn trail(points: &[V], px: f32) {
-    let w = (LINE * 0.5).max(px * 1.5);
-    let color = Color::new(QUIET.r, QUIET.g, QUIET.b, 0.35);
-    for pair in points.windows(2) {
+    let w = (LINE * 0.6).max(px * 2.5);
+    for (i, pair) in points.windows(2).enumerate() {
+        // Tirets : 4 pas tracés, 2 sautés.
+        if i % 6 >= 4 {
+            continue;
+        }
         let (a, b) = (v(pair[0]), v(pair[1]));
-        draw_line(a.x, a.y, b.x, b.y, w, color);
+        draw_line(a.x, a.y, b.x, b.y, w, QUIET);
     }
 }
 
