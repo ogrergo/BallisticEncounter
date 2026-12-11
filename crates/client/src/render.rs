@@ -400,6 +400,25 @@ pub fn preview(points: &[V], px: f32) {
     }
 }
 
+/// Numéro de version, discret, en bas à droite de l'écran.
+pub fn version() {
+    let label = concat!(
+        "v",
+        env!("CARGO_PKG_VERSION"),
+        " \u{b7} ",
+        env!("BALLISTIC_COMMIT")
+    );
+    let size = 16.0;
+    let m = measure(label, size);
+    text(
+        label,
+        screen_width() - m.width - 12.0,
+        screen_height() - 10.0,
+        size,
+        QUIET,
+    );
+}
+
 /// Force du vent en mots, pour l'indicateur.
 fn wind_word(ratio: f32) -> &'static str {
     match ratio {
