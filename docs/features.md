@@ -75,6 +75,7 @@ fichier à jour.
 | Terrain destructible | Option du salon | 💡 Idée | L |  |
 | Carte « planètes » | À décider | 💡 Idée | L | Les archers sont sur des planètes ; la gravité dépend de la position (attirée par chaque planète) au lieu d'être fixe vers le bas. Le fun : mettre des flèches en orbite. |
 | Portails de téléportation | Option du salon | 💡 Idée | M | Une flèche qui traverse un portail ressort par le portail jumeau, avec le même angle et la même vitesse. |
+| Terrain torique (sans bord) | Option du salon | 💡 Idée | M | Une flèche qui sort à droite réapparaît à gauche (et inversement), comme si le terrain était infini. |
 
 ## En ligne et social
 
