@@ -148,6 +148,16 @@ impl Duel {
         }
     }
 
+    /// À plus de deux, un archer mort disparaît de la carte jusqu'à la fin de la manche.
+    fn hidden(&self, i: usize) -> bool {
+        self.players() > 2 && !self.flight.world.archers[i].is_alive()
+    }
+
+    /// À plus de deux, un joueur mort regarde la fin de la manche en vue globale.
+    fn spectating(&self) -> bool {
+        self.hidden(self.me)
+    }
+
     /// Adversaire principal : l'autre archer en duel, sinon le plus proche encore vivant.
     fn nearest_opponent(&self) -> usize {
         let world = &self.game.world;
@@ -294,7 +304,9 @@ impl Duel {
         }
 
         let goal = match self.phase {
-            Phase::Aiming | Phase::WaitTurn => View::aiming(&self.flight.world, self.me, &self.cfg),
+            Phase::Aiming | Phase::WaitTurn if !self.spectating() => {
+                View::aiming(&self.flight.world, self.me, &self.cfg)
+            }
             _ => View::whole_map(&self.flight.world, &self.cfg),
         };
         self.view.approach(goal, frame_dt);
@@ -599,6 +611,9 @@ impl Duel {
             }
         }
         for (i, archer) in world.archers.iter().enumerate() {
+            if self.hidden(i) {
+                continue;
+            }
             let shot = match self.phase {
                 Phase::Aiming if i == self.me => self.aim.current(),
                 Phase::WaitTurn if i == self.me => self.game.shots[i],
@@ -626,6 +641,7 @@ impl Duel {
                 .archers
                 .iter()
                 .enumerate()
+                .filter(|&(i, _)| !self.hidden(i))
                 .map(|(i, a)| {
                     // Au-dessus des pastilles de PV (environ 0,6 m au-dessus de la tête).
                     let head = vec2(a.pos.x, a.pos.y + self.cfg.archer_height + 0.6);
@@ -687,7 +703,15 @@ impl Duel {
             render::QUIET,
         );
 
-        if matches!(self.phase, Phase::Aiming | Phase::WaitTurn) {
+        let spectating = self.spectating();
+        if spectating && matches!(self.phase, Phase::Aiming | Phase::WaitTurn) {
+            render::centered_text(
+                "Elimine : tu regardes la fin de la manche",
+                112.0,
+                24.0,
+                render::ACCENT,
+            );
+        } else if matches!(self.phase, Phase::Aiming | Phase::WaitTurn) {
             self.draw_timer();
             let kind = self.next_kind();
             if kind != ArrowKind::Normal {
@@ -700,10 +724,10 @@ impl Duel {
             }
         }
         self.draw_mechanics();
-        if self.phase == Phase::Aiming {
+        if self.phase == Phase::Aiming && !spectating {
             hint("Clic + glisser vers l'arriere pour viser, relacher pour tirer.   Echap : menu");
         }
-        if self.phase == Phase::WaitTurn {
+        if self.phase == Phase::WaitTurn && !spectating {
             render::centered_text(
                 if self.players() > 2 {
                     "En attente des autres joueurs..."
