@@ -20,7 +20,7 @@ impl View {
     /// Cadrage serré autour de l'archer `who`, un peu décalé vers l'adversaire.
     pub fn aiming(world: &World, who: usize, cfg: &Config) -> Self {
         let archer = &world.archers[who];
-        let bow = archer.bow(cfg);
+        let bow = archer.shoulder(cfg);
         let ahead = match archer.side {
             Side::Left => AIM_VIEW_WIDTH * 0.2,
             Side::Right => -AIM_VIEW_WIDTH * 0.2,

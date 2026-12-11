@@ -112,14 +112,12 @@ pub fn archer(archer: &Archer, cfg: &Config, shot: Option<Shot>, color: Color, p
         Side::Right => std::f32::consts::PI - 0.3,
     };
     let (angle, power) = shot.map_or((rest, 0.0), |s| (s.angle, s.power));
-    let dir = vec2(angle.cos(), angle.sin());
+    let pose = archer.bow_pose(angle, power, cfg);
+    let (dir, shoulder, grip, bend) = (v(pose.dir), v(pose.shoulder), v(pose.grip), pose.bend);
     let side = vec2(-dir.y, dir.x);
-    let shoulder = v(archer.bow(cfg)) + vec2(0.0, 0.25);
 
     // Arc : la courbure augmente avec la puissance, la corde recule.
-    let grip = shoulder + dir * 0.55;
     let half = 0.55;
-    let bend = 0.15 + 0.2 * power;
     let mut prev = None;
     for i in 0..=12 {
         let t = i as f32 / 6.0 - 1.0;
@@ -132,7 +130,7 @@ pub fn archer(archer: &Archer, cfg: &Config, shot: Option<Shot>, color: Color, p
     }
     let tip_a = grip + side * half - dir * bend;
     let tip_b = grip - side * half - dir * bend;
-    let nock = grip - dir * (bend + 0.05 + 0.5 * power);
+    let nock = v(pose.nock);
     draw_line(tip_a.x, tip_a.y, nock.x, nock.y, LINE * 0.4, QUIET);
     draw_line(tip_b.x, tip_b.y, nock.x, nock.y, LINE * 0.4, QUIET);
 
@@ -142,7 +140,7 @@ pub fn archer(archer: &Archer, cfg: &Config, shot: Option<Shot>, color: Color, p
 
     // Flèche encochée pendant la visée.
     if shot.is_some() {
-        draw_arrow(nock, nock + dir * cfg.arrow_length, px);
+        draw_arrow(nock, v(pose.tip), px);
     }
 }
 
