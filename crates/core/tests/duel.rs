@@ -61,12 +61,12 @@ fn arrows_collide_when_they_pass_close() {
             .any(|(_, e)| matches!(e, Event::ArrowsCollided { .. }))
     };
     assert!(
-        shoot(0.3),
-        "écart de 0,3 m : les flèches doivent se percuter"
+        shoot(0.1),
+        "écart de 0,1 m : les flèches doivent se percuter"
     );
     assert!(
-        !shoot(0.8),
-        "écart de 0,8 m : les flèches doivent se croiser"
+        !shoot(0.3),
+        "écart de 0,3 m : les flèches doivent se croiser"
     );
 }
 

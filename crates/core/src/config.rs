@@ -43,8 +43,9 @@ pub struct Config {
     pub prep_time: f32,
     /// Manches à gagner pour remporter le match.
     pub rounds_to_win: u32,
-    /// Hauteur de l'arc au-dessus des pieds, d'où part la flèche (m).
-    pub bow_height: f32,
+    /// Hauteur de l'épaule au-dessus des pieds (m) : les bras et l'arc
+    /// partent de là, et la flèche part de l'arc tendu (voir `Archer::bow_pose`).
+    pub shoulder_height: f32,
     /// Marge minimale entre l'archer et le bord gauche de la map (m).
     pub edge_margin: f32,
 
@@ -74,14 +75,14 @@ impl Default for Config {
             arrow_speed_min: 10.0,
             arrow_speed_max: 35.0,
             arrow_length: 1.1,
-            arrow_radius: 0.2,
+            arrow_radius: 0.08,
 
             archer_height: 1.8,
             archer_half_width: 0.3,
             archer_hp: 3,
             prep_time: 15.0,
             rounds_to_win: 3,
-            bow_height: 1.1,
+            shoulder_height: 1.35,
             edge_margin: 5.0,
 
             target_distance_min: 40.0,

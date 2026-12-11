@@ -1,6 +1,32 @@
 use crate::geom::{segment_aabb, segment_distance, segment_segment};
 use crate::{Aabb, Config, Rng, Terrain, Vec2};
 
+/// Distance épaule-poignée quand le bras est tendu (m).
+const BOW_REACH: f32 = 0.55;
+/// Courbure de l'arc au repos et en plus à pleine puissance (m).
+const BOW_BEND: f32 = 0.15;
+const BOW_BEND_POWER: f32 = 0.2;
+/// Écart entre la corde au repos et les pointes de l'arc (m).
+const NOCK_GAP: f32 = 0.05;
+/// Recul de la corde à pleine puissance (m).
+const DRAW_LENGTH: f32 = 0.5;
+
+/// Géométrie de l'arc tendu, partagée entre la physique et le dessin.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BowPose {
+    pub shoulder: Vec2,
+    /// Direction du tir (unitaire).
+    pub dir: Vec2,
+    /// Poignée de l'arc, au bout du bras tendu.
+    pub grip: Vec2,
+    /// Courbure de l'arc (m), qui augmente avec la puissance.
+    pub bend: f32,
+    /// Encoche : arrière de la flèche, sur la corde.
+    pub nock: Vec2,
+    /// Pointe de la flèche encochée : c'est de là que la flèche part.
+    pub tip: Vec2,
+}
+
 /// Ce que le joueur choisit : la seule entrée du jeu.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shot {
@@ -27,9 +53,28 @@ pub struct Archer {
 }
 
 impl Archer {
-    /// Point d'où partent les flèches.
-    pub fn bow(&self, cfg: &Config) -> Vec2 {
-        self.pos + Vec2::new(0.0, cfg.bow_height)
+    /// Épaule de l'archer, d'où partent les bras qui tiennent l'arc.
+    pub fn shoulder(&self, cfg: &Config) -> Vec2 {
+        self.pos + Vec2::new(0.0, cfg.shoulder_height)
+    }
+
+    /// Position de l'arc et de la flèche encochée pour un tir donné. Le client
+    /// dessine l'arc avec, et la flèche part exactement d'où elle est dessinée.
+    pub fn bow_pose(&self, angle: f32, power: f32, cfg: &Config) -> BowPose {
+        let power = power.clamp(0.0, 1.0);
+        let dir = Vec2::from_angle(angle);
+        let shoulder = self.shoulder(cfg);
+        let grip = shoulder + dir * BOW_REACH;
+        let bend = BOW_BEND + BOW_BEND_POWER * power;
+        let nock = grip - dir * (bend + NOCK_GAP + DRAW_LENGTH * power);
+        BowPose {
+            shoulder,
+            dir,
+            grip,
+            bend,
+            nock,
+            tip: nock + dir * cfg.arrow_length,
+        }
     }
 
     /// Boîte de collision, de la taille du stickman.
@@ -228,8 +273,17 @@ impl World {
     /// Tire une flèche depuis l'arc de l'archer `owner`. Renvoie son indice.
     pub fn fire(&mut self, owner: usize, shot: Shot, cfg: &Config) -> usize {
         let dir = Vec2::from_angle(shot.angle);
+        let mut pos = self.archers[owner]
+            .bow_pose(shot.angle, shot.power, cfg)
+            .tip;
+        // Tir vers ses pieds : la pointe démarrerait sous le sol et ne le
+        // croiserait jamais. On la pose juste au-dessus, elle s'y plante aussitôt.
+        let ground = self.terrain.height_at(pos.x);
+        if pos.y < ground + 0.01 {
+            pos.y = ground + 0.01;
+        }
         self.arrows.push(Arrow {
-            pos: self.archers[owner].bow(cfg),
+            pos,
             vel: dir * cfg.arrow_speed(shot.power),
             angle: shot.angle,
             state: ArrowState::Flying,
@@ -494,8 +548,8 @@ fn arrows_collide(
     .flatten()
     .reduce(f32::min);
     // Épaisseur : on échantillonne le pas et on compare la distance entre les
-    // corps à deux rayons. 4 sous-pas suffisent : le déplacement relatif par
-    // sous-pas (≤ 0.3 m) reste sous la portée du choc.
+    // corps à deux rayons. 8 sous-pas suffisent : le déplacement relatif par
+    // sous-pas (≤ 0.15 m) reste sous la portée du choc.
     let reach = 2.0 * cfg.arrow_radius;
     let body = |arrow: &Arrow, end: Vec2, vel: Vec2, t: f32| {
         let pos = arrow.pos.lerp(end, t);
@@ -516,7 +570,7 @@ fn arrows_collide(
 }
 
 /// Nombre d'échantillons par pas pour le choc entre flèches épaisses.
-const SUBSTEPS: u32 = 4;
+const SUBSTEPS: u32 = 8;
 
 #[derive(Debug, Clone, Copy)]
 enum Hit {
@@ -572,11 +626,48 @@ mod tests {
         let v = cfg.arrow_speed(1.0);
         let (s, c) = (libm::sinf(FRAC_PI_4), libm::cosf(FRAC_PI_4));
         let g = cfg.gravity;
-        let h = cfg.bow_height;
+        // La flèche part de la pointe de l'arc tendu, pas des pieds.
+        let start = w.archers[0].bow_pose(FRAC_PI_4, 1.0, &cfg).tip;
+        let h = start.y - w.terrain.height_at(start.x);
         let expected = v * c / g * (v * s + libm::sqrtf(v * s * v * s + 2.0 * g * h));
-        let simulated = at.x - w.archers[0].pos.x;
+        let simulated = at.x - start.x;
         let error = (simulated - expected).abs() / expected;
         assert!(error < 0.02, "portée {simulated} m, attendue {expected} m");
+    }
+
+    #[test]
+    fn arrow_leaves_from_the_drawn_bow() {
+        let cfg = Config::default();
+        let mut w = flat_world(&cfg, 60.0);
+        let shot = Shot {
+            angle: 0.4,
+            power: 0.7,
+        };
+        let i = w.fire(0, shot, &cfg);
+        let pose = w.archers[0].bow_pose(shot.angle, shot.power, &cfg);
+        assert_eq!(w.arrows[i].pos, pose.tip);
+        // La pointe est devant l'archer, au-dessus de son épaule.
+        assert!(pose.tip.x > w.archers[0].pos.x + cfg.archer_half_width);
+        assert!(pose.tip.y > w.archers[0].shoulder(&cfg).y);
+    }
+
+    #[test]
+    fn a_shot_at_ones_feet_sticks_in_the_ground() {
+        let cfg = Config::default();
+        let mut w = flat_world(&cfg, 60.0);
+        w.fire(
+            0,
+            Shot {
+                angle: -1.3,
+                power: 0.0,
+            },
+            &cfg,
+        );
+        let events = run(&mut w, &cfg);
+        assert!(
+            matches!(events.last(), Some(Event::HitGround { .. })),
+            "{events:?}"
+        );
     }
 
     #[test]
