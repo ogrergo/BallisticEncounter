@@ -153,18 +153,37 @@ pub fn extras(world: &World, px: f32) {
     }
 }
 
-/// Trace du dernier tir : un pointillé opaque et bien foncé, pour rester lisible
-/// sur le ciel comme sur le sol (une transparence laisserait voir le blanc de la
-/// page à travers le canevas WebGL).
+/// Trace du dernier tir : de petits tirets fins et discrets. La couleur est
+/// opaque, mélangée à la main entre le fond et le gris (une transparence
+/// laisserait voir le blanc de la page à travers le canevas WebGL).
 pub fn trail(points: &[V], px: f32) {
-    let w = (LINE * 0.6).max(px * 2.5);
-    for (i, pair) in points.windows(2).enumerate() {
-        // Tirets : 4 pas tracés, 2 sautés.
-        if i % 6 >= 4 {
+    const TRAIL: Color = Color::new(0.62, 0.62, 0.59, 1.0);
+    let w = px * 1.2;
+    // Tirets et espaces de longueur fixe à l'écran, quelle que soit la vitesse.
+    let (dash, gap) = (px * 5.0, px * 6.0);
+    let period = dash + gap;
+    let mut along = 0.0_f32;
+    for pair in points.windows(2) {
+        let (a, b) = (v(pair[0]), v(pair[1]));
+        let len = a.distance(b);
+        if len <= 0.0 {
             continue;
         }
-        let (a, b) = (v(pair[0]), v(pair[1]));
-        draw_line(a.x, a.y, b.x, b.y, w, QUIET);
+        let dir = (b - a) / len;
+        let mut s = 0.0;
+        while s < len {
+            let phase = (along + s) % period;
+            let step = if phase < dash {
+                let end = (s + dash - phase).min(len);
+                let (p, q) = (a + dir * s, a + dir * end);
+                draw_line(p.x, p.y, q.x, q.y, w, TRAIL);
+                end - s
+            } else {
+                (period - phase).min(len - s)
+            };
+            s += step.max(1e-4);
+        }
+        along = (along + len) % period;
     }
 }
 

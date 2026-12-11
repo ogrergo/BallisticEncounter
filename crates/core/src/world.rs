@@ -13,12 +13,17 @@ const DRAW_LENGTH: f32 = 0.5;
 
 /// Rayon de l'explosion d'une flèche explosive (m), mesuré jusqu'au corps.
 pub const EXPLOSION_RADIUS: f32 = 2.5;
-/// Part de la vitesse gardée à chaque rebond.
+/// Part de la vitesse gardée à chaque rebond sur la roche.
 const RESTITUTION: f32 = 0.55;
+/// Part de la vitesse gardée par une flèche rebondissante : presque toute,
+/// pour qu'elle file d'un bout à l'autre de la carte.
+const BOUNCY_RESTITUTION: f32 = 0.95;
 /// Sous cette vitesse après un rebond, la flèche se plante (m/s).
 const MIN_BOUNCE_SPEED: f32 = 5.0;
-/// Rebonds au plus par flèche.
+/// Rebonds au plus par flèche sur la roche.
 const MAX_BOUNCES: u8 = 4;
+/// Rebonds au plus pour une flèche rebondissante.
+const BOUNCY_MAX_BOUNCES: u8 = 12;
 /// Rayon d'un ballon (m).
 const BALLOON_RADIUS: f32 = 0.7;
 
@@ -886,7 +891,12 @@ impl World {
             Hit::Arrow(_, n) | Hit::Obstacle(n) if bouncy => n,
             _ => return false,
         };
-        if arrow.bounces >= MAX_BOUNCES {
+        let (restitution, max_bounces) = if bouncy {
+            (BOUNCY_RESTITUTION, BOUNCY_MAX_BOUNCES)
+        } else {
+            (RESTITUTION, MAX_BOUNCES)
+        };
+        if arrow.bounces >= max_bounces {
             return false;
         }
         // La normale doit faire face à la flèche.
@@ -895,7 +905,7 @@ impl World {
         } else {
             normal
         };
-        let out = vel.reflect(n) * RESTITUTION;
+        let out = vel.reflect(n) * restitution;
         if out.length() < MIN_BOUNCE_SPEED {
             return false;
         }
