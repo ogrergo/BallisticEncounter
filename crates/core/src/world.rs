@@ -1225,7 +1225,7 @@ impl World {
                         if look.material() == Material::Stone {
                             if self.knock(i, vel, at, n, cfg) {
                                 events.push(Event::Knock { arrow: i, at });
-                                if !falling && old.kind == ArrowKind::Explosive {
+                                if old.kind == ArrowKind::Explosive {
                                     // L'explosive éclate au contact de la pierre.
                                     self.arrows[i].state = ArrowState::Stuck;
                                     self.arrows[i].vel = Vec2::ZERO;
