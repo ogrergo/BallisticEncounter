@@ -255,7 +255,10 @@ fn teleport_lands_standing_on_a_body() {
                     .iter()
                     .any(|b| (b.surface(a.pos).0 - a.pos).length() < 1e-3);
                 assert!(on, "{map:?} graine {seed}");
-                assert!((a.pos - w.archers[1].pos).length() >= 5.0 - 1e-3);
+                assert!(
+                    (a.pos - w.archers[1].pos).length()
+                        >= ballistic_core::min_archer_gap(&cfg) - 1e-3
+                );
                 if (a.pos - start.archers[0].pos).length() > 0.5 {
                     moved += 1;
                     break 'shots;
