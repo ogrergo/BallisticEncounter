@@ -206,8 +206,8 @@ fn draw_menu_backdrop(world: &World, view: &View, cfg: &Config) {
     set_camera(&view.camera());
     let px = view.width / screen_width().max(1.0);
     render::terrain(world);
-    for archer in &world.archers {
-        render::archer(archer, cfg, None, render::INK, px);
+    for (i, archer) in world.archers.iter().enumerate() {
+        render::archer(archer, cfg, None, render::player_color(i), px);
     }
 }
 
