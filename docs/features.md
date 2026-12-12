@@ -100,6 +100,7 @@ fichier à jour.
 | Mobile (visée au doigt) | Par défaut dans le jeu | 💡 Idée | M |  |
 | Visuel amélioré (décor, animations) | Par défaut dans le jeu | 💡 Idée | M |  |
 | Sons | Par défaut dans le jeu | 💡 Idée | S |  |
+| Traduction anglaise (choix de langue) | Par défaut dans le jeu | 💡 Idée | M | Jeu en français et en anglais : textes par langue (locale), choix par un petit drapeau. |
 | Mode à deux sur le même écran | À décider | ❌ Écarté |  | Décision : chaque joueur a son écran et sa souris. |
 
 ## Mécaniques activables : comment ça marche
