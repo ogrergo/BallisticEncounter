@@ -60,11 +60,16 @@ const SPIN_DAMPING: f32 = 0.995;
 /// de 45° environ) et assez vite ; sinon elle se couche sur le sol.
 const PLANT_ALIGNMENT: f32 = 0.7;
 const PLANT_MIN_SPEED: f32 = 4.0;
-/// Écart minimal (m) entre un archer qui se téléporte et les autres archers
-/// vivants. Il garde les arcs bien séparés : la pointe d'une flèche encochée
-/// est à moins de 1,5 m des pieds, donc deux flèches tirées en même temps ne
-/// peuvent pas se toucher au départ.
-pub const MIN_ARCHER_GAP: f32 = 5.0;
+/// Jeu (m) laissé entre deux silhouettes quand un archer se téléporte contre
+/// un autre : ils peuvent être au corps à corps, mais pas superposés.
+const ARCHER_CONTACT_GAP: f32 = 0.05;
+
+/// Écart minimal entre les pieds d'un archer qui se téléporte et ceux des
+/// autres archers vivants : leurs boîtes de collision se touchent sans se
+/// chevaucher.
+pub fn min_archer_gap(cfg: &Config) -> f32 {
+    2.0 * cfg.archer_half_width + ARCHER_CONTACT_GAP
+}
 
 /// Géométrie de l'arc tendu, partagée entre la physique et le dessin.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -882,7 +887,7 @@ impl World {
                     if self.bodies.is_empty() {
                         self.move_archer(k, at.x, cfg);
                     } else {
-                        self.move_archer_on_bodies(k, at);
+                        self.move_archer_on_bodies(k, at, cfg);
                     }
                 }
             }
@@ -890,13 +895,14 @@ impl World {
     }
 
     /// Abscisse libre la plus proche de `x` pour l'archer `k` : dans la map,
-    /// hors des obstacles et à au moins `MIN_ARCHER_GAP` des autres archers
-    /// vivants. Si on tombe sur un autre archer, on est repoussé de préférence
+    /// hors des obstacles et sans chevaucher les autres archers vivants
+    /// (`min_archer_gap`). Si on tombe sur un autre archer, on est repoussé de préférence
     /// du côté d'où on vient.
     fn free_spot(&self, k: usize, x: f32, cfg: &Config) -> f32 {
         let (lo, hi) = (cfg.edge_margin, cfg.map_width - cfg.edge_margin);
         let x = x.clamp(lo, hi);
         let half = cfg.archer_half_width;
+        let gap = min_archer_gap(cfg);
         let free = |x: f32| {
             x >= lo
                     && x <= hi
@@ -907,7 +913,7 @@ impl World {
                         .filter(|o| o.look != ObstacleLook::CubeWall)
                         .all(|o| x <= o.aabb.min.x - half - 0.1 || x >= o.aabb.max.x + half + 0.1)
                     && self.archers.iter().enumerate().all(|(j, a)| {
-                        j == k || !a.is_alive() || (x - a.pos.x).abs() >= MIN_ARCHER_GAP
+                        j == k || !a.is_alive() || (x - a.pos.x).abs() >= gap
                     })
         };
         // À égalité, on préfère le côté de l'archer qui se téléporte.
@@ -954,10 +960,11 @@ impl World {
         }
     }
 
-    /// Pose l'archer `k` debout sur le corps le plus proche de `at`, à au
-    /// moins `MIN_ARCHER_GAP` des autres archers vivants (on glisse le long
-    /// de la surface s'il le faut).
-    fn move_archer_on_bodies(&mut self, k: usize, at: Vec2) {
+    /// Pose l'archer `k` debout sur le corps le plus proche de `at`, sans
+    /// chevaucher les autres archers vivants (on glisse le long de la surface
+    /// juste ce qu'il faut).
+    fn move_archer_on_bodies(&mut self, k: usize, at: Vec2, cfg: &Config) {
+        let gap = min_archer_gap(cfg);
         let stand = |p: Vec2| {
             self.bodies
                 .iter()
@@ -968,14 +975,14 @@ impl World {
             self.archers
                 .iter()
                 .enumerate()
-                .all(|(j, a)| j == k || !a.is_alive() || (a.pos - pos).length() >= MIN_ARCHER_GAP)
+                .all(|(j, a)| j == k || !a.is_alive() || (a.pos - pos).length() >= gap)
         };
         let Some((pos, up)) = stand(at) else {
             return;
         };
         let mut spot = None;
-        'search: for i in 0..=60 {
-            let d = i as f32 * 0.5;
+        'search: for i in 0..=600 {
+            let d = i as f32 * 0.05;
             for s in [1.0, -1.0] {
                 let Some((p, u)) = stand(pos + up.perp() * (s * d)) else {
                     continue;
@@ -1484,7 +1491,7 @@ impl World {
             if self.bodies.is_empty() {
                 self.move_archer(k, archer.pos.x + dir * push, cfg);
             } else {
-                self.move_archer_on_bodies(k, archer.pos + right * (dir * push));
+                self.move_archer_on_bodies(k, archer.pos + right * (dir * push), cfg);
             }
             events.push(Event::Pushed { archer: k, from });
         }
@@ -2161,21 +2168,25 @@ mod tests {
     }
 
     #[test]
-    fn teleport_onto_archer_is_pushed_back() {
+    fn teleport_onto_archer_stands_next_to_it() {
         let cfg = Config::default();
-        for x in [80.0, 79.0, 81.0, 83.0, 77.5] {
+        let gap = min_archer_gap(&cfg);
+        for x in [80.0, 79.9, 80.2, 79.5, 80.55] {
             let w = teleported(x, &cfg);
             let (a, b) = (w.archers[0].pos.x, w.archers[1].pos.x);
+            // Les silhouettes ne se chevauchent pas...
+            let (ha, hb) = (w.archers[0].aabb(&cfg), w.archers[1].aabb(&cfg));
             assert!(
-                (a - b).abs() >= MIN_ARCHER_GAP - 1e-3,
+                ha.max.x <= hb.min.x + 1e-4 || hb.max.x <= ha.min.x + 1e-4,
                 "x={x} : {a} contre {b}"
             );
-            // Chacun regarde l'autre.
+            // ... mais restent au corps à corps : déplacé le moins possible.
+            assert!((a - x).abs() <= gap + 0.06, "x={x} : posé à {a}, trop loin");
             assert!(w.archers[0].side != w.archers[1].side);
         }
-        // Pile dessus : repoussé du côté d'où il vient.
+        // Pile dessus : posé contre lui, du côté d'où il vient.
         let w = teleported(80.0, &cfg);
-        assert!((w.archers[0].pos.x - (80.0 - MIN_ARCHER_GAP)).abs() < 0.1);
+        assert!((w.archers[0].pos.x - (80.0 - gap)).abs() < 0.06);
     }
 
     #[test]
@@ -2191,60 +2202,8 @@ mod tests {
         let mut w = World::duel_on(0, Terrain::flat(&cfg, 0.0), 40.0, cfg.edge_margin, &cfg);
         w.pending_teleport[0] = Some(Vec2::new(cfg.edge_margin, 0.0));
         w.end_turn(&cfg);
-        assert!(w.archers[0].pos.x >= cfg.edge_margin + MIN_ARCHER_GAP - 1e-3);
-    }
-
-    #[test]
-    fn shots_after_teleport_do_not_collide_at_start() {
-        let cfg = Config::default();
-        let degs = [-30.0f32, 0.0, 20.0, 45.0, 70.0, 90.0];
-        for x in [80.0, 78.0, 82.0] {
-            for d0 in degs {
-                for d1 in degs {
-                    // Deux tirs identiques en miroir se croisent à mi-chemin
-                    // quelle que soit la distance : ce n'est pas un choc au départ.
-                    if d0 == d1 {
-                        continue;
-                    }
-                    for power in [0.0, 0.5, 1.0] {
-                        let mut w = teleported(x, &cfg);
-                        // Chacun tire vers l'autre.
-                        let toward = |me: f32, other: f32, deg: f32| {
-                            let a = deg.to_radians();
-                            if me < other {
-                                a
-                            } else {
-                                core::f32::consts::PI - a
-                            }
-                        };
-                        let (p0, p1) = (w.archers[0].pos.x, w.archers[1].pos.x);
-                        w.launch(
-                            0,
-                            Shot {
-                                angle: toward(p0, p1, d0),
-                                power,
-                            },
-                            &cfg,
-                        );
-                        w.launch(
-                            1,
-                            Shot {
-                                angle: toward(p1, p0, d1),
-                                power,
-                            },
-                            &cfg,
-                        );
-                        for _ in 0..10 {
-                            for e in w.step(&cfg) {
-                                assert!(
-                                    !matches!(e, Event::ArrowsCollided { .. }),
-                                    "x={x} angles={d0}/{d1} puissance={power} : {e:?}"
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        let x = w.archers[0].pos.x;
+        let want = cfg.edge_margin + min_archer_gap(&cfg);
+        assert!(x >= want - 1e-3 && x < want + 0.06, "posé à {x}");
     }
 }
