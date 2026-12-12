@@ -138,7 +138,7 @@ impl Training {
         set_camera(&self.view.camera());
         // Taille d'un pixel en mètres, pour garder des traits lisibles de loin.
         let px = self.view.width / screen_width().max(1.0);
-        render::terrain(world);
+        render::ground(world, px);
         for (_, trail) in &self.flight.trails {
             render::trail(trail, px);
         }

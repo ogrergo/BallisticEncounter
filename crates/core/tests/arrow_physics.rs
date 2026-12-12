@@ -155,6 +155,7 @@ fn deflected_arrow_hurts_only_tip_first() {
             kind: ballistic_core::ArrowKind::Normal,
             bounces: 0,
             spin,
+            age: 0,
         });
         w.play_turn(&[None, None], &cfg).hp[1] < 3
     };

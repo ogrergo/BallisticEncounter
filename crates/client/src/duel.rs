@@ -142,6 +142,12 @@ struct Recap {
     /// Écart de notre flèche à l'adversaire le long du tir (m) : négatif =
     /// trop court, positif = trop long. `None` si elle n'est pas retombée au sol.
     miss: Option<f32>,
+    /// Sur une carte de corps solides (planètes…), « court » et « long »
+    /// n'ont pas de sens : distance (m) entre notre flèche et l'adversaire le
+    /// plus proche.
+    away: Option<f32>,
+    /// Carte de corps solides : une flèche perdue s'est perdue dans le vide.
+    space: bool,
 }
 
 impl Duel {
@@ -211,13 +217,13 @@ impl Duel {
     /// Adversaire principal : l'autre archer en duel, sinon le plus proche encore vivant.
     fn nearest_opponent(&self) -> usize {
         let world = &self.game.world;
-        let x = world.archers[self.me].pos.x;
+        let me = world.archers[self.me].pos;
         (0..world.archers.len())
             .filter(|&i| i != self.me)
             .min_by(|&a, &b| {
                 let key = |i: usize| {
                     let arch = &world.archers[i];
-                    (!arch.is_alive(), (arch.pos.x - x).abs())
+                    (!arch.is_alive(), (arch.pos - me).length())
                 };
                 key(a)
                     .partial_cmp(&key(b))
@@ -588,6 +594,8 @@ impl Duel {
                 .map(|(a, &before)| before.saturating_sub(a.hp))
                 .collect();
             self.recap.miss = self.miss();
+            self.recap.away = self.away();
+            self.recap.space = !self.flight.world.bodies.is_empty();
             self.phase = match self.game.phase {
                 MatchPhase::Preparing => Phase::Recap {
                     remaining: timing::RECAP,
@@ -659,6 +667,23 @@ impl Duel {
         None
     }
 
+    /// Distance entre notre flèche plantée et l'adversaire vivant le plus
+    /// proche, sur une carte de corps solides.
+    fn away(&self) -> Option<f32> {
+        let world = &self.flight.world;
+        if world.bodies.is_empty() {
+            return None;
+        }
+        let arrow = world.arrows.iter().rev().find(|a| a.owner == self.me)?;
+        if arrow.state != ArrowState::Stuck {
+            return None;
+        }
+        (0..world.archers.len())
+            .filter(|&i| i != self.me && world.archers[i].is_alive())
+            .map(|i| (world.archers[i].hitbox(&self.cfg).center() - arrow.pos).length())
+            .reduce(f32::min)
+    }
+
     /// Où est retombée notre flèche par rapport à l'adversaire visé, le long du tir.
     /// À plus de deux, l'adversaire visé est le plus proche du côté du tir.
     fn miss(&self) -> Option<f32> {
@@ -685,7 +710,7 @@ impl Duel {
         let world = &self.flight.world;
         set_camera(&self.view.camera());
         let px = self.view.width / screen_width().max(1.0);
-        render::terrain(world);
+        render::ground(world, px);
         render::extras(world, px);
         for (_, trail) in &self.flight.trails {
             render::trail(trail, px);
@@ -746,8 +771,8 @@ impl Duel {
                 .filter(|&(i, _)| !self.hidden(i))
                 .map(|(i, a)| {
                     // Au-dessus des pastilles de PV (environ 0,6 m au-dessus de la tête).
-                    let p = a.pos + self.slide_offset(i);
-                    let head = vec2(p.x, p.y + self.cfg.archer_height + 0.6);
+                    let p = a.pos + self.slide_offset(i) + a.up * (self.cfg.archer_height + 0.6);
+                    let head = vec2(p.x, p.y);
                     let at = camera.world_to_screen(head);
                     (
                         vec2(at.x, at.y - 14.0),
@@ -1045,6 +1070,12 @@ impl Duel {
         }
         if !r.me_fired {
             return Some("Tu n'as pas tire a temps".to_string());
+        }
+        if r.space {
+            return Some(match r.away {
+                Some(d) => format!("Ta fleche est tombee a {:.0} m de la cible", d),
+                None => "Ta fleche s'est perdue dans le vide".to_string(),
+            });
         }
         Some(match r.miss {
             Some(d) if d < 0.0 => format!("Ta fleche : trop courte de {:.0} m", -d),

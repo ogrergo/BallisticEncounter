@@ -49,6 +49,9 @@ impl Ai {
 /// L'IA ignore les tirs adverses (ils sont secrets) mais tient compte du terrain
 /// et des flèches plantées, puisqu'elle simule sur le vrai monde.
 pub fn best_shot(world: &World, me: usize, victim: usize, cfg: &Config) -> Shot {
+    if !world.bodies.is_empty() {
+        return best_shot_around(world, me, victim, cfg);
+    }
     // Angles mesurés vers l'adversaire, puis retournés si on tire vers la gauche.
     let toward_right = world.archers[victim].pos.x >= world.archers[me].pos.x;
     let to_world = |deg: f32| {
@@ -96,17 +99,52 @@ pub fn best_shot(world: &World, me: usize, victim: usize, cfg: &Config) -> Shot 
     }
 }
 
+/// Même recherche sur une carte de corps solides (planètes, monde carré,
+/// îles) : la cible peut être dans n'importe quelle direction, on essaie donc
+/// tout le tour, sauf les tirs droit dans son propre sol.
+fn best_shot_around(world: &World, me: usize, victim: usize, cfg: &Config) -> Shot {
+    let up = world.archers[me].up;
+    let mut best = (f32::INFINITY, 0.0_f32, 1.0_f32);
+    let try_shot = |deg: f32, power: f32, best: &mut (f32, f32, f32)| {
+        let angle = deg.to_radians();
+        let score = miss_distance(world, me, victim, Shot { angle, power }, cfg);
+        if score < best.0 {
+            *best = (score, deg, power);
+        }
+    };
+    for a in 0..90 {
+        let deg = 4.0 * a as f32;
+        if crate::Vec2::from_angle(deg.to_radians()).dot(up) < -0.2 {
+            continue;
+        }
+        for p in 0..=10 {
+            try_shot(deg, 0.1 * p as f32, &mut best);
+        }
+    }
+    let (_, deg0, pow0) = best;
+    for a in -8..=8 {
+        for p in -5..=5 {
+            let power = (pow0 + 0.01 * p as f32).clamp(0.0, 1.0);
+            try_shot(deg0 + 0.25 * a as f32, power, &mut best);
+        }
+    }
+    Shot {
+        angle: best.1.to_radians(),
+        power: best.2,
+    }
+}
+
 /// Plus petite distance (m) entre la pointe de la flèche et le centre de la
 /// victime pendant le vol ; 0 si elle la touche.
 fn miss_distance(world: &World, me: usize, victim: usize, shot: Shot, cfg: &Config) -> f32 {
     let mut w = world.clone();
     let i = w.fire(me, shot, cfg);
-    let center = {
-        let b = w.archers[victim].aabb(cfg);
-        b.min.lerp(b.max, 0.5)
-    };
+    let center = w.archers[victim].hitbox(cfg).center();
     let mut closest = f32::INFINITY;
-    while w.arrows[i].state == ArrowState::Flying {
+    // Pas plus de 8 s de vol simulé : une flèche en orbite ne compte plus.
+    let mut steps = 0;
+    while w.arrows[i].state == ArrowState::Flying && steps < (8.0 / cfg.dt) as u32 {
+        steps += 1;
         w.step(cfg);
         if w.pending_damage[victim] > 0 {
             return 0.0;

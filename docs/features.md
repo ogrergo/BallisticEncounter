@@ -85,12 +85,12 @@ bords de l'écran (voir « Cartes : comment ça marche » plus bas).
 | Collines | Par défaut dans le jeu | ✅ Implémenté |  | La carte d'origine : collines tirées au sort à chaque manche. Carte par défaut. |
 | Montagne | Option du salon (développeur) | ✅ Implémenté | S | Une haute montagne entre chaque paire d'archers voisins : il faut tirer en cloche. |
 | Cube (boîte fermée) | Option du salon (développeur) | ✅ Implémenté | S | Sol plat, deux murs et un plafond à 22 m : les flèches y rebondissent (4 rebonds au plus), on ne peut plus tirer en cloche très haut. |
-| Monde carré | À décider | 💡 Idée | L | Les archers sont sur les faces d'un gros carré, la gravité tire vers la face la plus proche : on peut tirer « par-dessus le coin ». Variante carrée de la carte planètes. |
-| Carte « planètes » | À décider | 💡 Idée | L | Les archers sont sur des planètes ; la gravité dépend de la position (attirée par chaque planète) au lieu d'être fixe vers le bas. Le fun : mettre des flèches en orbite. |
+| Monde carré | Option du salon (développeur) | ✅ Implémenté | L | Les archers sont sur les faces d'un gros carré de 40 m, la gravité tire vers la face la plus proche (vers le coin au-delà d'un coin) : on tire « par-dessus le coin ». En duel, même face ou faces voisines (d'une face à l'opposée, aucune flèche ne fait le tour). |
+| Carte « planètes » | Option du salon (développeur) | ✅ Implémenté | L | Chaque archer sur sa planète, plus de petites planètes entre eux ; chaque planète attire les flèches (en 1/r²). Une flèche lente retombe ou se met en orbite, une rapide s'échappe en se courbant ; au bout de 12 s de vol, elle est perdue. |
 | Terrain torique (sans bord) | À décider | 💡 Idée | M | Une flèche qui sort à droite réapparaît à gauche (et inversement), comme si le terrain était infini. |
 | Plateformes | À décider | 💡 Idée | M | Plateformes en l'air que les flèches ne peuvent pas traverser ; les archers peuvent être posés dessus. |
 | Canyon | À décider | 💡 Idée | S | Deux falaises séparées par un gouffre : une flèche trop courte tombe dans le vide. |
-| Îles flottantes | À décider | 💡 Idée | M | Archers sur des îlots en l'air, sans sol en dessous. |
+| Îles flottantes | Option du salon (développeur) | ✅ Implémenté | M | Archers sur des îlots en l'air à des hauteurs différentes, d'autres îlots entre eux, et rien dessous : une flèche ratée tombe dans le vide. |
 | Grotte | À décider | 💡 Idée | M | Un plafond rocheux irrégulier avec des stalactites, où les flèches se plantent. |
 | Carte au hasard | Par défaut dans le jeu | 💡 Idée | S | Choix « Au hasard » dans le salon : un type de carte différent à chaque manche. |
 
@@ -180,13 +180,26 @@ contre l'IA a aussi les flèches.
 | Collines | Collines au hasard à chaque manche (carte par défaut). |
 | Montagne | Une montagne entre chaque paire d'archers voisins. |
 | Cube | Sol plat, murs et plafond : les flèches y rebondissent. |
+| Planètes | Archers sur des planètes qui attirent les flèches (orbites possibles, 12 s de vol au plus). |
+| Monde carré | Archers sur les faces d'un carré, gravité vers la face la plus proche. |
+| Îles flottantes | Archers sur des îlots en l'air, rien dessous. |
+
+Planètes, monde carré et îles sont des cartes « de corps solides »
+(`crates/core/src/bodies.rs`) : pas de sol continu, mais des disques et des
+polygones convexes où les flèches se plantent comme dans le sol. Les archers
+s'y tiennent le long de la normale de la surface (`Archer::up`), et la
+gravité dépend de la position (`Gravity`). Le vent, la roche et les obstacles
+n'y existent pas ; les ballons flottent entre les corps ; la flèche de
+téléportation pose l'archer debout sur le corps touché. L'IA y essaie tout le
+tour, pas seulement vers l'adversaire.
 
 Pour en ajouter une :
 
 1. `crates/core/src/maps.rs` : une variante dans `MapKind` (et dans
    `MapKind::ALL`), son identifiant, son nom, sa description et son niveau.
 2. Sa génération : le sol dans `Terrain::generate`, ce qu'elle ajoute
-   (montagnes, murs…) dans `World::duel`.
+   (montagnes, murs…) dans `World::duel`. Pour une carte sans sol continu,
+   ses corps, sa gravité et les places des archers dans `bodies::layout`.
 3. Si besoin, son cadrage dans `View::whole_map` et son dessin dans
    `crates/client/src/render.rs`.
 4. Mettre à jour ce fichier, puis redéployer le serveur avec le site.

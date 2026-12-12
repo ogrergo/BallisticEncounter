@@ -1,7 +1,7 @@
 //! Dessin du monde, en formes simples. Unités : mètres.
 
 use ballistic_core::{
-    Archer, Arrow, ArrowKind, ArrowState, Config, ObstacleLook, Shot, Side, Vec2 as V, World,
+    Archer, Arrow, ArrowKind, ArrowState, Config, ObstacleLook, Shape, Shot, Side, Vec2 as V, World,
 };
 use macroquad::prelude::*;
 
@@ -96,7 +96,43 @@ const HORIZON: f32 = 5000.0;
 /// Profondeur du remplissage du sol (m).
 const DEPTH: f32 = 500.0;
 
-pub fn terrain(world: &World) {
+/// Le sol de la carte : le terrain, ou les corps solides (planètes, monde
+/// carré, îles) sur les cartes qui n'ont pas de sol continu.
+pub fn ground(world: &World, px: f32) {
+    if world.bodies.is_empty() {
+        terrain(world);
+    } else {
+        bodies(world, px);
+    }
+}
+
+/// Planètes, monde carré, îles : formes pleines bordées d'un trait.
+fn bodies(world: &World, px: f32) {
+    let line = (LINE * 2.0).max(px * 2.0);
+    for body in &world.bodies {
+        match &body.shape {
+            Shape::Disc { center, radius } => {
+                let c = v(*center);
+                draw_poly(c.x, c.y, 64, *radius, 0.0, GROUND);
+                draw_poly_lines(c.x, c.y, 64, *radius, 0.0, line, INK);
+            }
+            Shape::Poly(points) => {
+                let pts: Vec<Vec2> = points.iter().map(|&p| v(p)).collect();
+                // Polygone convexe : un éventail de triangles depuis le premier sommet.
+                for i in 1..pts.len().saturating_sub(1) {
+                    draw_triangle(pts[0], pts[i], pts[i + 1], GROUND);
+                }
+                for i in 0..pts.len() {
+                    let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+                    draw_line(a.x, a.y, b.x, b.y, line, INK);
+                    draw_circle(a.x, a.y, line / 2.0, INK);
+                }
+            }
+        }
+    }
+}
+
+fn terrain(world: &World) {
     let t = &world.terrain;
     let first = t.points[0];
     let last = t.points[t.points.len() - 1];
@@ -275,23 +311,30 @@ pub fn archer_with(
     px: f32,
 ) {
     let feet = v(archer.pos);
+    // Repère de l'archer : debout le long de `up` (tourné sur une planète ou
+    // une face du monde carré).
+    let up = v(archer.up);
+    let right = vec2(up.y, -up.x);
     let h = cfg.archer_height;
-    let hip = feet + vec2(0.0, h * 0.5);
-    let neck = feet + vec2(0.0, h * 0.8);
-    let head = feet + vec2(0.0, h * 0.9);
+    let hip = feet + up * (h * 0.5);
+    let neck = feet + up * (h * 0.8);
+    let head = feet + up * (h * 0.9);
     // Au moins 2 pixels d'épaisseur : la couleur du joueur reste visible de loin.
     let line = LINE.max(px * 2.0);
 
     // Jambes, corps, tête.
-    draw_line(hip.x, hip.y, feet.x - 0.2, feet.y, line, color);
-    draw_line(hip.x, hip.y, feet.x + 0.2, feet.y, line, color);
+    let (foot_a, foot_b) = (feet - right * 0.2, feet + right * 0.2);
+    draw_line(hip.x, hip.y, foot_a.x, foot_a.y, line, color);
+    draw_line(hip.x, hip.y, foot_b.x, foot_b.y, line, color);
     draw_line(hip.x, hip.y, neck.x, neck.y, line, color);
     draw_circle_lines(head.x, head.y, h * 0.09, line, color);
 
-    let rest = match archer.side {
-        Side::Left => 0.3,
-        Side::Right => std::f32::consts::PI - 0.3,
-    };
+    let frame = up.y.atan2(up.x) - std::f32::consts::FRAC_PI_2;
+    let rest = frame
+        + match archer.side {
+            Side::Left => 0.3,
+            Side::Right => std::f32::consts::PI - 0.3,
+        };
     let (angle, power) = shot.map_or((rest, 0.0), |s| (s.angle, s.power));
     let pose = archer.bow_pose(angle, power, cfg);
     let (dir, shoulder, grip, bend) = (v(pose.dir), v(pose.shoulder), v(pose.grip), pose.bend);
@@ -329,10 +372,13 @@ pub fn archer_with(
 pub fn hp_pips(archer: &Archer, cfg: &Config, px: f32) {
     let r = (0.12_f32).max(px * 4.0);
     let gap = r * 2.6;
-    let y = archer.pos.y + cfg.archer_height + 0.5 + r;
+    // Au-dessus de la tête, le long de `up` ; les pastilles restent alignées
+    // à l'horizontale de l'écran pour se lire d'un coup d'œil.
+    let top = archer.pos + archer.up * (cfg.archer_height + 0.5 + r);
+    let y = top.y;
     let n = cfg.archer_hp as i32;
     for i in 0..n {
-        let x = archer.pos.x + (i as f32 - (n - 1) as f32 / 2.0) * gap;
+        let x = top.x + (i as f32 - (n - 1) as f32 / 2.0) * gap;
         if (i as u8) < archer.hp {
             draw_circle(x, y, r, ACCENT);
         } else {
