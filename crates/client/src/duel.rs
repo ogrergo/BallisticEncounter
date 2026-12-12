@@ -574,6 +574,7 @@ impl Duel {
                     self.recap.collided = true;
                     self.impacts.push((at, render::INK, 0.0));
                 }
+                Event::Knock { at, .. } => self.impacts.push((at, render::INK, 0.0)),
                 Event::BalloonPopped { arrow, at, kind } => {
                     if self.flight.world.arrows[arrow].owner == self.me {
                         self.recap.won = Some(kind);

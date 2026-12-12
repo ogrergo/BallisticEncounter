@@ -28,6 +28,6 @@ pub use rng::Rng;
 pub use rules::{Level, Mechanic, Rules};
 pub use terrain::Terrain;
 pub use world::{
-    Archer, Arrow, ArrowKind, ArrowState, Balloon, BowPose, Event, Obstacle, ObstacleLook, Shot,
-    Side, Target, TurnResult, Volley, World, EXPLOSION_RADIUS, SHOTGUN_PELLETS,
+    Archer, Arrow, ArrowKind, ArrowState, Balloon, BowPose, Event, Material, Obstacle,
+    ObstacleLook, Shot, Side, Target, TurnResult, Volley, World, EXPLOSION_RADIUS, SHOTGUN_PELLETS,
 };

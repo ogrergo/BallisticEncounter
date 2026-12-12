@@ -212,7 +212,7 @@ fn bouncy_arrows_and_rock_bounce() {
 }
 
 #[test]
-fn obstacles_stop_arrows() {
+fn wooden_obstacles_stop_arrows() {
     let cfg = Config::default();
     let mut w = flat_duel(&cfg, 10.0, 40.0);
     w.obstacles.push(Obstacle {
@@ -220,7 +220,7 @@ fn obstacles_stop_arrows() {
             min: Vec2::new(25.0, -0.3),
             max: Vec2::new(25.8, 5.0),
         },
-        look: ObstacleLook::Wall,
+        look: ObstacleLook::Trunk,
     });
     let shot = Shot {
         angle: 0.05,
