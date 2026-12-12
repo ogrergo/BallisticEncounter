@@ -68,11 +68,16 @@ const STONE_MAX_KNOCKS: u8 = 6;
 /// de 45° environ) et assez vite ; sinon elle se couche sur le sol.
 const PLANT_ALIGNMENT: f32 = 0.7;
 const PLANT_MIN_SPEED: f32 = 4.0;
-/// Écart minimal (m) entre un archer qui se téléporte et les autres archers
-/// vivants. Il garde les arcs bien séparés : la pointe d'une flèche encochée
-/// est à moins de 1,5 m des pieds, donc deux flèches tirées en même temps ne
-/// peuvent pas se toucher au départ.
-pub const MIN_ARCHER_GAP: f32 = 5.0;
+/// Jeu (m) laissé entre deux silhouettes quand un archer se téléporte contre
+/// un autre : ils peuvent être au corps à corps, mais pas superposés.
+const ARCHER_CONTACT_GAP: f32 = 0.05;
+
+/// Écart minimal entre les pieds d'un archer qui se téléporte et ceux des
+/// autres archers vivants : leurs boîtes de collision se touchent sans se
+/// chevaucher.
+pub fn min_archer_gap(cfg: &Config) -> f32 {
+    2.0 * cfg.archer_half_width + ARCHER_CONTACT_GAP
+}
 
 /// Géométrie de l'arc tendu, partagée entre la physique et le dessin.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -301,7 +306,9 @@ pub struct Balloon {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArrowState {
     Flying,
-    /// A percuté une autre flèche : tombe sans blesser personne.
+    /// A percuté une autre flèche et tournoie. Elle garde tout son pouvoir :
+    /// elle blesse, perce les ballons, rebondit et se déclenche (explosion,
+    /// téléportation) comme une flèche en vol.
     Falling,
     /// Plantée dans le sol, une cible, un archer ou une autre flèche.
     /// Reste comme obstacle pendant la manche.
@@ -924,7 +931,7 @@ impl World {
                     if self.bodies.is_empty() {
                         self.move_archer(k, at.x, cfg);
                     } else {
-                        self.move_archer_on_bodies(k, at);
+                        self.move_archer_on_bodies(k, at, cfg);
                     }
                 }
             }
@@ -932,13 +939,14 @@ impl World {
     }
 
     /// Abscisse libre la plus proche de `x` pour l'archer `k` : dans la map,
-    /// hors des obstacles et à au moins `MIN_ARCHER_GAP` des autres archers
-    /// vivants. Si on tombe sur un autre archer, on est repoussé de préférence
+    /// hors des obstacles et sans chevaucher les autres archers vivants
+    /// (`min_archer_gap`). Si on tombe sur un autre archer, on est repoussé de préférence
     /// du côté d'où on vient.
     fn free_spot(&self, k: usize, x: f32, cfg: &Config) -> f32 {
         let (lo, hi) = (cfg.edge_margin, cfg.map_width - cfg.edge_margin);
         let x = x.clamp(lo, hi);
         let half = cfg.archer_half_width;
+        let gap = min_archer_gap(cfg);
         let free = |x: f32| {
             x >= lo
                     && x <= hi
@@ -949,7 +957,7 @@ impl World {
                         .filter(|o| o.look != ObstacleLook::CubeWall)
                         .all(|o| x <= o.aabb.min.x - half - 0.1 || x >= o.aabb.max.x + half + 0.1)
                     && self.archers.iter().enumerate().all(|(j, a)| {
-                        j == k || !a.is_alive() || (x - a.pos.x).abs() >= MIN_ARCHER_GAP
+                        j == k || !a.is_alive() || (x - a.pos.x).abs() >= gap
                     })
         };
         // À égalité, on préfère le côté de l'archer qui se téléporte.
@@ -996,10 +1004,11 @@ impl World {
         }
     }
 
-    /// Pose l'archer `k` debout sur le corps le plus proche de `at`, à au
-    /// moins `MIN_ARCHER_GAP` des autres archers vivants (on glisse le long
-    /// de la surface s'il le faut).
-    fn move_archer_on_bodies(&mut self, k: usize, at: Vec2) {
+    /// Pose l'archer `k` debout sur le corps le plus proche de `at`, sans
+    /// chevaucher les autres archers vivants (on glisse le long de la surface
+    /// juste ce qu'il faut).
+    fn move_archer_on_bodies(&mut self, k: usize, at: Vec2, cfg: &Config) {
+        let gap = min_archer_gap(cfg);
         let stand = |p: Vec2| {
             self.bodies
                 .iter()
@@ -1010,14 +1019,14 @@ impl World {
             self.archers
                 .iter()
                 .enumerate()
-                .all(|(j, a)| j == k || !a.is_alive() || (a.pos - pos).length() >= MIN_ARCHER_GAP)
+                .all(|(j, a)| j == k || !a.is_alive() || (a.pos - pos).length() >= gap)
         };
         let Some((pos, up)) = stand(at) else {
             return;
         };
         let mut spot = None;
-        'search: for i in 0..=60 {
-            let d = i as f32 * 0.5;
+        'search: for i in 0..=600 {
+            let d = i as f32 * 0.05;
             for s in [1.0, -1.0] {
                 let Some((p, u)) = stand(pos + up.perp() * (s * d)) else {
                     continue;
@@ -1116,9 +1125,9 @@ impl World {
             .iter()
             .map(|a| {
                 a.is_moving().then(|| {
-                    // Le vent ne pousse que les flèches en vol : une flèche
-                    // qui tombe après un choc tombe droit.
-                    let acc = self.accel(a.pos, a.state == ArrowState::Flying, cfg);
+                    // Le vent pousse toutes les flèches qui bougent, même
+                    // celles qui tournoient après un choc.
+                    let acc = self.accel(a.pos, true, cfg);
                     // Frottement de l'air, opposé à la vitesse et en v² : les
                     // tirs rapides et longs perdent le plus de vitesse.
                     let drag = a.vel * (-cfg.air_drag * a.vel.length());
@@ -1138,13 +1147,20 @@ impl World {
             })
             .collect();
 
-        // 2. Collisions entre flèches en vol : elles rebondissent l'une sur
-        // l'autre en tournoyant, puis retombent.
+        // 2. Collisions entre flèches qui bougent : elles rebondissent l'une
+        // sur l'autre en tournoyant, et restent dangereuses.
         let mut collided = vec![false; self.arrows.len()];
         for i in 0..self.arrows.len() {
             for j in i + 1..self.arrows.len() {
                 let (a, b) = (self.arrows[i], self.arrows[j]);
-                if a.state != ArrowState::Flying || b.state != ArrowState::Flying {
+                if !a.is_moving() || !b.is_moving() {
+                    continue;
+                }
+                // Encore au contact depuis le choc précédent : elles sont en
+                // train de se séparer, pas de nouveau choc.
+                if segment_distance(a.tail(cfg), a.pos, b.tail(cfg), b.pos)
+                    <= 2.0 * cfg.arrow_radius
+                {
                     continue;
                 }
                 if collided[i] || collided[j] {
@@ -1193,7 +1209,7 @@ impl World {
             };
             let old = self.arrows[i];
             let falling = old.state == ArrowState::Falling;
-            let impact = self.first_impact(i, old.pos, new_pos, falling, cfg);
+            let impact = self.first_impact(i, old.pos, new_pos, cfg);
 
             if falling && old.spin != 0.0 {
                 // Une flèche qui tournoie peut toucher le sol par l'empennage :
@@ -1214,10 +1230,8 @@ impl World {
             match impact {
                 Some((t, hit)) => {
                     let at = old.pos.lerp(new_pos, t);
-                    if !falling {
-                        self.pop_balloons(i, old.pos, at, cfg, &mut events);
-                    }
-                    if !falling && self.bounce(i, vel, at, hit) {
+                    self.pop_balloons(i, old.pos, at, cfg, &mut events);
+                    if self.bounce(i, vel, at, hit) {
                         events.push(Event::Bounce { arrow: i, at });
                         continue;
                     }
@@ -1283,23 +1297,19 @@ impl World {
                         },
                         Hit::Obstacle(..) => Event::HitObstacle { arrow: i, at },
                     });
-                    // Une flèche qui tombe après un choc a perdu son pouvoir.
-                    if !falling {
-                        match old.kind {
-                            ArrowKind::Explosive => {
-                                self.explode(i, at, vel, direct, cfg, &mut events, &mut kicks)
-                            }
-                            ArrowKind::Teleport if !matches!(hit, Hit::Archer(_) | Hit::Target) => {
-                                self.pending_teleport[old.owner] = Some(at);
-                            }
-                            _ => {}
+                    // Après un choc, la flèche garde son pouvoir.
+                    match old.kind {
+                        ArrowKind::Explosive => {
+                            self.explode(i, at, vel, direct, cfg, &mut events, &mut kicks)
                         }
+                        ArrowKind::Teleport if !matches!(hit, Hit::Archer(_) | Hit::Target) => {
+                            self.pending_teleport[old.owner] = Some(at);
+                        }
+                        _ => {}
                     }
                 }
                 None => {
-                    if !falling {
-                        self.pop_balloons(i, old.pos, new_pos, cfg, &mut events);
-                    }
+                    self.pop_balloons(i, old.pos, new_pos, cfg, &mut events);
                     let owner_box = self.archers[old.owner].hitbox(cfg);
                     let max_flight = self.max_flight;
                     let bounds = self.bounds;
@@ -1404,7 +1414,9 @@ impl World {
                 + rb.cross(dir) * rb.cross(dir) / ib
         };
 
-        let jn = (1.0 + ARROW_RESTITUTION) * rel.dot(n) / k(n);
+        // Une flèche qui tournoie peut avoir son point de contact qui
+        // s'éloigne déjà de l'autre : pas de poussée qui les attirerait.
+        let jn = ((1.0 + ARROW_RESTITUTION) * rel.dot(n) / k(n)).max(0.0);
         let t = n.perp();
         let jt = (rel.dot(t) / k(t)).clamp(-ARROW_FRICTION * jn, ARROW_FRICTION * jn);
         // Impulsion reçue par A ; B reçoit l'opposée.
@@ -1611,7 +1623,7 @@ impl World {
             if self.bodies.is_empty() {
                 self.move_archer(k, archer.pos.x + dir * push, cfg);
             } else {
-                self.move_archer_on_bodies(k, archer.pos + right * (dir * push));
+                self.move_archer_on_bodies(k, archer.pos + right * (dir * push), cfg);
             }
             events.push(Event::Pushed { archer: k, from });
         }
@@ -1671,17 +1683,9 @@ impl World {
     /// Premier obstacle touché par le segment parcouru pendant le pas.
     ///
     /// Tester le segment entier (et pas seulement la nouvelle position) empêche
-    /// une flèche rapide de traverser un obstacle fin. Une flèche qui tombe ne
-    /// blesse personne, sauf si elle arrive pointe en avant : sinon seuls le
-    /// sol, les obstacles et les flèches plantées l'arrêtent.
-    fn first_impact(
-        &self,
-        me: usize,
-        p0: Vec2,
-        p1: Vec2,
-        falling: bool,
-        cfg: &Config,
-    ) -> Option<(f32, Hit)> {
+    /// une flèche rapide de traverser un obstacle fin. Une flèche qui tournoie
+    /// après un choc touche les mêmes choses qu'une flèche en vol.
+    fn first_impact(&self, me: usize, p0: Vec2, p1: Vec2, cfg: &Config) -> Option<(f32, Hit)> {
         let mut best: Option<(f32, Hit)> = None;
         let mut consider = |t: f32, hit: Hit| {
             if best.is_none_or(|(bt, _)| t < bt) {
@@ -1713,12 +1717,7 @@ impl World {
                 consider(t, Hit::Obstacle(o.aabb.normal_at(p0.lerp(p1, t)), o.look));
             }
         }
-        // Après un choc, une flèche ne blesse que si elle arrive pointe en
-        // avant : de travers, elle passe sans toucher.
         let arrow = &self.arrows[me];
-        if falling && !arrow.tip_first(arrow.vel, cfg) {
-            return best;
-        }
         if let Some(target) = &self.target {
             if let Some(t) = segment_aabb(p0, p1, &target.aabb()) {
                 consider(t, Hit::Target);
@@ -2288,21 +2287,25 @@ mod tests {
     }
 
     #[test]
-    fn teleport_onto_archer_is_pushed_back() {
+    fn teleport_onto_archer_stands_next_to_it() {
         let cfg = Config::default();
-        for x in [80.0, 79.0, 81.0, 83.0, 77.5] {
+        let gap = min_archer_gap(&cfg);
+        for x in [80.0, 79.9, 80.2, 79.5, 80.55] {
             let w = teleported(x, &cfg);
             let (a, b) = (w.archers[0].pos.x, w.archers[1].pos.x);
+            // Les silhouettes ne se chevauchent pas...
+            let (ha, hb) = (w.archers[0].aabb(&cfg), w.archers[1].aabb(&cfg));
             assert!(
-                (a - b).abs() >= MIN_ARCHER_GAP - 1e-3,
+                ha.max.x <= hb.min.x + 1e-4 || hb.max.x <= ha.min.x + 1e-4,
                 "x={x} : {a} contre {b}"
             );
-            // Chacun regarde l'autre.
+            // ... mais restent au corps à corps : déplacé le moins possible.
+            assert!((a - x).abs() <= gap + 0.06, "x={x} : posé à {a}, trop loin");
             assert!(w.archers[0].side != w.archers[1].side);
         }
-        // Pile dessus : repoussé du côté d'où il vient.
+        // Pile dessus : posé contre lui, du côté d'où il vient.
         let w = teleported(80.0, &cfg);
-        assert!((w.archers[0].pos.x - (80.0 - MIN_ARCHER_GAP)).abs() < 0.1);
+        assert!((w.archers[0].pos.x - (80.0 - gap)).abs() < 0.06);
     }
 
     #[test]
@@ -2318,60 +2321,8 @@ mod tests {
         let mut w = World::duel_on(0, Terrain::flat(&cfg, 0.0), 40.0, cfg.edge_margin, &cfg);
         w.pending_teleport[0] = Some(Vec2::new(cfg.edge_margin, 0.0));
         w.end_turn(&cfg);
-        assert!(w.archers[0].pos.x >= cfg.edge_margin + MIN_ARCHER_GAP - 1e-3);
-    }
-
-    #[test]
-    fn shots_after_teleport_do_not_collide_at_start() {
-        let cfg = Config::default();
-        let degs = [-30.0f32, 0.0, 20.0, 45.0, 70.0, 90.0];
-        for x in [80.0, 78.0, 82.0] {
-            for d0 in degs {
-                for d1 in degs {
-                    // Deux tirs identiques en miroir se croisent à mi-chemin
-                    // quelle que soit la distance : ce n'est pas un choc au départ.
-                    if d0 == d1 {
-                        continue;
-                    }
-                    for power in [0.0, 0.5, 1.0] {
-                        let mut w = teleported(x, &cfg);
-                        // Chacun tire vers l'autre.
-                        let toward = |me: f32, other: f32, deg: f32| {
-                            let a = deg.to_radians();
-                            if me < other {
-                                a
-                            } else {
-                                core::f32::consts::PI - a
-                            }
-                        };
-                        let (p0, p1) = (w.archers[0].pos.x, w.archers[1].pos.x);
-                        w.launch(
-                            0,
-                            Shot {
-                                angle: toward(p0, p1, d0),
-                                power,
-                            },
-                            &cfg,
-                        );
-                        w.launch(
-                            1,
-                            Shot {
-                                angle: toward(p1, p0, d1),
-                                power,
-                            },
-                            &cfg,
-                        );
-                        for _ in 0..10 {
-                            for e in w.step(&cfg) {
-                                assert!(
-                                    !matches!(e, Event::ArrowsCollided { .. }),
-                                    "x={x} angles={d0}/{d1} puissance={power} : {e:?}"
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        let x = w.archers[0].pos.x;
+        let want = cfg.edge_margin + min_archer_gap(&cfg);
+        assert!(x >= want - 1e-3 && x < want + 0.06, "posé à {x}");
     }
 }

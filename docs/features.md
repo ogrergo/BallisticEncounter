@@ -73,6 +73,8 @@ fichier à jour.
 | Archers en hauteur (tours, falaises) | Option du salon | 💡 Idée | M |  |
 | Terrain destructible | Option du salon | 💡 Idée | L |  |
 | Portails de téléportation | Option du salon | 💡 Idée | M | Une flèche qui traverse un portail ressort par le portail jumeau, avec le même angle et la même vitesse. |
+| Terrain torique (sans bord) | Option du salon | 💡 Idée | M | Une flèche qui sort à droite réapparaît à gauche (et inversement), comme si le terrain était infini. |
+| Plateformes | Option du salon | 💡 Idée | M | Plateformes en l'air que les flèches ne peuvent pas traverser. |
 
 ## Cartes
 
@@ -116,6 +118,7 @@ bords de l'écran (voir « Cartes : comment ça marche » plus bas).
 | Mobile (visée au doigt) | Par défaut dans le jeu | 💡 Idée | M |  |
 | Visuel amélioré (décor, animations) | Par défaut dans le jeu | 💡 Idée | M |  |
 | Sons | Par défaut dans le jeu | 💡 Idée | S |  |
+| Traduction anglaise (choix de langue) | Par défaut dans le jeu | 💡 Idée | M | Jeu en français et en anglais : textes par langue (locale), choix par un petit drapeau. |
 | Mode à deux sur le même écran | À décider | ❌ Écarté |  | Décision : chaque joueur a son écran et sa souris. |
 
 ## Mécaniques activables : comment ça marche
