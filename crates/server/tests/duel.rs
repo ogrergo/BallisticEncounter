@@ -51,11 +51,16 @@ async fn recv(ws: &mut Ws) -> ServerMsg {
 }
 
 fn room(mechanics: &[&str], ready: &[bool], you: usize) -> ServerMsg {
+    room_on("hills", mechanics, ready, you)
+}
+
+fn room_on(map: &str, mechanics: &[&str], ready: &[bool], you: usize) -> ServerMsg {
     ServerMsg::Room {
         mechanics: mechanics.iter().map(|s| s.to_string()).collect(),
         players: ready.len() as u8,
         ready: ready.to_vec(),
         you,
+        map: map.into(),
         names: (1..=ready.len()).map(|i| format!("Joueur {i}")).collect(),
     }
 }
@@ -85,6 +90,13 @@ async fn join(url: &str) -> (Ws, Ws) {
 
 /// Les deux joueurs se disent prêts ; renvoie la graine et les mécaniques.
 async fn start(a: &mut Ws, b: &mut Ws) -> (u64, Vec<String>) {
+    let (seed, mechanics, map) = start_on(a, b).await;
+    assert_eq!(map, "hills");
+    (seed, mechanics)
+}
+
+/// Comme [`start`], et renvoie aussi la carte.
+async fn start_on(a: &mut Ws, b: &mut Ws) -> (u64, Vec<String>, String) {
     send(a, ClientMsg::Ready { ready: true }).await;
     let _ = recv(a).await;
     let _ = recv(b).await;
@@ -96,6 +108,7 @@ async fn start(a: &mut Ws, b: &mut Ws) -> (u64, Vec<String>) {
         you: 0,
         mechanics,
         players: 2,
+        map,
         names,
     } = recv(a).await
     else {
@@ -108,10 +121,11 @@ async fn start(a: &mut Ws, b: &mut Ws) -> (u64, Vec<String>) {
             you: 1,
             mechanics: mechanics.clone(),
             players: 2,
+            map: map.clone(),
             names,
         }
     );
-    (seed, mechanics)
+    (seed, mechanics, map)
 }
 
 /// Salon rejoint puis match lancé sans mécanique ; renvoie la graine.
@@ -216,6 +230,34 @@ async fn mechanics_are_shared_in_the_room() {
         panic!("Turn attendu")
     };
     assert_eq!(hp, vec![1, 0]);
+}
+
+/// La carte choisie par l'un est vue par tous, remet « prêt » à zéro, et
+/// part dans le `Start`.
+#[tokio::test]
+async fn the_map_is_shared_in_the_room() {
+    let url = server(1000).await;
+    let (mut a, mut b) = join(&url).await;
+    send(&mut a, ClientMsg::Ready { ready: true }).await;
+    let _ = recv(&mut a).await;
+    let _ = recv(&mut b).await;
+
+    send(&mut b, ClientMsg::SetMap { id: "cube".into() }).await;
+    let expected = |you| room_on("cube", &[], &[false, false], you);
+    assert_eq!(recv(&mut a).await, expected(0));
+    assert_eq!(recv(&mut b).await, expected(1));
+
+    // Carte inconnue : ignorée.
+    send(&mut a, ClientMsg::SetMap { id: "lune".into() }).await;
+    assert_eq!(recv(&mut a).await, expected(0));
+    assert_eq!(recv(&mut b).await, expected(1));
+
+    let (seed, mechanics, map) = start_on(&mut a, &mut b).await;
+    assert_eq!(map, "cube");
+    let rules = ballistic_core::Rules::from_ids(&mechanics)
+        .with_map(ballistic_core::MapKind::from_id(&map).unwrap());
+    let local = Match::new(seed, &rules.config());
+    assert_eq!(local.world.terrain.points[0].y, rules.config().ground_base);
 }
 
 #[tokio::test]

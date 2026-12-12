@@ -1,10 +1,12 @@
 //! Écrans avant un duel en ligne : choisir son pseudo, créer un salon ou en
-//! rejoindre un avec son code, puis choisir ensemble les mécaniques du match.
+//! rejoindre un avec son code, puis choisir ensemble la carte et les
+//! mécaniques du match.
 
+use crate::backdrop::map_picker;
 use crate::dev;
 use crate::net::{Net, NetState};
 use crate::render;
-use ballistic_core::{Level, Mechanic, Rules, MAX_PLAYERS};
+use ballistic_core::{Level, MapKind, Mechanic, Rules, MAX_PLAYERS};
 use ballistic_proto::{clean_name, name_char_ok, ClientMsg, ServerMsg, NAME_MAX};
 use macroquad::prelude::*;
 
@@ -26,6 +28,12 @@ enum Stage {
         /// Dernier état reçu du serveur.
         room: Option<RoomState>,
     },
+}
+
+/// Réglages d'un salon, depuis les identifiants reçus du serveur (une carte
+/// inconnue donne la carte par défaut).
+pub fn rules_of(mechanics: &[String], map: &str) -> Rules {
+    Rules::from_ids(mechanics).with_map(MapKind::from_id(map).unwrap_or_default())
 }
 
 /// État du salon, tel que le serveur l'envoie.
@@ -171,10 +179,11 @@ impl Lobby {
                             players,
                             ready,
                             you,
+                            map,
                             names,
                         } => {
                             *room = Some(RoomState {
-                                rules: Rules::from_ids(&mechanics),
+                                rules: rules_of(&mechanics, &map),
                                 players,
                                 ready,
                                 you,
@@ -186,6 +195,7 @@ impl Lobby {
                             you,
                             mechanics,
                             players,
+                            map,
                             names,
                         } => {
                             let Stage::Waiting { net, .. } =
@@ -198,7 +208,7 @@ impl Lobby {
                                 seed,
                                 you,
                                 players,
-                                rules: Rules::from_ids(&mechanics),
+                                rules: rules_of(&mechanics, &map),
                                 names,
                                 rest: messages.collect(),
                             };
@@ -215,13 +225,25 @@ impl Lobby {
         LobbyOutcome::Continue
     }
 
-    /// Dessine l'écran (par-dessus le décor du menu).
+    /// Carte et nombre de joueurs du salon, pour le décor (dans un salon seulement).
+    pub fn shown_map(&self) -> Option<(MapKind, usize)> {
+        match &self.stage {
+            Stage::Waiting {
+                room: Some(room), ..
+            } => Some((room.rules.map, room.players as usize)),
+            _ => None,
+        }
+    }
+
+    /// Dessine l'écran (par-dessus le décor : celui du menu, puis la carte
+    /// du salon).
     pub fn draw(&mut self) -> LobbyOutcome {
         let c = vec2(screen_width() / 2.0, screen_height() * 0.42);
-        // Dans le salon, le titre remonte pour laisser la place aux cases.
+        // Dans le salon, le titre laisse la place à la carte et aux cases.
         let in_room = matches!(self.stage, Stage::Waiting { room: Some(_), .. });
-        let title_y = screen_height() * if in_room { 0.09 } else { 0.22 };
-        render::centered_text("Duel en ligne", title_y, 56.0, render::INK);
+        if !in_room {
+            render::centered_text("Duel en ligne", screen_height() * 0.22, 56.0, render::INK);
+        }
         if let Some(error) = &self.error {
             render::centered_text(error, screen_height() * 0.3, 24.0, render::ACCENT);
         }
@@ -273,7 +295,7 @@ impl Lobby {
     }
 }
 
-/// Le salon : code à partager, mécaniques à cocher, bouton « prêt ».
+/// Le salon : code à partager, carte, mécaniques à cocher, bouton « prêt ».
 ///
 /// Les clics partent au serveur, qui renvoie le nouvel état à tous les
 /// joueurs : l'affichage suit toujours ce que le serveur a retenu.
@@ -281,7 +303,7 @@ fn draw_room(net: &Net, code: Option<&str>, room: &RoomState) {
     let cx = screen_width() / 2.0;
     let h = screen_height();
     let alone = room.players < 2;
-    let top = h * 0.15;
+    let top = h * 0.07;
     let who = format!("{} / {} joueurs", room.players, MAX_PLAYERS);
     match code {
         Some(code) => {
@@ -297,13 +319,21 @@ fn draw_room(net: &Net, code: Option<&str>, room: &RoomState) {
     }
 
     draw_players(room, top + 36.0);
+    let map = room.rules.map;
+    let choices = map.cycle(1, dev::enabled()) != map;
+    if let Some(step) = map_picker(map, top + 80.0, choices) {
+        net.send(&ClientMsg::SetMap {
+            id: map.cycle(step, dev::enabled()).id().to_string(),
+        });
+    }
+
     let title = if dev::enabled() {
         "Mecaniques du match (tout le monde peut changer) - mode developpeur, * = en essai :"
     } else {
         "Mecaniques du match (tout le monde peut changer) :"
     };
-    render::centered_text(title, top + 68.0, 22.0, render::QUIET);
-    let (clicked, y) = mechanic_toggles(&room.rules, top + 108.0);
+    render::centered_text(title, top + 142.0, 22.0, render::QUIET);
+    let (clicked, y) = mechanic_toggles(&room.rules, top + 186.0);
     if let Some(m) = clicked {
         net.send(&ClientMsg::SetMechanic {
             id: m.id().to_string(),
@@ -348,7 +378,7 @@ fn draw_room(net: &Net, code: Option<&str>, room: &RoomState) {
         };
         render::centered_text(&status, y + 56.0, 22.0, render::QUIET);
     }
-    hint("Changer une mecanique annule les \"pret\".    Echap : quitter le salon");
+    hint("Changer la carte ou une mecanique annule les \"pret\".    Echap : quitter le salon");
 }
 
 /// Champ du pseudo : cadre avec le texte tapé et un curseur qui clignote.

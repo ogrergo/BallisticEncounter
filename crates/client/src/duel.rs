@@ -11,8 +11,8 @@ use crate::net::{Net, NetState};
 use crate::render;
 use crate::view::View;
 use ballistic_core::{
-    Ai, ArrowKind, ArrowState, Config, Event, Match, Phase as MatchPhase, Rules, Shot, Vec2 as V,
-    EXPLOSION_RADIUS,
+    Ai, ArrowKind, ArrowState, Config, Event, MapKind, Match, Phase as MatchPhase, Rules, Shot,
+    Vec2 as V, EXPLOSION_RADIUS,
 };
 use ballistic_proto::{timing, ClientMsg, ServerMsg};
 use macroquad::prelude::*;
@@ -569,6 +569,7 @@ impl Duel {
                 you,
                 mechanics,
                 players,
+                map,
                 names,
             },
         )) = online.inbox.pop_front()
@@ -586,7 +587,7 @@ impl Duel {
             return;
         };
         let rest: Vec<ServerMsg> = online.inbox.into_iter().map(|(_, m)| m).collect();
-        let rules = Rules::from_ids(&mechanics);
+        let rules = crate::lobby::rules_of(&mechanics, &map);
         *self = Self::online(
             online.net, seed, you, players, rules, names, rest, self.view,
         );
@@ -895,8 +896,15 @@ impl Duel {
 
     /// Mécaniques actives (en haut à gauche) et vent de la manche (en haut à droite).
     fn draw_mechanics(&self) {
-        for (i, m) in self.rules().enabled().enumerate() {
-            render::text(m.name(), 20.0, 32.0 + i as f32 * 26.0, 21.0, render::QUIET);
+        // La carte d'abord (sauf la carte par défaut), puis les mécaniques.
+        let map = self.cfg.map;
+        let map_line = (map != MapKind::default()).then(|| format!("Carte : {}", map.name()));
+        let rules = self.rules();
+        let names = map_line
+            .into_iter()
+            .chain(rules.enabled().map(|m| m.name().to_string()));
+        for (i, name) in names.enumerate() {
+            render::text(&name, 20.0, 32.0 + i as f32 * 26.0, 21.0, render::QUIET);
         }
         if self.cfg.wind_max > 0.0 {
             render::wind(

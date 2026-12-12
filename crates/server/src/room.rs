@@ -1,6 +1,6 @@
 //! Salons : un `Match` de 2 à 4 joueurs, piloté par une tâche tokio.
 
-use ballistic_core::{Config, Match, Mechanic, Phase, Rules, MAX_PLAYERS};
+use ballistic_core::{Config, MapKind, Match, Mechanic, Phase, Rules, MAX_PLAYERS};
 use ballistic_proto::{timing, ClientMsg, ServerMsg};
 use rand::Rng;
 use std::collections::HashMap;
@@ -222,6 +222,7 @@ impl Room {
                     players: present.len() as u8,
                     ready: ready.clone(),
                     you,
+                    map: self.rules.map.id().to_string(),
                     names: names.clone(),
                 },
             );
@@ -256,6 +257,15 @@ impl Room {
                         if self.rules.is_on(m) != on {
                             self.rules.set(m, on);
                             // Les règles ont changé : chacun doit revalider.
+                            self.ready = [false; MAX_PLAYERS];
+                        }
+                    }
+                    self.send_room();
+                }
+                (Stage::Waiting, ClientMsg::SetMap { id }) => {
+                    if let Some(map) = MapKind::from_id(&id) {
+                        if self.rules.map != map {
+                            self.rules.map = map;
                             self.ready = [false; MAX_PLAYERS];
                         }
                     }
@@ -354,6 +364,7 @@ impl Room {
                     you,
                     mechanics: self.rules.ids(),
                     players: n,
+                    map: self.rules.map.id().to_string(),
                     names: names.clone(),
                 },
             );
