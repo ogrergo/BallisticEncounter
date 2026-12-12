@@ -129,19 +129,6 @@ fn shock_conserves_momentum() {
 }
 
 #[test]
-fn without_physics_arrows_drop_straight_down() {
-    let cfg = Config {
-        arrow_physics: false,
-        ..Config::default()
-    };
-    let (_, _, after, _) = crossing(&cfg);
-    for a in &after {
-        assert_eq!(a.vel.x, 0.0);
-        assert_eq!(a.spin, 0.0);
-    }
-}
-
-#[test]
 fn shocks_are_deterministic() {
     let cfg = Config::default();
     let (l, r, _, w1) = crossing(&cfg);

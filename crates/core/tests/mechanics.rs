@@ -310,7 +310,7 @@ fn every_mechanic_together_stays_deterministic() {
 
 #[test]
 fn strongest_headwind_still_reaches_the_farthest_target() {
-    let mut rules = Rules::none();
+    let mut rules = Rules::default();
     rules.set(Mechanic::Wind, true);
     let cfg = Config {
         map_width: 200.0,
