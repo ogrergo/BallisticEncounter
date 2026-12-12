@@ -509,6 +509,45 @@ pub fn preview(points: &[V], px: f32) {
     }
 }
 
+/// Jauge de force en coordonnées écran, centrée sur `center` : remplissage à
+/// `power` (0 à 1) dans la couleur du joueur, graduations tous les 25 %, la
+/// force chiffrée à droite et un repère noir à la force du tir précédent.
+pub fn power_gauge(center: Vec2, power: f32, prev: Option<f32>, color: Color) {
+    let (w, h) = (180.0, 16.0);
+    let (x, y) = (center.x - w / 2.0, center.y - h / 2.0);
+    draw_rectangle(x, y, w, h, WHITE);
+    draw_rectangle(x, y, w * power.clamp(0.0, 1.0), h, color);
+    for i in 1..4 {
+        let tx = x + w * i as f32 / 4.0;
+        draw_line(tx, y + h * 0.55, tx, y + h, 1.5, INK);
+    }
+    draw_rectangle_lines(x, y, w, h, 2.0, INK);
+    if let Some(p) = prev {
+        // Repère du tir précédent : un trait qui dépasse, et un petit triangle dessus.
+        let px = x + w * p.clamp(0.0, 1.0);
+        draw_line(px, y - 5.0, px, y + h + 5.0, 3.0, INK);
+        draw_triangle(
+            vec2(px - 6.0, y - 13.0),
+            vec2(px + 6.0, y - 13.0),
+            vec2(px, y - 5.0),
+            INK,
+        );
+        // Sa valeur au-dessus, pour viser un chiffre précis.
+        let prev_label = format!("{}", (p * 100.0).round() as i32);
+        let m = measure(&prev_label, 17.0);
+        text(&prev_label, px - m.width / 2.0, y - 17.0, 17.0, INK);
+    }
+    let label = format!("{} %", (power * 100.0).round() as i32);
+    let m = measure(&label, 24.0);
+    text(
+        &label,
+        x + w + 10.0,
+        center.y + m.offset_y / 2.0 - 1.0,
+        24.0,
+        INK,
+    );
+}
+
 /// Numéro de version, discret, en bas à droite de l'écran.
 pub fn version() {
     let label = concat!("v", env!("BALLISTIC_BUILD"));

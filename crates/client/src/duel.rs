@@ -126,6 +126,8 @@ pub struct Duel {
     slides: Vec<(V, f32)>,
     /// Ce qui s'est passé pendant le dernier tour.
     recap: Recap,
+    /// Force de notre dernier tir parti (0 à 1), marquée sur la jauge de force.
+    prev_power: Option<f32>,
 }
 
 /// Résumé d'un tour, affiché pendant la pause qui suit.
@@ -284,6 +286,7 @@ impl Duel {
             explosions: Vec::new(),
             slides: vec![(V::ZERO, 0.0); n],
             recap: Recap::default(),
+            prev_power: None,
         };
         duel.them = duel.nearest_opponent();
         duel
@@ -551,7 +554,11 @@ impl Duel {
                 }
             }
         }
-        self.recap.me_fired = shots.get(self.me).copied().flatten().is_some();
+        let mine = shots.get(self.me).copied().flatten();
+        self.recap.me_fired = mine.is_some();
+        if let Some(shot) = mine {
+            self.prev_power = Some(shot.power);
+        }
         self.phase = Phase::Executing;
     }
 
@@ -783,7 +790,19 @@ impl Duel {
                 })
                 .collect()
         };
+        // Jauge de force sous nos pieds, pendant la visée.
+        let gauge = (self.cfg.power_gauge && self.phase == Phase::Aiming && !self.hidden(self.me))
+            .then(|| {
+                let a = &world.archers[self.me];
+                let feet = a.pos + self.slide_offset(self.me);
+                let at = self.view.camera().world_to_screen(vec2(feet.x, feet.y));
+                let power = self.aim.current().map_or(0.0, |s| s.power);
+                (vec2(at.x, at.y + 34.0), power)
+            });
         set_default_camera();
+        if let Some((at, power)) = gauge {
+            render::power_gauge(at, power, self.prev_power, render::player_color(self.me));
+        }
         if self.cfg.wind_max > 0.0 {
             render::wind_streaks(self.flight.world.wind, self.cfg.wind_max);
         }
