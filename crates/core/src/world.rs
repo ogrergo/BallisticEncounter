@@ -56,6 +56,14 @@ const ARROW_FRICTION: f32 = 0.4;
 const MAX_SPIN: f32 = 25.0;
 /// Part de la rotation gardée à chaque pas (freinage par l'air).
 const SPIN_DAMPING: f32 = 0.995;
+/// Choc contre la pierre (voir [`World::knock`]) : un peu moins vif que
+/// contre une flèche, car la pierre ne bouge pas et renvoie déjà tout.
+const STONE_RESTITUTION: f32 = 0.3;
+const STONE_FRICTION: f32 = 0.4;
+/// Sous cette vitesse d'approche (m/s), la flèche se pose contre la pierre.
+const STONE_REST_SPEED: f32 = 1.5;
+/// Chocs au plus contre la pierre avant de s'y poser.
+const STONE_MAX_KNOCKS: u8 = 6;
 /// Une flèche qui tombe se plante si sa pointe arrive dans l'axe (à moins
 /// de 45° environ) et assez vite ; sinon elle se couche sur le sol.
 const PLANT_ALIGNMENT: f32 = 0.7;
@@ -243,6 +251,8 @@ impl Target {
 }
 
 /// Aspect d'un obstacle, pour le dessin. La collision est la même : une boîte.
+/// Ce que fait une flèche qui le touche dépend de sa matière
+/// ([`ObstacleLook::material`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ObstacleLook {
     Rock,
@@ -251,6 +261,32 @@ pub enum ObstacleLook {
     Foliage,
     /// Mur ou plafond du cube : les flèches y rebondissent comme sur la roche.
     CubeWall,
+}
+
+impl ObstacleLook {
+    /// Matière de l'obstacle.
+    pub fn material(self) -> Material {
+        match self {
+            ObstacleLook::Rock | ObstacleLook::Wall => Material::Stone,
+            ObstacleLook::Trunk | ObstacleLook::Foliage => Material::Wood,
+            ObstacleLook::CubeWall => Material::Elastic,
+        }
+    }
+}
+
+/// Matière d'un obstacle : elle décide ce que fait une flèche qui le touche.
+/// Pour une nouvelle matière, ajouter un cas ici et le traiter dans
+/// `World::step` (étape 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Material {
+    /// Pierre (rochers, murs) : trop dure pour que la flèche s'y plante. Elle
+    /// tape dessus comme sur une autre flèche (choc de tige rigide, voir
+    /// `World::knock`) et retombe en tournoyant.
+    Stone,
+    /// Bois (troncs, feuillage) : la flèche s'y plante.
+    Wood,
+    /// Parois du monde carré : ricochet propre, comme la roche au sol.
+    Elastic,
 }
 
 /// Obstacle de la carte : les flèches s'y plantent (ou y rebondissent).
@@ -374,6 +410,12 @@ pub enum Event {
     ArrowsCollided {
         a: usize,
         b: usize,
+        at: Vec2,
+    },
+    /// La flèche a tapé contre un obstacle trop dur (pierre) : elle repart
+    /// en tournoyant, comme après un choc entre flèches.
+    Knock {
+        arrow: usize,
         at: Vec2,
     },
     /// La flèche a rebondi (roche, ou flèche rebondissante).
@@ -1193,6 +1235,23 @@ impl World {
                         events.push(Event::Bounce { arrow: i, at });
                         continue;
                     }
+                    if let Hit::Obstacle(n, look) = hit {
+                        if look.material() == Material::Stone {
+                            if self.knock(i, vel, at, n, cfg) {
+                                events.push(Event::Knock { arrow: i, at });
+                                if old.kind == ArrowKind::Explosive {
+                                    // L'explosive éclate au contact de la pierre.
+                                    self.arrows[i].state = ArrowState::Stuck;
+                                    self.arrows[i].vel = Vec2::ZERO;
+                                    self.arrows[i].spin = 0.0;
+                                    self.explode(i, at, vel, None, cfg, &mut events, &mut kicks);
+                                }
+                            } else {
+                                events.push(Event::HitObstacle { arrow: i, at });
+                            }
+                            continue;
+                        }
+                    }
                     if falling && matches!(hit, Hit::Ground(_)) && !old.tip_first(vel, cfg) {
                         // La pointe touche le sol sans arriver dans l'axe :
                         // la flèche se couche au lieu de se planter.
@@ -1370,6 +1429,74 @@ impl World {
         contact
     }
 
+    /// La flèche `i` tape en `at` contre une pierre de normale `n` : la
+    /// pierre ne bouge pas, la flèche est une tige rigide (même modèle que
+    /// [`World::arrows_bounce_off`], avec une masse infinie en face).
+    /// L'impulsion au point de contact la renvoie, le frottement la fait
+    /// tournoyer, puis elle retombe (état `Falling`). Renvoie faux si elle
+    /// arrive trop lentement ou a déjà trop tapé : elle se pose alors contre
+    /// la pierre.
+    fn knock(&mut self, i: usize, vel: Vec2, at: Vec2, normal: Vec2, cfg: &Config) -> bool {
+        let mut a = self.arrows[i];
+        // Au contact, la flèche suit sa vitesse si elle volait.
+        if a.state == ArrowState::Flying {
+            a.angle = vel.angle();
+        }
+        a.vel = vel;
+        let r = at - a.center(cfg);
+        let rel = a.vel + r.perp() * a.spin;
+        // La normale fait face à la flèche.
+        let n = if rel.dot(normal) > 0.0 {
+            -normal
+        } else {
+            normal
+        };
+        let approach = -rel.dot(n);
+        if a.bounces >= STONE_MAX_KNOCKS || approach < STONE_REST_SPEED {
+            self.rest_against(i, a.angle, at, n, cfg);
+            return false;
+        }
+        let m = a.mass();
+        let inertia = m * cfg.arrow_length * cfg.arrow_length / 12.0;
+        let k = |dir: Vec2| 1.0 / m + r.cross(dir) * r.cross(dir) / inertia;
+        let jn = (1.0 + STONE_RESTITUTION) * approach / k(n);
+        let t = n.perp();
+        let jt = (-rel.dot(t) / k(t)).clamp(-STONE_FRICTION * jn, STONE_FRICTION * jn);
+        let p = n * jn + t * jt;
+        a.vel += p * (1.0 / m);
+        a.spin = (a.spin + r.cross(p) / inertia).clamp(-MAX_SPIN, MAX_SPIN);
+        a.pos = at + n * 0.05;
+        a.state = ArrowState::Falling;
+        a.bounces += 1;
+        // Après le choc, elle peut toucher son propre tireur.
+        a.armed = true;
+        self.arrows[i] = a;
+        true
+    }
+
+    /// Pose la flèche `i`, à bout de course, contre une pierre de normale `n`
+    /// touchée en `at` : couchée dessus si c'est le dessus, sinon appuyée
+    /// contre la paroi, pointe contre la pierre.
+    fn rest_against(&mut self, i: usize, angle: f32, at: Vec2, n: Vec2, cfg: &Config) {
+        let arrow = &mut self.arrows[i];
+        if n.y > 0.5 {
+            let dir = Vec2::from_angle(angle);
+            let along = if dir.dot(n.perp()) >= 0.0 {
+                n.perp()
+            } else {
+                -n.perp()
+            };
+            arrow.pos = at + n * 0.03 + along * (cfg.arrow_length * 0.5);
+            arrow.angle = along.angle();
+        } else {
+            arrow.pos = at + n * 0.03;
+            arrow.angle = angle;
+        }
+        arrow.vel = Vec2::ZERO;
+        arrow.spin = 0.0;
+        arrow.state = ArrowState::Stuck;
+    }
+
     /// Premier point (entre 0 et 1) où le segment [p0, p1] croise le sol ou
     /// un corps solide, avec la normale du sol à cet endroit.
     fn ground_hit(&self, p0: Vec2, p1: Vec2) -> Option<(f32, Vec2)> {
@@ -1421,7 +1548,7 @@ impl World {
         let bouncy = arrow.kind == ArrowKind::Bouncy;
         let normal = match hit {
             Hit::Ground(n) if bouncy || self.on_rock(at.x) => n,
-            Hit::Obstacle(n, ObstacleLook::CubeWall) => n,
+            Hit::Obstacle(n, look) if look.material() == Material::Elastic => n,
             Hit::Arrow(_, n) | Hit::Obstacle(n, _) if bouncy => n,
             _ => return false,
         };
