@@ -265,7 +265,9 @@ pub struct Balloon {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArrowState {
     Flying,
-    /// A percuté une autre flèche : tombe sans blesser personne.
+    /// A percuté une autre flèche et tournoie. Elle garde tout son pouvoir :
+    /// elle blesse, perce les ballons, rebondit et se déclenche (explosion,
+    /// téléportation) comme une flèche en vol.
     Falling,
     /// Plantée dans le sol, une cible, un archer ou une autre flèche.
     /// Reste comme obstacle pendant la manche.
@@ -1074,9 +1076,9 @@ impl World {
             .iter()
             .map(|a| {
                 a.is_moving().then(|| {
-                    // Le vent ne pousse que les flèches en vol : une flèche
-                    // qui tombe après un choc tombe droit.
-                    let acc = self.accel(a.pos, a.state == ArrowState::Flying, cfg);
+                    // Le vent pousse toutes les flèches qui bougent, même
+                    // celles qui tournoient après un choc.
+                    let acc = self.accel(a.pos, true, cfg);
                     // Frottement de l'air, opposé à la vitesse et en v² : les
                     // tirs rapides et longs perdent le plus de vitesse.
                     let drag = a.vel * (-cfg.air_drag * a.vel.length());
@@ -1096,13 +1098,20 @@ impl World {
             })
             .collect();
 
-        // 2. Collisions entre flèches en vol : elles rebondissent l'une sur
-        // l'autre en tournoyant, puis retombent.
+        // 2. Collisions entre flèches qui bougent : elles rebondissent l'une
+        // sur l'autre en tournoyant, et restent dangereuses.
         let mut collided = vec![false; self.arrows.len()];
         for i in 0..self.arrows.len() {
             for j in i + 1..self.arrows.len() {
                 let (a, b) = (self.arrows[i], self.arrows[j]);
-                if a.state != ArrowState::Flying || b.state != ArrowState::Flying {
+                if !a.is_moving() || !b.is_moving() {
+                    continue;
+                }
+                // Encore au contact depuis le choc précédent : elles sont en
+                // train de se séparer, pas de nouveau choc.
+                if segment_distance(a.tail(cfg), a.pos, b.tail(cfg), b.pos)
+                    <= 2.0 * cfg.arrow_radius
+                {
                     continue;
                 }
                 if collided[i] || collided[j] {
@@ -1151,7 +1160,7 @@ impl World {
             };
             let old = self.arrows[i];
             let falling = old.state == ArrowState::Falling;
-            let impact = self.first_impact(i, old.pos, new_pos, falling, cfg);
+            let impact = self.first_impact(i, old.pos, new_pos, cfg);
 
             if falling && old.spin != 0.0 {
                 // Une flèche qui tournoie peut toucher le sol par l'empennage :
@@ -1172,10 +1181,8 @@ impl World {
             match impact {
                 Some((t, hit)) => {
                     let at = old.pos.lerp(new_pos, t);
-                    if !falling {
-                        self.pop_balloons(i, old.pos, at, cfg, &mut events);
-                    }
-                    if !falling && self.bounce(i, vel, at, hit) {
+                    self.pop_balloons(i, old.pos, at, cfg, &mut events);
+                    if self.bounce(i, vel, at, hit) {
                         events.push(Event::Bounce { arrow: i, at });
                         continue;
                     }
@@ -1224,23 +1231,19 @@ impl World {
                         },
                         Hit::Obstacle(..) => Event::HitObstacle { arrow: i, at },
                     });
-                    // Une flèche qui tombe après un choc a perdu son pouvoir.
-                    if !falling {
-                        match old.kind {
-                            ArrowKind::Explosive => {
-                                self.explode(i, at, vel, direct, cfg, &mut events, &mut kicks)
-                            }
-                            ArrowKind::Teleport if !matches!(hit, Hit::Archer(_) | Hit::Target) => {
-                                self.pending_teleport[old.owner] = Some(at);
-                            }
-                            _ => {}
+                    // Après un choc, la flèche garde son pouvoir.
+                    match old.kind {
+                        ArrowKind::Explosive => {
+                            self.explode(i, at, vel, direct, cfg, &mut events, &mut kicks)
                         }
+                        ArrowKind::Teleport if !matches!(hit, Hit::Archer(_) | Hit::Target) => {
+                            self.pending_teleport[old.owner] = Some(at);
+                        }
+                        _ => {}
                     }
                 }
                 None => {
-                    if !falling {
-                        self.pop_balloons(i, old.pos, new_pos, cfg, &mut events);
-                    }
+                    self.pop_balloons(i, old.pos, new_pos, cfg, &mut events);
                     let owner_box = self.archers[old.owner].hitbox(cfg);
                     let max_flight = self.max_flight;
                     let bounds = self.bounds;
@@ -1345,7 +1348,9 @@ impl World {
                 + rb.cross(dir) * rb.cross(dir) / ib
         };
 
-        let jn = (1.0 + ARROW_RESTITUTION) * rel.dot(n) / k(n);
+        // Une flèche qui tournoie peut avoir son point de contact qui
+        // s'éloigne déjà de l'autre : pas de poussée qui les attirerait.
+        let jn = ((1.0 + ARROW_RESTITUTION) * rel.dot(n) / k(n)).max(0.0);
         let t = n.perp();
         let jt = (rel.dot(t) / k(t)).clamp(-ARROW_FRICTION * jn, ARROW_FRICTION * jn);
         // Impulsion reçue par A ; B reçoit l'opposée.
@@ -1544,17 +1549,9 @@ impl World {
     /// Premier obstacle touché par le segment parcouru pendant le pas.
     ///
     /// Tester le segment entier (et pas seulement la nouvelle position) empêche
-    /// une flèche rapide de traverser un obstacle fin. Une flèche qui tombe ne
-    /// blesse personne, sauf si elle arrive pointe en avant : sinon seuls le
-    /// sol, les obstacles et les flèches plantées l'arrêtent.
-    fn first_impact(
-        &self,
-        me: usize,
-        p0: Vec2,
-        p1: Vec2,
-        falling: bool,
-        cfg: &Config,
-    ) -> Option<(f32, Hit)> {
+    /// une flèche rapide de traverser un obstacle fin. Une flèche qui tournoie
+    /// après un choc touche les mêmes choses qu'une flèche en vol.
+    fn first_impact(&self, me: usize, p0: Vec2, p1: Vec2, cfg: &Config) -> Option<(f32, Hit)> {
         let mut best: Option<(f32, Hit)> = None;
         let mut consider = |t: f32, hit: Hit| {
             if best.is_none_or(|(bt, _)| t < bt) {
@@ -1586,12 +1583,7 @@ impl World {
                 consider(t, Hit::Obstacle(o.aabb.normal_at(p0.lerp(p1, t)), o.look));
             }
         }
-        // Après un choc, une flèche ne blesse que si elle arrive pointe en
-        // avant : de travers, elle passe sans toucher.
         let arrow = &self.arrows[me];
-        if falling && !arrow.tip_first(arrow.vel, cfg) {
-            return best;
-        }
         if let Some(target) = &self.target {
             if let Some(t) = segment_aabb(p0, p1, &target.aabb()) {
                 consider(t, Hit::Target);

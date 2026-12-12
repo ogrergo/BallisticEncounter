@@ -1,6 +1,6 @@
 //! Chocs physiques entre flèches : rebond, rotation, puis chute.
 
-use ballistic_core::{Arrow, ArrowState, Config, Event, Shot, Terrain, World};
+use ballistic_core::{Arrow, ArrowState, Balloon, Config, Event, Shot, Terrain, Vec2, World};
 
 fn flat_duel(cfg: &Config) -> World {
     World::duel_on(0, Terrain::flat(cfg, 0.0), 20.0, 40.0, cfg)
@@ -136,29 +136,56 @@ fn shocks_are_deterministic() {
     assert_eq!(w1, w2);
 }
 
-/// Une flèche déviée qui arrive pointe en avant blesse encore ; de travers,
-/// elle passe sans toucher.
+/// Flèche qui tournoie après un choc, posée à `pos` avec la vitesse `vel`.
+fn tumbling(pos: Vec2, vel: Vec2, angle: f32, spin: f32) -> Arrow {
+    Arrow {
+        pos,
+        vel,
+        angle,
+        state: ArrowState::Falling,
+        owner: 0,
+        armed: true,
+        in_archer: None,
+        kind: ballistic_core::ArrowKind::Normal,
+        bounces: 0,
+        spin,
+        age: 0,
+    }
+}
+
+/// Après un choc, une flèche reste valide : elle blesse, qu'elle arrive
+/// pointe en avant ou de travers.
 #[test]
-fn deflected_arrow_hurts_only_tip_first() {
+fn deflected_arrow_always_hurts() {
     let cfg = Config::default();
     let hurt = |angle: f32, spin: f32| {
         let mut w = flat_duel(&cfg);
-        let target = w.archers[1].pos + ballistic_core::Vec2::new(-3.0, 1.0);
-        w.arrows.push(Arrow {
-            pos: target,
-            vel: ballistic_core::Vec2::new(25.0, 3.0),
-            angle,
-            state: ArrowState::Falling,
-            owner: 0,
-            armed: true,
-            in_archer: None,
-            kind: ballistic_core::ArrowKind::Normal,
-            bounces: 0,
-            spin,
-            age: 0,
-        });
+        let at = w.archers[1].pos + Vec2::new(-3.0, 1.0);
+        w.arrows
+            .push(tumbling(at, Vec2::new(25.0, 3.0), angle, spin));
         w.play_turn(&[None, None], &cfg).hp[1] < 3
     };
     assert!(hurt(0.1, 0.0), "pointe en avant");
-    assert!(!hurt(1.6, 20.0), "de travers");
+    assert!(hurt(1.6, 0.0), "de travers");
+    assert!(hurt(2.5, 3.0), "en tournoyant");
+}
+
+/// Après un choc, une flèche qui traverse un ballon le perce.
+#[test]
+fn deflected_arrow_pops_balloons() {
+    let cfg = Config::default();
+    let mut w = flat_duel(&cfg);
+    let at = Vec2::new(30.0, 8.0);
+    w.arrows.push(tumbling(at, Vec2::new(10.0, 0.0), 1.6, 5.0));
+    w.balloons.push(Balloon {
+        pos: at + Vec2::new(1.0, 0.0),
+        radius: 0.7,
+    });
+    let result = w.play_turn(&[None, None], &cfg);
+    assert!(w.balloons.is_empty());
+    assert!(result
+        .events
+        .iter()
+        .any(|(_, e)| matches!(e, Event::BalloonPopped { .. })));
+    assert!(w.archers[0].special.is_some());
 }
