@@ -2,7 +2,7 @@ use crate::geom::{
     closest_on_segment, closest_points, segment_aabb, segment_circle, segment_distance,
     segment_segment,
 };
-use crate::{Aabb, Config, Rng, Terrain, Vec2};
+use crate::{Aabb, Config, MapKind, Rng, Terrain, Vec2, CUBE_HEIGHT, CUBE_WALL};
 
 /// Distance épaule-poignée quand le bras est tendu (m).
 const BOW_REACH: f32 = 0.55;
@@ -209,6 +209,8 @@ pub enum ObstacleLook {
     Wall,
     Trunk,
     Foliage,
+    /// Mur ou plafond du cube : les flèches y rebondissent comme sur la roche.
+    CubeWall,
 }
 
 /// Obstacle de la carte : les flèches s'y plantent (ou y rebondissent).
@@ -431,12 +433,19 @@ impl World {
     /// l'un de l'autre pour un duel), plus ce que les mécaniques ajoutent.
     pub fn duel(seed: u64, cfg: &Config) -> Self {
         let mut rng = Rng::new(seed);
-        let terrain = Terrain::generate(&mut rng, cfg);
-        let mut world = if cfg.players <= 2 {
+        let mut terrain = Terrain::generate(&mut rng, cfg);
+        let xs = if cfg.players <= 2 {
             let (left_x, right_x) = place_pair(&mut rng, cfg);
-            Self::duel_on(seed, terrain, left_x, right_x, cfg)
+            vec![left_x, right_x]
         } else {
-            let xs = place_many(&mut rng, cfg.players, cfg);
+            place_many(&mut rng, cfg.players, cfg)
+        };
+        if cfg.map == MapKind::Mountain {
+            raise_mountains(&mut terrain, &xs, seed);
+        }
+        let mut world = if cfg.players <= 2 {
+            Self::duel_on(seed, terrain, xs[0], xs[1], cfg)
+        } else {
             let archers = xs
                 .iter()
                 .map(|&x| {
@@ -450,6 +459,9 @@ impl World {
                 .collect();
             Self::assemble(seed, terrain, archers, None)
         };
+        if cfg.map == MapKind::Cube {
+            world.obstacles.extend(cube_walls(cfg));
+        }
         world.decorate(cfg);
         world
     }
@@ -546,6 +558,7 @@ impl World {
                 let near_obstacle = self
                     .obstacles
                     .iter()
+                    .filter(|o| o.look != ObstacleLook::CubeWall)
                     .any(|o| x > o.aabb.min.x - 3.0 && x < o.aabb.max.x + 3.0);
                 if !near_archer && !near_obstacle {
                     break;
@@ -693,7 +706,12 @@ impl World {
     fn move_archer(&mut self, k: usize, x: f32, cfg: &Config) {
         let mut x = x.clamp(cfg.edge_margin, cfg.map_width - cfg.edge_margin);
         let half = cfg.archer_half_width;
-        for o in &self.obstacles {
+        // Les murs du cube sont hors de la map, et le plafond au-dessus.
+        for o in self
+            .obstacles
+            .iter()
+            .filter(|o| o.look != ObstacleLook::CubeWall)
+        {
             let (lo, hi) = (o.aabb.min.x - half - 0.1, o.aabb.max.x + half + 0.1);
             if x > lo && x < hi {
                 x = if x - lo < hi - x { lo } else { hi };
@@ -941,7 +959,7 @@ impl World {
                             other,
                             at,
                         },
-                        Hit::Obstacle(_) => Event::HitObstacle { arrow: i, at },
+                        Hit::Obstacle(..) => Event::HitObstacle { arrow: i, at },
                     });
                     // Une flèche qui tombe après un choc a perdu son pouvoir.
                     if !falling {
@@ -1075,7 +1093,8 @@ impl World {
         let bouncy = arrow.kind == ArrowKind::Bouncy;
         let normal = match hit {
             Hit::Ground(n) if bouncy || self.on_rock(at.x) => n,
-            Hit::Arrow(_, n) | Hit::Obstacle(n) if bouncy => n,
+            Hit::Obstacle(n, ObstacleLook::CubeWall) => n,
+            Hit::Arrow(_, n) | Hit::Obstacle(n, _) if bouncy => n,
             _ => return false,
         };
         let (restitution, max_bounces) = if bouncy {
@@ -1206,7 +1225,7 @@ impl World {
         }
         for o in &self.obstacles {
             if let Some(t) = segment_aabb(p0, p1, &o.aabb) {
-                consider(t, Hit::Obstacle(o.aabb.normal_at(p0.lerp(p1, t))));
+                consider(t, Hit::Obstacle(o.aabb.normal_at(p0.lerp(p1, t)), o.look));
             }
         }
         // Après un choc, une flèche ne blesse que si elle arrive pointe en
@@ -1247,6 +1266,49 @@ fn place_many(rng: &mut Rng, n: usize, cfg: &Config) -> Vec<f32> {
     (0..n)
         .map(|i| cfg.edge_margin + slot * (i as f32 + 0.5) + rng.range(-0.25, 0.25) * slot)
         .collect()
+}
+
+/// Carte « Montagne » : une montagne entre chaque paire d'archers voisins,
+/// d'autant plus haute qu'ils sont loin l'un de l'autre.
+fn raise_mountains(terrain: &mut Terrain, xs: &[f32], seed: u64) {
+    let mut rng = Rng::new(seed ^ 0x4D0_17A1);
+    let mut sorted = xs.to_vec();
+    sorted.sort_by(f32::total_cmp);
+    for pair in sorted.windows(2) {
+        let gap = pair[1] - pair[0];
+        let x = (pair[0] + pair[1]) / 2.0 + rng.range(-0.1, 0.1) * gap;
+        let height = (gap * rng.range(0.25, 0.4)).min(MOUNTAIN_MAX_HEIGHT);
+        let spread = (gap * 0.13).clamp(4.0, 8.0);
+        terrain.add_peak(x, height, spread);
+    }
+}
+
+/// Montagne la plus haute (m au-dessus des collines).
+const MOUNTAIN_MAX_HEIGHT: f32 = 25.0;
+
+/// Carte « Cube » : deux murs aux bords de la map et un plafond.
+fn cube_walls(cfg: &Config) -> [Obstacle; 3] {
+    let (w, t) = (cfg.map_width, CUBE_WALL);
+    let floor = cfg.ground_base - 1.0;
+    let ceiling = cfg.ground_base + CUBE_HEIGHT;
+    let wall = |x0: f32| Obstacle {
+        aabb: Aabb {
+            min: Vec2::new(x0, floor),
+            max: Vec2::new(x0 + t, ceiling),
+        },
+        look: ObstacleLook::CubeWall,
+    };
+    [
+        wall(-t),
+        wall(w),
+        Obstacle {
+            aabb: Aabb {
+                min: Vec2::new(-t, ceiling),
+                max: Vec2::new(w + t, ceiling + t),
+            },
+            look: ObstacleLook::CubeWall,
+        },
+    ]
 }
 
 fn make_archer(terrain: &Terrain, x: f32, side: Side, cfg: &Config) -> Archer {
@@ -1315,8 +1377,8 @@ enum Hit {
     Archer(usize),
     /// Une flèche plantée, avec la normale de son fût.
     Arrow(usize, Vec2),
-    /// Un obstacle, avec la normale de la face touchée.
-    Obstacle(Vec2),
+    /// Un obstacle, avec la normale de la face touchée et son aspect.
+    Obstacle(Vec2, ObstacleLook),
 }
 
 #[cfg(test)]

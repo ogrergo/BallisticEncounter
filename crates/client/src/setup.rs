@@ -1,6 +1,8 @@
-//! Salon local avant une partie contre l'IA, en mode développeur : on coche
-//! les mécaniques à essayer, sans serveur.
+//! Salon local avant une partie contre l'IA, en mode développeur : on choisit
+//! la carte et on coche les mécaniques à essayer, sans serveur.
 
+use crate::backdrop::map_picker;
+use crate::dev;
 use crate::lobby::mechanic_toggles;
 use crate::render;
 use ballistic_core::Rules;
@@ -20,14 +22,19 @@ pub fn draw(rules: &mut Rules) -> SetupOutcome {
         return SetupOutcome::Back;
     }
     let h = screen_height();
-    render::centered_text("Contre l'IA", h * 0.09, 56.0, render::INK);
+    let top = h * 0.07;
+    render::centered_text("Contre l'IA", top, 40.0, render::INK);
+    let choices = rules.map.cycle(1, dev::enabled()) != rules.map;
+    if let Some(step) = map_picker(rules.map, top + 46.0, choices) {
+        rules.map = rules.map.cycle(step, dev::enabled());
+    }
     render::centered_text(
         "Mecaniques de la partie - mode developpeur, * = en essai :",
-        h * 0.15 + 34.0,
+        top + 110.0,
         22.0,
         render::QUIET,
     );
-    let (clicked, y) = mechanic_toggles(rules, h * 0.15 + 78.0);
+    let (clicked, y) = mechanic_toggles(rules, top + 154.0);
     if let Some(m) = clicked {
         rules.set(m, !rules.is_on(m));
     }

@@ -9,6 +9,9 @@ pub const BACKGROUND: Color = Color::new(0.92, 0.92, 0.89, 1.0);
 pub const INK: Color = Color::new(0.12, 0.12, 0.12, 1.0);
 pub const QUIET: Color = Color::new(0.30, 0.30, 0.28, 1.0);
 pub const ACCENT: Color = Color::new(0.80, 0.25, 0.15, 1.0);
+/// Place libre dans un salon : un archer gris clair (opaque, voir le piège
+/// de transparence plus bas).
+pub const GHOST: Color = Color::new(0.72, 0.72, 0.69, 1.0);
 const GROUND: Color = Color::new(0.62, 0.60, 0.52, 1.0);
 const ROCK: Color = Color::new(0.45, 0.45, 0.47, 1.0);
 const WOOD: Color = Color::new(0.45, 0.33, 0.22, 1.0);
@@ -117,7 +120,7 @@ pub fn extras(world: &World, px: f32) {
         let b = o.aabb;
         let (w, h) = (b.max.x - b.min.x, b.max.y - b.min.y);
         let fill = match o.look {
-            ObstacleLook::Rock | ObstacleLook::Wall => ROCK,
+            ObstacleLook::Rock | ObstacleLook::Wall | ObstacleLook::CubeWall => ROCK,
             ObstacleLook::Trunk => WOOD,
             ObstacleLook::Foliage => LEAVES,
         };

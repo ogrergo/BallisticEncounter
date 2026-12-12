@@ -1,4 +1,4 @@
-use crate::ArrowKind;
+use crate::{ArrowKind, MapKind};
 
 /// Réglages du jeu. Unités : mètres, secondes, axe Y vers le haut.
 ///
@@ -11,6 +11,8 @@ pub struct Config {
     /// Pas de simulation (s).
     pub dt: f32,
 
+    /// Type de carte (collines, montagne, cube…).
+    pub map: MapKind,
     /// Largeur de la map (m).
     pub map_width: f32,
     /// Hauteur moyenne du sol (m).
@@ -99,6 +101,7 @@ impl Default for Config {
             gravity: 9.81,
             dt: 1.0 / 60.0,
 
+            map: MapKind::Hills,
             map_width: 100.0,
             ground_base: 10.0,
             hill_amplitude: 2.5,

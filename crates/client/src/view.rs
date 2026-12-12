@@ -1,6 +1,6 @@
 //! Caméra : ce que montre l'écran, en mètres.
 
-use ballistic_core::{Config, Side, World};
+use ballistic_core::{Config, MapKind, Side, World, CUBE_WALL};
 use macroquad::prelude::*;
 
 /// Largeur visible pendant la visée (m).
@@ -33,7 +33,11 @@ impl View {
 
     /// Toute la largeur de la map, avec de la place au-dessus pour les tirs en cloche.
     pub fn whole_map(_world: &World, cfg: &Config) -> Self {
-        let width = cfg.map_width * 1.05;
+        // Le cube se voit en entier, murs compris.
+        let width = match cfg.map {
+            MapKind::Cube => (cfg.map_width + 2.0 * CUBE_WALL) * 1.04,
+            _ => cfg.map_width * 1.05,
+        };
         let height = width / aspect();
         // Bas de l'écran un peu sous le creux le plus profond possible du terrain.
         let bottom = cfg.ground_base - cfg.hill_amplitude * 2.0 - 3.0;

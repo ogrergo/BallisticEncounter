@@ -4,6 +4,7 @@
 //! `ballistic-core` et dessine l'état.
 
 mod aim;
+mod backdrop;
 mod dev;
 mod duel;
 mod flight;
@@ -14,7 +15,8 @@ mod setup;
 mod training;
 mod view;
 
-use ballistic_core::{Config, Rules, World};
+use backdrop::Backdrop;
+use ballistic_core::Rules;
 use duel::{Duel, Outcome};
 use lobby::{Lobby, LobbyOutcome};
 use macroquad::prelude::*;
@@ -35,43 +37,36 @@ fn window_conf() -> Conf {
 enum Screen {
     /// Menu, sur une carte de duel en arrière-plan.
     Menu {
-        backdrop: World,
-        view: View,
+        backdrop: Backdrop,
     },
-    /// Créer ou rejoindre un salon en ligne, sur le même décor que le menu.
+    /// Créer ou rejoindre un salon en ligne. Le décor du menu devient la
+    /// carte choisie dans le salon.
     Online {
         lobby: Box<Lobby>,
-        backdrop: World,
-        view: View,
+        backdrop: Backdrop,
     },
-    /// Mode développeur : choix des mécaniques avant une partie contre l'IA.
+    /// Mode développeur : choix de la carte et des mécaniques avant une
+    /// partie contre l'IA.
     AiSetup {
-        backdrop: World,
-        view: View,
+        backdrop: Backdrop,
     },
     Training(Box<Training>),
     Duel(Box<Duel>),
 }
 
 struct App {
-    cfg: Config,
     screen: Screen,
     next_seed: u64,
-    /// Mécaniques choisies pour jouer contre l'IA (mode développeur), gardées
-    /// d'une partie à l'autre.
+    /// Carte et mécaniques choisies pour jouer contre l'IA (mode
+    /// développeur), gardées d'une partie à l'autre.
     ai_rules: Rules,
 }
 
 impl App {
     fn new(seed: u64) -> Self {
         let mut app = Self {
-            cfg: Config::default(),
             screen: Screen::Menu {
-                backdrop: World::duel(seed, &Config::default()),
-                view: View {
-                    center: vec2(0.0, 0.0),
-                    width: 1.0,
-                },
+                backdrop: Backdrop::random(seed, None),
             },
             next_seed: seed,
             ai_rules: Rules::default(),
@@ -87,19 +82,21 @@ impl App {
 
     /// Retour au menu, en gardant la caméra actuelle pour une transition fluide.
     fn go_to_menu(&mut self, view: Option<View>) {
-        let backdrop = World::duel(self.seed(), &self.cfg);
-        let view = view.unwrap_or_else(|| View::whole_map(&backdrop, &self.cfg));
-        self.screen = Screen::Menu { backdrop, view };
+        let backdrop = Backdrop::random(self.seed(), view);
+        self.screen = Screen::Menu { backdrop };
+    }
+
+    /// Le décor de l'écran en cours, pour le passer à l'écran suivant.
+    fn take_backdrop(backdrop: &mut Backdrop) -> Backdrop {
+        std::mem::replace(backdrop, Backdrop::random(0, None))
     }
 
     fn frame(&mut self) {
         let dt = get_frame_time();
         clear_background(render::BACKGROUND);
         match &mut self.screen {
-            Screen::Menu { backdrop, view } => {
-                view.approach(View::whole_map(backdrop, &self.cfg), dt);
-                draw_menu_backdrop(backdrop, view, &self.cfg);
-                set_default_camera();
+            Screen::Menu { backdrop } => {
+                backdrop.draw(dt);
                 render::centered_text(
                     "Ballistic Encounter",
                     screen_height() * 0.25,
@@ -107,18 +104,17 @@ impl App {
                     render::INK,
                 );
                 let c = vec2(screen_width() / 2.0, screen_height() * 0.42);
-                let view = *view;
+                let view = backdrop.view();
                 if render::button("En ligne", c, 320.0) {
-                    let backdrop = std::mem::replace(backdrop, World::duel(0, &self.cfg));
                     self.screen = Screen::Online {
                         lobby: Box::new(Lobby::new()),
-                        backdrop,
-                        view,
+                        backdrop: Self::take_backdrop(backdrop),
                     };
                 } else if render::button("Contre l'IA", c + vec2(0.0, 76.0), 320.0) {
                     if dev::enabled() {
-                        let backdrop = std::mem::replace(backdrop, World::duel(0, &self.cfg));
-                        self.screen = Screen::AiSetup { backdrop, view };
+                        let mut backdrop = Self::take_backdrop(backdrop);
+                        backdrop.show(self.ai_rules.map, 2);
+                        self.screen = Screen::AiSetup { backdrop };
                     } else {
                         let seed = self.seed();
                         self.screen =
@@ -129,12 +125,12 @@ impl App {
                     self.screen = Screen::Training(Box::new(Training::new(seed, view)));
                 }
             }
-            Screen::AiSetup { backdrop, view } => {
-                view.approach(View::whole_map(backdrop, &self.cfg), dt);
-                draw_menu_backdrop(backdrop, view, &self.cfg);
-                set_default_camera();
-                let view = *view;
-                match setup::draw(&mut self.ai_rules) {
+            Screen::AiSetup { backdrop } => {
+                backdrop.draw(dt);
+                let view = backdrop.view();
+                let outcome = setup::draw(&mut self.ai_rules);
+                backdrop.show(self.ai_rules.map, 2);
+                match outcome {
                     SetupOutcome::Continue => {}
                     SetupOutcome::Back => self.go_to_menu(Some(view)),
                     SetupOutcome::Play(rules) => {
@@ -151,19 +147,16 @@ impl App {
                     self.go_to_menu(Some(view));
                 }
             }
-            Screen::Online {
-                lobby,
-                backdrop,
-                view,
-            } => {
-                view.approach(View::whole_map(backdrop, &self.cfg), dt);
-                draw_menu_backdrop(backdrop, view, &self.cfg);
-                set_default_camera();
+            Screen::Online { lobby, backdrop } => {
+                backdrop.draw(dt);
                 let mut outcome = lobby.update();
                 if let LobbyOutcome::Continue = outcome {
                     outcome = lobby.draw();
                 }
-                let view = *view;
+                if let Some((map, players)) = lobby.shown_map() {
+                    backdrop.show(map, players);
+                }
+                let view = backdrop.view();
                 match outcome {
                     LobbyOutcome::Continue => {}
                     LobbyOutcome::Back => self.go_to_menu(Some(view)),
@@ -199,15 +192,6 @@ impl App {
                 }
             }
         }
-    }
-}
-
-fn draw_menu_backdrop(world: &World, view: &View, cfg: &Config) {
-    set_camera(&view.camera());
-    let px = view.width / screen_width().max(1.0);
-    render::terrain(world);
-    for archer in &world.archers {
-        render::archer(archer, cfg, None, render::INK, px);
     }
 }
 

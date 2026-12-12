@@ -73,8 +73,27 @@ fichier à jour.
 | Obstacles sur la carte (rochers, murs, arbres) | Option du salon | ✅ Implémenté | M | Case « Obstacles » : 2 obstacles (rocher, mur ou arbre) entre les archers à chaque manche. |
 | Archers en hauteur (tours, falaises) | Option du salon | 💡 Idée | M |  |
 | Terrain destructible | Option du salon | 💡 Idée | L |  |
-| Carte « planètes » | À décider | 💡 Idée | L | Les archers sont sur des planètes ; la gravité dépend de la position (attirée par chaque planète) au lieu d'être fixe vers le bas. Le fun : mettre des flèches en orbite. |
 | Portails de téléportation | Option du salon | 💡 Idée | M | Une flèche qui traverse un portail ressort par le portail jumeau, avec le même angle et la même vitesse. |
+
+## Cartes
+
+Le type de carte se choisit dans le salon, avec les grosses flèches sur les
+bords de l'écran (voir « Cartes : comment ça marche » plus bas).
+
+| Idée | Où | Avancement | Taille | Notes |
+| --- | --- | --- | --- | --- |
+| Choisir la carte dans le salon | Par défaut dans le jeu | ✅ Implémenté | M | La carte choisie est le fond du salon, avec les archers déjà dessus ; deux grosses flèches gauche / droite (ou ← / →) pour en changer, avec un glissement. Synchronisé par le serveur. |
+| Collines | Par défaut dans le jeu | ✅ Implémenté |  | La carte d'origine : collines tirées au sort à chaque manche. Carte par défaut. |
+| Montagne | Option du salon (développeur) | ✅ Implémenté | S | Une haute montagne entre chaque paire d'archers voisins : il faut tirer en cloche. |
+| Cube (boîte fermée) | Option du salon (développeur) | ✅ Implémenté | S | Sol plat, deux murs et un plafond à 22 m : les flèches y rebondissent (4 rebonds au plus), on ne peut plus tirer en cloche très haut. |
+| Monde carré | À décider | 💡 Idée | L | Les archers sont sur les faces d'un gros carré, la gravité tire vers la face la plus proche : on peut tirer « par-dessus le coin ». Variante carrée de la carte planètes. |
+| Carte « planètes » | À décider | 💡 Idée | L | Les archers sont sur des planètes ; la gravité dépend de la position (attirée par chaque planète) au lieu d'être fixe vers le bas. Le fun : mettre des flèches en orbite. |
+| Terrain torique (sans bord) | À décider | 💡 Idée | M | Une flèche qui sort à droite réapparaît à gauche (et inversement), comme si le terrain était infini. |
+| Plateformes | À décider | 💡 Idée | M | Plateformes en l'air que les flèches ne peuvent pas traverser ; les archers peuvent être posés dessus. |
+| Canyon | À décider | 💡 Idée | S | Deux falaises séparées par un gouffre : une flèche trop courte tombe dans le vide. |
+| Îles flottantes | À décider | 💡 Idée | M | Archers sur des îlots en l'air, sans sol en dessous. |
+| Grotte | À décider | 💡 Idée | M | Un plafond rocheux irrégulier avec des stalactites, où les flèches se plantent. |
+| Carte au hasard | Par défaut dans le jeu | 💡 Idée | S | Choix « Au hasard » dans le salon : un type de carte différent à chaque manche. |
 
 ## En ligne et social
 
@@ -136,6 +155,38 @@ sous le chrono, et l'empennage prend sa couleur.
 **3-4 joueurs** : chacun pour soi, le dernier debout gagne la manche. La carte
 s'élargit de 45 m par joueur au-delà de deux. Si un joueur quitte en plein
 match, le salon se ferme pour tous (avant le match, il libère juste sa place).
+
+## Cartes : comment ça marche
+
+Dans le salon, la carte choisie est dessinée en fond, avec les archers des
+joueurs présents (les places libres en gris clair). Le nom de la carte est
+sous le code du salon. Les grosses flèches sur les bords (ou les touches ← et
+→) passent à la carte précédente ou suivante : l'ancienne glisse de côté
+pendant que la nouvelle arrive. Tout le monde peut changer de carte, le
+serveur renvoie le choix à tous et annule les « prêt », comme pour les
+mécaniques. La revanche garde la carte.
+
+Les cartes en essai (niveau développeur) ne défilent qu'en mode développeur
+(`?dev`), comme les mécaniques en essai. En mode développeur, le salon local
+contre l'IA a aussi les flèches.
+
+| Carte | Effet |
+| --- | --- |
+| Collines | Collines au hasard à chaque manche (carte par défaut). |
+| Montagne | Une montagne entre chaque paire d'archers voisins. |
+| Cube | Sol plat, murs et plafond : les flèches y rebondissent. |
+
+Pour en ajouter une :
+
+1. `crates/core/src/maps.rs` : une variante dans `MapKind` (et dans
+   `MapKind::ALL`), son identifiant, son nom, sa description et son niveau.
+2. Sa génération : le sol dans `Terrain::generate`, ce qu'elle ajoute
+   (montagnes, murs…) dans `World::duel`.
+3. Si besoin, son cadrage dans `View::whole_map` et son dessin dans
+   `crates/client/src/render.rs`.
+4. Mettre à jour ce fichier, puis redéployer le serveur avec le site.
+
+## Mécaniques : détails techniques
 
 Une mécanique ne fait que modifier la `Config` du match : le serveur et les
 clients calculent la même, et la simulation reste déterministe.

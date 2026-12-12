@@ -43,6 +43,9 @@ pub enum ClientMsg {
     /// Dans le salon, avant le match : activer ou couper une mécanique
     /// (identifiant de `ballistic_core::Mechanic`). Remet « prêt » à zéro.
     SetMechanic { id: String, on: bool },
+    /// Dans le salon, avant le match : choisir la carte (identifiant de
+    /// `ballistic_core::MapKind`). Remet « prêt » à zéro.
+    SetMap { id: String },
     /// Dans le salon : prêt (ou plus) à lancer le match avec ces mécaniques.
     Ready { ready: bool },
     /// Tir du joueur pour le tour en cours (remplace le précédent).
@@ -68,6 +71,9 @@ pub enum ServerMsg {
         /// Ta place dans `ready`.
         #[serde(default)]
         you: usize,
+        /// Carte choisie (identifiant de `ballistic_core::MapKind`).
+        #[serde(default = "hills")]
+        map: String,
     },
     /// Un match commence. `you` : ton archer, de gauche à droite (0 = le plus à gauche).
     /// `mechanics` : les mécaniques activées pour ce match ; `players` : le nombre d'archers.
@@ -78,6 +84,9 @@ pub enum ServerMsg {
         mechanics: Vec<String>,
         #[serde(default = "two")]
         players: usize,
+        /// Carte du match.
+        #[serde(default = "hills")]
+        map: String,
     },
     /// Début d'un tour : il reste `ms` millisecondes pour tirer.
     Prepare { round: u32, turn: u32, ms: u32 },
@@ -99,6 +108,11 @@ pub enum ServerMsg {
 
 fn two() -> usize {
     2
+}
+
+/// Carte d'un serveur qui ne connaît pas encore les cartes.
+fn hills() -> String {
+    "hills".into()
 }
 
 impl ClientMsg {
@@ -168,5 +182,12 @@ mod tests {
         };
         assert_eq!(ServerMsg::from_json(&turn.to_json()), Some(turn));
         assert_eq!(ServerMsg::from_json("pas du json"), None);
+
+        // Un serveur plus ancien n'envoie pas la carte : collines.
+        let old = r#"{"type":"Start","seed":1,"you":0,"mechanics":[],"players":2}"#;
+        assert!(matches!(
+            ServerMsg::from_json(old),
+            Some(ServerMsg::Start { map, .. }) if map == "hills"
+        ));
     }
 }

@@ -1,4 +1,4 @@
-use crate::{Config, Rng, Vec2};
+use crate::{Config, MapKind, Rng, Vec2};
 use core::f32::consts::TAU;
 
 /// Sol : une polyligne de gauche à droite, à pas régulier.
@@ -10,8 +10,13 @@ pub struct Terrain {
 }
 
 impl Terrain {
-    /// Terrain vallonné généré depuis la graine : somme de trois sinus.
+    /// Sol de la carte, généré depuis la graine : plat dans le cube, sinon
+    /// vallonné (somme de trois sinus). Les montagnes sont ajoutées après le
+    /// placement des archers (voir `World::duel`).
     pub fn generate(rng: &mut Rng, cfg: &Config) -> Self {
+        if cfg.map == MapKind::Cube {
+            return Self::flat(cfg, cfg.ground_base);
+        }
         let waves: Vec<(f32, f32, f32)> = (0..3)
             .map(|i| {
                 // Longueurs d'onde de plus en plus courtes, amplitudes décroissantes.
@@ -47,6 +52,15 @@ impl Terrain {
             })
             .collect();
         Self { points }
+    }
+
+    /// Ajoute une montagne en cloche (gaussienne) de hauteur `height`,
+    /// centrée en `x`, d'écart type `spread`.
+    pub fn add_peak(&mut self, x: f32, height: f32, spread: f32) {
+        for p in &mut self.points {
+            let d = (p.x - x) / spread;
+            p.y += height * libm::expf(-0.5 * d * d);
+        }
     }
 
     /// Abscisse du premier point.
@@ -129,6 +143,19 @@ mod tests {
                 assert!((p.y - cfg.ground_base).abs() <= max_dev + 1e-3);
             }
         }
+    }
+
+    #[test]
+    fn the_cube_is_flat_and_peaks_rise() {
+        let cfg = Config {
+            map: MapKind::Cube,
+            ..Config::default()
+        };
+        let mut t = Terrain::generate(&mut Rng::new(3), &cfg);
+        assert!(t.points.iter().all(|p| p.y == cfg.ground_base));
+        t.add_peak(50.0, 20.0, 6.0);
+        assert!((t.height_at(50.0) - cfg.ground_base - 20.0).abs() < 1e-3);
+        assert!(t.height_at(80.0) - cfg.ground_base < 0.1);
     }
 
     #[test]

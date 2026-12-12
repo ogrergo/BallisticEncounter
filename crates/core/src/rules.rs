@@ -6,7 +6,7 @@
 //! texte, son [`Level`] (une nouvelle commence en [`Level::Dev`]) et son effet
 //! dans [`Rules::config`].
 
-use crate::{ArrowKind, Config};
+use crate::{ArrowKind, Config, MapKind};
 
 /// Qui voit une mécanique dans le salon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,10 +186,12 @@ impl Mechanic {
     }
 }
 
-/// L'ensemble des mécaniques activées pour un match.
+/// Les réglages du salon pour un match : mécaniques activées et carte.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rules {
     bits: u32,
+    /// Type de carte choisi dans le salon.
+    pub map: MapKind,
 }
 
 /// Réglage d'un nouveau salon : seuls les chocs physiques sont cochés.
@@ -202,9 +204,18 @@ impl Default for Rules {
 }
 
 impl Rules {
-    /// Aucune mécanique cochée.
+    /// Aucune mécanique cochée, carte par défaut.
     pub fn none() -> Self {
-        Self { bits: 0 }
+        Self {
+            bits: 0,
+            map: MapKind::default(),
+        }
+    }
+
+    /// Les mêmes réglages sur la carte `map`.
+    pub fn with_map(mut self, map: MapKind) -> Self {
+        self.map = map;
+        self
     }
 
     pub fn is_on(&self, m: Mechanic) -> bool {
@@ -250,6 +261,7 @@ impl Rules {
     /// ballons, ce sont les flèches qu'ils donnent (toutes si aucune cochée).
     pub fn config_for(&self, players: usize) -> Config {
         let mut cfg = Config::default().with_players(players);
+        cfg.map = self.map;
         if self.is_on(Mechanic::Wind) || self.is_on(Mechanic::WindPerTurn) {
             cfg.wind_max = WIND_MAX;
         }
@@ -354,5 +366,12 @@ mod tests {
             vec![ArrowKind::Heavy, ArrowKind::Bouncy]
         );
         assert!(rules.config_for(4).map_width > rules.config().map_width);
+    }
+
+    #[test]
+    fn the_map_goes_into_the_config() {
+        let rules = Rules::default().with_map(MapKind::Cube);
+        assert_eq!(rules.config().map, MapKind::Cube);
+        assert_eq!(Rules::default().config().map, MapKind::Hills);
     }
 }
