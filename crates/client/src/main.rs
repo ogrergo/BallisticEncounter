@@ -173,10 +173,11 @@ impl App {
                         you,
                         players,
                         rules,
+                        names,
                         rest,
                     } => {
                         self.screen = Screen::Duel(Box::new(Duel::online(
-                            net, seed, you, players, rules, rest, view,
+                            net, seed, you, players, rules, names, rest, view,
                         )));
                     }
                 }

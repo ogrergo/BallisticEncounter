@@ -83,6 +83,8 @@ struct Online {
     rematch_sent: bool,
     /// Mécaniques du match, choisies dans le salon (gardées pour la revanche).
     rules: Rules,
+    /// Pseudos des archers, de gauche à droite (vide avec un vieux serveur).
+    names: Vec<String>,
 }
 
 pub struct Duel {
@@ -148,12 +150,22 @@ impl Duel {
         self.game.players()
     }
 
+    /// Pseudo d'un archer choisi dans le salon (en ligne seulement).
+    fn pseudo(&self, i: usize) -> Option<&str> {
+        match &self.opponent {
+            Opponent::Online(o) => o.names.get(i).map(String::as_str),
+            Opponent::Ai { .. } => None,
+        }
+    }
+
     /// Nom court d'un archer à l'écran.
     fn name(&self, i: usize) -> String {
-        if i == self.me {
+        if let Some(name) = self.pseudo(i) {
+            name.to_string()
+        } else if i == self.me {
             "Toi".into()
         } else if self.players() == 2 {
-            self.them_name().into()
+            self.them_name()
         } else {
             format!("J{}", i + 1)
         }
@@ -189,12 +201,14 @@ impl Duel {
 
     /// Partie en ligne, après le message `Start` du serveur. `inbox` contient
     /// les messages déjà reçus après `Start`.
+    #[allow(clippy::too_many_arguments)]
     pub fn online(
         net: Net,
         seed: u64,
         you: usize,
         players: usize,
         rules: Rules,
+        names: Vec<String>,
         inbox: Vec<ServerMsg>,
         view: View,
     ) -> Self {
@@ -207,6 +221,7 @@ impl Duel {
             opponent_ready: vec![false; cfg.players],
             rematch_sent: false,
             rules,
+            names,
         }));
         let me = you.min(cfg.players - 1);
         Self::new(seed, me, opponent, cfg, view)
@@ -249,11 +264,13 @@ impl Duel {
         matches!(self.opponent, Opponent::Online(_))
     }
 
-    fn them_name(&self) -> &'static str {
-        if self.is_online() {
-            "L'adversaire"
+    fn them_name(&self) -> String {
+        if let Some(name) = self.pseudo(self.them) {
+            name.to_string()
+        } else if self.is_online() {
+            "L'adversaire".to_string()
         } else {
-            "L'IA"
+            "L'IA".to_string()
         }
     }
 
@@ -552,6 +569,7 @@ impl Duel {
                 you,
                 mechanics,
                 players,
+                names,
             },
         )) = online.inbox.pop_front()
         else {
@@ -569,7 +587,9 @@ impl Duel {
         };
         let rest: Vec<ServerMsg> = online.inbox.into_iter().map(|(_, m)| m).collect();
         let rules = Rules::from_ids(&mechanics);
-        *self = Self::online(online.net, seed, you, players, rules, rest, self.view);
+        *self = Self::online(
+            online.net, seed, you, players, rules, names, rest, self.view,
+        );
     }
 
     /// Où est retombée notre flèche par rapport à l'adversaire visé, le long du tir.
@@ -689,16 +709,21 @@ impl Duel {
 
     fn draw_hud(&mut self) -> Outcome {
         let scores = &self.game.scores;
-        let them_short = if self.is_online() { "Adversaire" } else { "IA" };
         let (me, them) = (self.me, self.them);
         let spans: Vec<(String, Color)> = if self.players() == 2 {
+            // Les pseudos s'il y en a, sinon « Toi » contre « Adversaire » ou « IA ».
+            let (me_name, them_name) = match (self.pseudo(me), self.pseudo(them)) {
+                (Some(a), Some(b)) => (a.to_string(), b.to_string()),
+                _ if self.is_online() => ("Toi".to_string(), "Adversaire".to_string()),
+                _ => ("Toi".to_string(), "IA".to_string()),
+            };
             vec![
-                ("Toi".to_string(), render::player_color(me)),
+                (me_name, render::player_color(me)),
                 (
                     format!("  {}  -  {}  ", scores[me], scores[them]),
                     render::INK,
                 ),
-                (them_short.to_string(), render::player_color(them)),
+                (them_name, render::player_color(them)),
             ]
         } else {
             (0..self.players())

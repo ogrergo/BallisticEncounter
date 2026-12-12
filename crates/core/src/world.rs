@@ -1278,12 +1278,20 @@ fn place_pair(rng: &mut Rng, cfg: &Config) -> (f32, f32) {
     (left, right)
 }
 
-/// `n` positions réparties sur la map, chacune tirée dans sa part.
+/// `n` positions réparties sur la map, chacune tirée dans sa part. L'ordre
+/// des joueurs sur la map est tiré au sort : la position `i` revient au
+/// joueur `i`, qui ne finit donc pas toujours au même endroit (au milieu, par
+/// exemple) d'une manche à l'autre.
 fn place_many(rng: &mut Rng, n: usize, cfg: &Config) -> Vec<f32> {
     let slot = (cfg.map_width - 2.0 * cfg.edge_margin) / n as f32;
-    (0..n)
+    let mut xs: Vec<f32> = (0..n)
         .map(|i| cfg.edge_margin + slot * (i as f32 + 0.5) + rng.range(-0.25, 0.25) * slot)
-        .collect()
+        .collect();
+    for i in (1..n).rev() {
+        let j = (rng.next_u64() % (i as u64 + 1)) as usize;
+        xs.swap(i, j);
+    }
+    xs
 }
 
 fn make_archer(terrain: &Terrain, x: f32, side: Side, cfg: &Config) -> Archer {
@@ -1386,6 +1394,36 @@ mod tests {
             }
         }
         panic!("la flèche vole encore après 30 s");
+    }
+
+    /// À 3 ou 4 joueurs, chaque joueur passe par chaque place (gauche,
+    /// milieu, droite) selon la manche, et les places restent bien réparties.
+    #[test]
+    fn places_drawn_at_random_beyond_two_players() {
+        for players in [3, 4] {
+            let cfg = Config::default().with_players(players);
+            let mut seen = vec![vec![false; players]; players];
+            for seed in 0..200u64 {
+                let world = World::duel(seed, &cfg);
+                let mut order: Vec<usize> = (0..players).collect();
+                order.sort_by(|&a, &b| {
+                    world.archers[a]
+                        .pos
+                        .x
+                        .partial_cmp(&world.archers[b].pos.x)
+                        .unwrap()
+                });
+                for (place, &p) in order.iter().enumerate() {
+                    seen[p][place] = true;
+                }
+                let xs: Vec<f32> = order.iter().map(|&p| world.archers[p].pos.x).collect();
+                assert!(xs.windows(2).all(|w| w[1] - w[0] > 5.0), "{xs:?}");
+            }
+            assert!(
+                seen.iter().flatten().all(|&s| s),
+                "{players} joueurs : {seen:?}"
+            );
+        }
     }
 
     fn flat_world(cfg: &Config, target_x: f32) -> World {
