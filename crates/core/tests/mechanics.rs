@@ -114,7 +114,11 @@ fn explosion_at_your_feet_moves_you() {
     let landed = w.arrows[0].pos.x;
     // Impact devant lui : il recule vers la gauche.
     assert!(landed > 10.0 && landed < 15.0, "impact à x = {landed}");
-    assert!(w.archers[0].pos.x < 9.0, "le tireur est soufflé aussi : {}", w.archers[0].pos.x);
+    assert!(
+        w.archers[0].pos.x < 9.0,
+        "le tireur est soufflé aussi : {}",
+        w.archers[0].pos.x
+    );
 }
 
 #[test]
