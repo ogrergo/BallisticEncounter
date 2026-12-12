@@ -27,9 +27,13 @@ impl Flight {
 
     /// Tire (avec la rafale éventuelle) et commence la trace de la flèche.
     pub fn fire(&mut self, owner: usize, shot: Shot, cfg: &Config) {
-        let i = self.world.launch(owner, shot, cfg);
+        let known = self.world.arrows.len();
+        self.world.launch(owner, shot, cfg);
         self.prev = self.world.arrows.clone();
-        self.trails.push((i, vec![self.world.arrows[i].pos]));
+        // Une flèche shotgun en lance plusieurs : une trace pour chacune.
+        for i in known..self.world.arrows.len() {
+            self.trails.push((i, vec![self.world.arrows[i].pos]));
+        }
         self.accumulator = 0.0;
     }
 

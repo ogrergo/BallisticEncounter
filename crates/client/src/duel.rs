@@ -519,7 +519,7 @@ impl Duel {
                     self.flash[archer] = FLASH_DURATION;
                     self.impacts.push((at, render::ACCENT, 0.0));
                 }
-                Event::Blasted { archer, .. } => self.flash[archer] = FLASH_DURATION,
+                Event::Pushed { archer, .. } => self.flash[archer] = FLASH_DURATION,
                 Event::Explosion { at, .. } => self.explosions.push((at, 0.0)),
                 Event::ArrowsCollided { at, .. } => {
                     self.recap.collided = true;
@@ -629,7 +629,7 @@ impl Duel {
             render::impact(at, color, age / IMPACT_GROW, px);
         }
         for &(at, age) in &self.explosions {
-            render::explosion(at, EXPLOSION_RADIUS, age / EXPLOSION_TIME);
+            render::explosion(at, EXPLOSION_RADIUS, age / EXPLOSION_TIME, px);
         }
         let preview = self.cfg.aim_preview || self.cfg.short_preview > 0.0;
         if preview && self.phase == Phase::Aiming {

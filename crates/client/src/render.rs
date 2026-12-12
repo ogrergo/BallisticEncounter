@@ -39,6 +39,7 @@ pub fn kind_color(kind: ArrowKind) -> Color {
         ArrowKind::Explosive => Color::new(0.95, 0.45, 0.05, 1.0),
         ArrowKind::Teleport => Color::new(0.55, 0.30, 0.80, 1.0),
         ArrowKind::Bouncy => Color::new(0.15, 0.60, 0.35, 1.0),
+        ArrowKind::Shotgun => Color::new(0.80, 0.15, 0.45, 1.0),
     }
 }
 
@@ -387,16 +388,26 @@ pub fn impact(at: V, color: Color, t: f32, px: f32) {
     draw_circle_lines(at.x, at.y, r, (px * 2.5).max(LINE), color);
 }
 
-/// Explosion : un disque qui s'efface, de la taille de la zone touchée.
-pub fn explosion(at: V, radius: f32, t: f32) {
+/// Explosion : une onde de choc qui s'élargit jusqu'au bord du souffle et
+/// s'efface. Couleurs opaques mélangées au fond à la main (la transparence
+/// laisse voir le blanc de la page à travers le canevas).
+pub fn explosion(at: V, radius: f32, t: f32, px: f32) {
     let t = t.clamp(0.0, 1.0);
     let c = kind_color(ArrowKind::Explosive);
-    draw_circle(
-        at.x,
-        at.y,
-        radius * (0.4 + 0.6 * t),
-        Color::new(c.r, c.g, c.b, 0.5 * (1.0 - t)),
-    );
+    let fade = |k: f32| {
+        Color::new(
+            1.0 - (1.0 - c.r) * k,
+            1.0 - (1.0 - c.g) * k,
+            1.0 - (1.0 - c.b) * k,
+            1.0,
+        )
+    };
+    let r = radius * (0.25 + 0.75 * t.sqrt());
+    let thick = (0.35 * (1.0 - t)).max(px * 2.0);
+    draw_circle_lines(at.x, at.y, r, thick, fade(1.0 - t));
+    if t < 0.3 {
+        draw_circle(at.x, at.y, radius * 0.3 * (1.0 - t / 0.3), fade(1.0));
+    }
 }
 
 /// Case à cocher avec un titre et une ligne d'explication, en coordonnées
