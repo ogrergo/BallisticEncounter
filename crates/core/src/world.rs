@@ -489,7 +489,7 @@ impl World {
     /// terrain et les positions restent ceux de la graine de la manche.
     pub fn decorate(&mut self, cfg: &Config) {
         if cfg.wind_max > 0.0 {
-            self.wind = Rng::new(self.seed ^ 0x57_1D_57_1D).range(-cfg.wind_max, cfg.wind_max);
+            self.wind = draw_wind(&mut Rng::new(self.seed ^ 0x57_1D_57_1D), cfg.wind_max);
         }
         let mut rng = Rng::new(self.seed ^ 0x0B57_AC1E);
         for _ in 0..cfg.rock_zones {
@@ -512,8 +512,10 @@ impl World {
     pub fn new_turn(&mut self, turn: u32, cfg: &Config) {
         let salt = u64::from(turn).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         if cfg.wind_per_turn && cfg.wind_max > 0.0 {
-            self.wind =
-                Rng::new(self.seed ^ 0x57_1D_57_1D ^ salt).range(-cfg.wind_max, cfg.wind_max);
+            self.wind = draw_wind(
+                &mut Rng::new(self.seed ^ 0x57_1D_57_1D ^ salt),
+                cfg.wind_max,
+            );
         }
         let mut rng = Rng::new(self.seed ^ 0xBA11_0075 ^ salt);
         while self.balloons.len() < cfg.balloons as usize {
@@ -1319,6 +1321,21 @@ enum Hit {
     Obstacle(Vec2),
 }
 
+/// Part minimale de `wind_max` dans un vent tiré : jamais de quasi-calme quand
+/// le vent est coché, sinon il ne change presque rien au tir.
+const WIND_MIN_RATIO: f32 = 0.35;
+
+/// Tire un vent entre `WIND_MIN_RATIO * wind_max` et `wind_max`, dans un sens
+/// au hasard.
+fn draw_wind(rng: &mut Rng, wind_max: f32) -> f32 {
+    let strength = rng.range(WIND_MIN_RATIO * wind_max, wind_max);
+    if rng.next_u64().is_multiple_of(2) {
+        strength
+    } else {
+        -strength
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1624,6 +1641,8 @@ mod tests {
         };
         let winds: Vec<f32> = (0..20).map(|s| World::duel(s, &windy).wind).collect();
         assert!(winds.iter().all(|w| w.abs() <= 2.5));
+        // Jamais de quasi-calme : au moins 35 % du vent maximal.
+        assert!(winds.iter().all(|w| w.abs() >= 0.35 * 2.5 - 1e-4));
         assert!(winds.iter().any(|&w| w > 0.5) && winds.iter().any(|&w| w < -0.5));
         let (a, b) = (World::duel(7, &calm), World::duel(7, &windy));
         assert_eq!(a.terrain, b.terrain);
