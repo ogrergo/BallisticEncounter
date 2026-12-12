@@ -25,6 +25,8 @@ const FLASH_DURATION: f32 = 0.6;
 const IMPACT_GROW: f32 = 0.25;
 /// Durée de l'animation d'une explosion (s).
 const EXPLOSION_TIME: f32 = 0.6;
+/// Durée de la glissade d'un archer soufflé (s).
+const SLIDE_TIME: f32 = 0.35;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Phase {
@@ -118,6 +120,10 @@ pub struct Duel {
     impacts: Vec<(V, Color, f32)>,
     /// Explosions du tour : position, âge (s).
     explosions: Vec<(V, f32)>,
+    /// Glissade d'un archer soufflé par une explosion : écart restant entre
+    /// sa position d'avant et sa vraie position (m), et temps restant (s).
+    /// La simulation le déplace d'un coup ; seul le dessin glisse.
+    slides: Vec<(V, f32)>,
     /// Ce qui s'est passé pendant le dernier tour.
     recap: Recap,
 }
@@ -187,6 +193,15 @@ impl Duel {
         } else {
             format!("J{}", i + 1)
         }
+    }
+
+    /// Écart entre l'endroit où l'archer `i` est dessiné et sa vraie position,
+    /// pendant la glissade qui suit un souffle.
+    fn slide_offset(&self, i: usize) -> V {
+        let (offset, left) = self.slides[i];
+        // Départ rapide, arrivée en douceur.
+        let k = left / SLIDE_TIME;
+        offset * (k * k)
     }
 
     /// À plus de deux, un archer mort disparaît de la carte jusqu'à la fin de la manche.
@@ -267,6 +282,7 @@ impl Duel {
             flash: vec![0.0; n],
             impacts: Vec::new(),
             explosions: Vec::new(),
+            slides: vec![(V::ZERO, 0.0); n],
             recap: Recap::default(),
         };
         duel.them = duel.nearest_opponent();
@@ -308,6 +324,9 @@ impl Duel {
             *age += frame_dt;
         }
         self.explosions.retain(|&(_, age)| age < EXPLOSION_TIME);
+        for (_, left) in &mut self.slides {
+            *left = (*left - frame_dt).max(0.0);
+        }
         self.receive();
 
         match self.phase {
@@ -543,7 +562,13 @@ impl Duel {
                     self.flash[archer] = FLASH_DURATION;
                     self.impacts.push((at, render::ACCENT, 0.0));
                 }
-                Event::Blasted { archer, .. } => self.flash[archer] = FLASH_DURATION,
+                Event::Pushed { archer, from } => {
+                    self.flash[archer] = FLASH_DURATION;
+                    // Part d'où il est dessiné, même s'il glissait déjà.
+                    let start = from + self.slide_offset(archer);
+                    let to = self.flight.world.archers[archer].pos;
+                    self.slides[archer] = (start - to, SLIDE_TIME);
+                }
                 Event::Explosion { at, .. } => self.explosions.push((at, 0.0)),
                 Event::ArrowsCollided { at, .. } => {
                     self.recap.collided = true;
@@ -695,7 +720,7 @@ impl Duel {
             render::impact(at, color, age / IMPACT_GROW, px);
         }
         for &(at, age) in &self.explosions {
-            render::explosion(at, EXPLOSION_RADIUS, age / EXPLOSION_TIME);
+            render::explosion(at, EXPLOSION_RADIUS, age / EXPLOSION_TIME, px);
         }
         let preview = self.cfg.aim_preview || self.cfg.short_preview > 0.0;
         if preview && self.phase == Phase::Aiming {
@@ -729,8 +754,10 @@ impl Duel {
                 .special
                 .or(world.arrow_kind)
                 .unwrap_or(ArrowKind::Normal);
-            render::archer_with(archer, &self.cfg, shot, kind, color, px);
-            render::hp_pips(archer, &self.cfg, px);
+            let mut archer = *archer;
+            archer.pos += self.slide_offset(i);
+            render::archer_with(&archer, &self.cfg, shot, kind, color, px);
+            render::hp_pips(&archer, &self.cfg, px);
         }
 
         // Un nom dans la couleur du joueur au-dessus de chaque archer, pour
@@ -744,8 +771,8 @@ impl Duel {
                 .filter(|&(i, _)| !self.hidden(i))
                 .map(|(i, a)| {
                     // Au-dessus des pastilles de PV (environ 0,6 m au-dessus de la tête).
-                    let top = a.pos + a.up * (self.cfg.archer_height + 0.6);
-                    let head = vec2(top.x, top.y);
+                    let p = a.pos + self.slide_offset(i) + a.up * (self.cfg.archer_height + 0.6);
+                    let head = vec2(p.x, p.y);
                     let at = camera.world_to_screen(head);
                     (
                         vec2(at.x, at.y - 14.0),

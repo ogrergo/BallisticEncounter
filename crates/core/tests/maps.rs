@@ -265,3 +265,33 @@ fn teleport_lands_standing_on_a_body() {
         assert!(moved > 5, "{map:?} : {moved}");
     }
 }
+
+#[test]
+fn a_blast_slides_archers_along_the_surface() {
+    use ballistic_core::Mechanic;
+    for map in NEW_MAPS {
+        let mut rules = Rules::default().with_map(map);
+        rules.set(Mechanic::ExplosiveArrow, true);
+        let cfg = rules.config_for(2);
+        let mut pushed = 0;
+        for seed in 0..20 {
+            let mut w = World::duel(seed, &cfg);
+            let before = w.archers[0].pos;
+            // Tir presque à ses pieds : le souffle repousse le tireur.
+            let up = w.archers[0].up;
+            let right = ballistic_core::Vec2::new(up.y, -up.x);
+            let angle = (right * 1.0 - up * 0.6).angle();
+            w.play_turn(&[Some(Shot { angle, power: 0.2 }), None], &cfg);
+            let a = w.archers[0];
+            let on = w
+                .bodies
+                .iter()
+                .any(|b| (b.surface(a.pos).0 - a.pos).length() < 1e-3);
+            assert!(on, "{map:?} graine {seed}");
+            if (a.pos - before).length() > 0.5 {
+                pushed += 1;
+            }
+        }
+        assert!(pushed > 5, "{map:?} : {pushed}");
+    }
+}

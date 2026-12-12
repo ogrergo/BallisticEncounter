@@ -15,8 +15,20 @@ const NOCK_GAP: f32 = 0.05;
 /// Recul de la corde à pleine puissance (m).
 const DRAW_LENGTH: f32 = 0.5;
 
-/// Rayon de l'explosion d'une flèche explosive (m), mesuré jusqu'au corps.
-pub const EXPLOSION_RADIUS: f32 = 2.5;
+/// Rayon du souffle d'une flèche explosive (m), mesuré jusqu'au corps.
+pub const EXPLOSION_RADIUS: f32 = 5.0;
+/// Recul d'un archer collé à l'explosion (m) ; il diminue jusqu'à zéro au
+/// bord du souffle.
+const BLAST_PUSH: f32 = 8.0;
+/// Vitesse donnée par le souffle à une flèche collée à l'explosion (m/s).
+const BLAST_SPEED: f32 = 30.0;
+/// Rotation d'une flèche plantée arrachée par le souffle (rad/s).
+const BLAST_SPIN: f32 = 12.0;
+/// Flèches tirées d'un coup par la flèche shotgun.
+pub const SHOTGUN_PELLETS: usize = 5;
+/// Écart d'angle entre deux flèches voisines du shotgun (rad) : le cône
+/// fait 4 × 0,05 = 0,2 rad (environ 11°) d'ouverture.
+const SHOTGUN_SPREAD: f32 = 0.05;
 /// Part de la vitesse gardée à chaque rebond sur la roche.
 const RESTITUTION: f32 = 0.55;
 /// Part de la vitesse gardée par une flèche rebondissante : presque toute,
@@ -85,21 +97,24 @@ pub enum ArrowKind {
     Normal,
     /// Plus lente, enlève 2 PV.
     Heavy,
-    /// Explose à l'impact : 1 PV aux archers proches.
+    /// Explose à l'impact : le souffle repousse archers et flèches proches.
     Explosive,
     /// Son tireur apparaît là où elle se plante, à la fin du tour.
     Teleport,
     /// Rebondit sur le sol, les obstacles et les flèches plantées.
     Bouncy,
+    /// Part en gerbe : [`SHOTGUN_PELLETS`] flèches en cône.
+    Shotgun,
 }
 
 impl ArrowKind {
     /// Les flèches spéciales.
-    pub const SPECIALS: [ArrowKind; 4] = [
+    pub const SPECIALS: [ArrowKind; 5] = [
         ArrowKind::Heavy,
         ArrowKind::Explosive,
         ArrowKind::Teleport,
         ArrowKind::Bouncy,
+        ArrowKind::Shotgun,
     ];
 
     /// Nom affiché (sans accents : la police par défaut n'en a pas).
@@ -110,6 +125,7 @@ impl ArrowKind {
             ArrowKind::Explosive => "Explosive",
             ArrowKind::Teleport => "Teleportation",
             ArrowKind::Bouncy => "Rebondissante",
+            ArrowKind::Shotgun => "Shotgun",
         }
     }
 
@@ -363,10 +379,10 @@ pub enum Event {
         arrow: usize,
         at: Vec2,
     },
-    /// Un archer est pris dans une explosion (dégâts à la fin du tour).
-    Blasted {
+    /// Un archer est repoussé par le souffle d'une explosion, depuis `from`.
+    Pushed {
         archer: usize,
-        at: Vec2,
+        from: Vec2,
     },
     /// Un ballon est percé : le tireur gagne une flèche spéciale.
     BalloonPopped {
@@ -792,7 +808,25 @@ impl World {
         i
     }
 
+    /// Tire une flèche du pouvoir `kind`. Une flèche shotgun part en gerbe :
+    /// on renvoie alors l'indice de celle du milieu.
     fn fire_kind(&mut self, owner: usize, shot: Shot, kind: ArrowKind, cfg: &Config) -> usize {
+        if kind != ArrowKind::Shotgun {
+            return self.fire_one(owner, shot, kind, cfg);
+        }
+        let mid = (SHOTGUN_PELLETS - 1) as f32 / 2.0;
+        let mut center = 0;
+        for k in 0..SHOTGUN_PELLETS {
+            let angle = shot.angle + (k as f32 - mid) * SHOTGUN_SPREAD;
+            let i = self.fire_one(owner, Shot { angle, ..shot }, kind, cfg);
+            if k == SHOTGUN_PELLETS / 2 {
+                center = i;
+            }
+        }
+        center
+    }
+
+    fn fire_one(&mut self, owner: usize, shot: Shot, kind: ArrowKind, cfg: &Config) -> usize {
         let dir = Vec2::from_angle(shot.angle);
         let mut pos = self.archers[owner]
             .bow_pose(shot.angle, shot.power, cfg)
@@ -1074,6 +1108,14 @@ impl World {
                 if collided[i] || collided[j] {
                     continue;
                 }
+                // Les flèches d'une même gerbe partent du même point : elles
+                // ne se percutent pas entre elles.
+                if a.kind == ArrowKind::Shotgun
+                    && b.kind == ArrowKind::Shotgun
+                    && a.owner == b.owner
+                {
+                    continue;
+                }
                 let (Some(ma), Some(mb)) = (moves[i], moves[j]) else {
                     continue;
                 };
@@ -1097,7 +1139,9 @@ impl World {
             }
         }
 
-        // 3. Chaque flèche avance jusqu'à son premier obstacle.
+        // 3. Chaque flèche avance jusqu'à son premier obstacle. Les poussées
+        // des explosions sont appliquées après, pour toutes les flèches.
+        let mut kicks: Vec<(usize, Vec2)> = Vec::new();
         for i in 0..self.arrows.len() {
             if collided[i] {
                 continue;
@@ -1183,7 +1227,9 @@ impl World {
                     // Une flèche qui tombe après un choc a perdu son pouvoir.
                     if !falling {
                         match old.kind {
-                            ArrowKind::Explosive => self.explode(i, at, direct, cfg, &mut events),
+                            ArrowKind::Explosive => {
+                                self.explode(i, at, vel, direct, cfg, &mut events, &mut kicks)
+                            }
                             ArrowKind::Teleport if !matches!(hit, Hit::Archer(_) | Hit::Target) => {
                                 self.pending_teleport[old.owner] = Some(at);
                             }
@@ -1227,7 +1273,31 @@ impl World {
                 }
             }
         }
+        self.apply_kicks(&kicks);
         events
+    }
+
+    /// Poussées du souffle sur les flèches : celles qui bougent changent de
+    /// vitesse (une flèche en vol garde son pouvoir et peut encore blesser) ;
+    /// celles plantées dans le décor sont arrachées et retombent en tournoyant.
+    fn apply_kicks(&mut self, kicks: &[(usize, Vec2)]) {
+        for &(j, dv) in kicks {
+            let arrow = &mut self.arrows[j];
+            match arrow.state {
+                ArrowState::Flying | ArrowState::Falling => arrow.vel += dv,
+                ArrowState::Stuck if arrow.in_archer.is_none() => {
+                    // Toujours un peu vers le haut, pour sortir du sol.
+                    let speed = dv.length();
+                    let dv = Vec2::new(dv.x, dv.y.max(0.5 * speed));
+                    arrow.pos += Vec2::new(0.0, 0.05);
+                    arrow.vel = dv;
+                    arrow.spin = if dv.x >= 0.0 { -BLAST_SPIN } else { BLAST_SPIN };
+                    arrow.state = ArrowState::Falling;
+                    arrow.armed = true;
+                }
+                _ => {}
+            }
+        }
     }
 
     /// Choc physique entre les flèches `i` et `j`, posées à l'instant du
@@ -1371,25 +1441,66 @@ impl World {
         true
     }
 
-    /// Explosion d'une flèche : 1 PV à chaque archer proche, sauf celui
-    /// qu'elle a touché directement (il a déjà ses dégâts).
+    /// Explosion d'une flèche : pas de dégâts de zone, mais un souffle qui
+    /// repousse les archers proches (le tireur aussi : il peut s'en servir
+    /// pour se déplacer) et les flèches autour. La poussée diminue jusqu'à
+    /// zéro au bord du souffle. Un archer touché directement perd son PV
+    /// comme avec une flèche normale, et il est repoussé dans le sens du tir.
+    #[allow(clippy::too_many_arguments)]
     fn explode(
         &mut self,
         arrow: usize,
         at: Vec2,
+        vel: Vec2,
         direct: Option<usize>,
         cfg: &Config,
         events: &mut Vec<Event>,
+        kicks: &mut Vec<(usize, Vec2)>,
     ) {
         events.push(Event::Explosion { arrow, at });
         for k in 0..self.archers.len() {
-            let archer = &self.archers[k];
-            if !archer.is_alive() || Some(k) == direct {
+            let archer = self.archers[k];
+            if !archer.is_alive() {
                 continue;
             }
-            if archer.hitbox(cfg).distance(at) <= EXPLOSION_RADIUS {
-                self.pending_damage[k] = self.pending_damage[k].saturating_add(1);
-                events.push(Event::Blasted { archer: k, at });
+            let d = archer.hitbox(cfg).distance(at);
+            if d > EXPLOSION_RADIUS {
+                continue;
+            }
+            // Poussé le long du sol : à l'horizontale sur les cartes à sol,
+            // le long de la surface sur une planète ou le monde carré.
+            let right = Vec2::new(archer.up.y, -archer.up.x);
+            let dx = (archer.pos - at).dot(right);
+            let dir = if Some(k) == direct || dx.abs() < 0.05 {
+                vel.dot(right).signum()
+            } else {
+                dx.signum()
+            };
+            let push = BLAST_PUSH * (1.0 - d / EXPLOSION_RADIUS);
+            if push < 0.1 {
+                continue;
+            }
+            let from = archer.pos;
+            if self.bodies.is_empty() {
+                self.move_archer(k, archer.pos.x + dir * push, cfg);
+            } else {
+                self.move_archer_on_bodies(k, archer.pos + right * (dir * push));
+            }
+            events.push(Event::Pushed { archer: k, from });
+        }
+        for (j, other) in self.arrows.iter().enumerate() {
+            if j == arrow || other.state == ArrowState::Gone {
+                continue;
+            }
+            let r = other.center(cfg) - at;
+            let d = r.length();
+            if d < EXPLOSION_RADIUS {
+                let dir = if d > 1e-3 {
+                    r * (1.0 / d)
+                } else {
+                    Vec2::new(0.0, 1.0)
+                };
+                kicks.push((j, dir * (BLAST_SPEED * (1.0 - d / EXPLOSION_RADIUS))));
             }
         }
     }
