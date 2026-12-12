@@ -74,6 +74,9 @@ pub struct Config {
     /// Aperçu limité : durée de vol montrée pendant la visée (s), 0 = pas d'aperçu
     /// limité. `aim_preview` (aperçu complet) l'emporte.
     pub short_preview: f32,
+    /// Affiche une jauge de force chiffrée pendant la visée, avec une marque
+    /// à la force du tir précédent (aide à refaire le même tir en cloche).
+    pub power_gauge: bool,
     /// Le vent est tiré à nouveau à chaque tour (sinon une fois par manche).
     pub wind_per_turn: bool,
 
@@ -133,6 +136,7 @@ impl Default for Config {
             wind_max: 0.0,
             aim_preview: false,
             short_preview: 0.0,
+            power_gauge: false,
             wind_per_turn: false,
 
             players: 2,

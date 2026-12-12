@@ -52,11 +52,14 @@ pub enum Mechanic {
     ShotgunArrow,
     /// Frottement de l'air : les flèches ralentissent pendant le vol.
     AirDrag,
+    /// Jauge de force chiffrée pendant la visée, avec une marque à la force
+    /// du tir précédent.
+    PowerGauge,
 }
 
 impl Mechanic {
     /// Toutes les mécaniques, dans l'ordre d'affichage du salon.
-    pub const ALL: [Mechanic; 16] = [
+    pub const ALL: [Mechanic; 17] = [
         Mechanic::Wind,
         Mechanic::WindPerTurn,
         Mechanic::LowGravity,
@@ -67,6 +70,7 @@ impl Mechanic {
         Mechanic::DoubleShot,
         Mechanic::AimPreview,
         Mechanic::ShortPreview,
+        Mechanic::PowerGauge,
         Mechanic::HeavyArrow,
         Mechanic::ExplosiveArrow,
         Mechanic::TeleportArrow,
@@ -94,6 +98,7 @@ impl Mechanic {
             Mechanic::Balloons => "balloons",
             Mechanic::ShotgunArrow => "shotgun_arrow",
             Mechanic::AirDrag => "air_drag",
+            Mechanic::PowerGauge => "power_gauge",
         }
     }
 
@@ -120,6 +125,7 @@ impl Mechanic {
             Mechanic::Balloons => "Ballons bonus",
             Mechanic::ShotgunArrow => "Fleche shotgun",
             Mechanic::AirDrag => "Frottement de l'air",
+            Mechanic::PowerGauge => "Jauge de force",
         }
     }
 
@@ -142,6 +148,7 @@ impl Mechanic {
             Mechanic::Balloons => "Perce-les : fleche speciale",
             Mechanic::ShotgunArrow => "5 fleches tirees en cone",
             Mechanic::AirDrag => "Les tirs longs ralentissent",
+            Mechanic::PowerGauge => "Force en % + repere du tir d'avant",
         }
     }
 
@@ -165,7 +172,8 @@ impl Mechanic {
             | Mechanic::BouncyArrow
             | Mechanic::Balloons
             | Mechanic::ShotgunArrow
-            | Mechanic::AirDrag => Level::Dev,
+            | Mechanic::AirDrag
+            | Mechanic::PowerGauge => Level::Dev,
         }
     }
 
@@ -287,6 +295,9 @@ impl Rules {
         }
         if self.is_on(Mechanic::AimPreview) {
             cfg.aim_preview = true;
+        }
+        if self.is_on(Mechanic::PowerGauge) {
+            cfg.power_gauge = true;
         }
         cfg
     }

@@ -46,6 +46,7 @@ fichier à jour.
 | Trace du dernier tir | Par défaut dans le jeu | ✅ Implémenté |  |  |
 | Aperçu de trajectoire | Option du salon | ✅ Implémenté | S | Écarté par défaut au jalon 1, gardé en option pour s'entraîner. |
 | Aperçu limité (début de la courbe seulement) | Option du salon | ✅ Implémenté | S | Case « Aperçu court » : les 0,6 premières secondes du vol. L'aperçu complet l'emporte si les deux sont cochés. |
+| Jauge de force et repère du tir précédent | Option du salon | 🚧 En cours | S | Case « Jauge de force » : pendant la visée, une barre sous l'archer donne la force en %, avec un repère noir (et sa valeur) à la force du dernier tir parti, pour refaire un tir en cloche. En essai (mode développeur). |
 | Voir la flèche adverse en vol de l'autre côté | Par défaut dans le jeu | 💡 Idée | S | Caméra qui suit les deux flèches. |
 
 ## Flèches spéciales
@@ -144,6 +145,7 @@ qui part après la fin du match ramène aussi les autres au salon.
 | Deux flèches | Une seconde flèche part 0,3 s après la première, même réglage. |
 | Aperçu de trajectoire | Toute la trajectoire s'affiche pendant la visée. |
 | Aperçu court | Seulement les 0,6 premières secondes de la trajectoire. |
+| Jauge de force | Barre de force en % sous son archer pendant la visée, avec un repère à la force de son tir précédent (gardé d'une manche à l'autre). N'aide que l'affichage : la visée reste à la souris. |
 | Flèche lourde | Vitesse × 0,75, enlève 2 PV. |
 | Flèche explosive | Souffle de 5 m sans dégâts : repousse les archers (jusqu'à 8 m, tireur compris), dévie les flèches en vol, arrache les flèches plantées. Touche directe : 1 PV. |
 | Flèche shotgun | 5 flèches en cône (0,2 rad), 1 PV chacune. |
