@@ -16,7 +16,7 @@ salon en ligne : [docs/features.md](docs/features.md).
 | `crates/proto` | Messages client ↔ serveur (JSON) et durées partagées. |
 | `crates/server` | Serveur du jeu en ligne (axum, WebSocket) : salons par code de 2 à 4 joueurs, tours résolus côté serveur. |
 | `crates/client` | Jeu [macroquad](https://github.com/not-fl3/macroquad), natif ou WebAssembly. |
-| `web/` | Page HTML, chargeur `gl.js` qui lance le `.wasm`, plugin réseau `net.js` (WebSocket). |
+| `web/` | Page HTML, chargeur `gl.js` qui lance le `.wasm`, plugin réseau `net.js` (WebSocket), mode développeur `dev.js` (`?dev`). |
 | `.github/workflows/ci.yml` | Tests, build WASM et déploiement GitHub Pages à chaque push sur `main`. |
 
 ## Jouer

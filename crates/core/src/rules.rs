@@ -3,9 +3,19 @@
 //! Une mécanique ne fait que modifier la [`Config`] du match : le serveur et
 //! les deux clients en tirent la même configuration, la simulation reste
 //! déterministe. Pour en ajouter une : une variante dans [`Mechanic`], son
-//! texte, et son effet dans [`Rules::config`].
+//! texte, son [`Level`] (une nouvelle commence en [`Level::Dev`]) et son effet
+//! dans [`Rules::config`].
 
 use crate::{ArrowKind, Config};
+
+/// Qui voit une mécanique dans le salon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    /// Validée : proposée à tout le monde.
+    Public,
+    /// En essai : proposée seulement en mode développeur.
+    Dev,
+}
 
 /// Une mécanique qu'on peut activer ou non.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,11 +48,14 @@ pub enum Mechanic {
     BouncyArrow,
     /// Ballons à percer : ils donnent une flèche spéciale.
     Balloons,
+    /// Les flèches qui se percutent rebondissent et tournoient (sinon elles
+    /// tombent à la verticale). Cochée par défaut.
+    ArrowPhysics,
 }
 
 impl Mechanic {
     /// Toutes les mécaniques, dans l'ordre d'affichage du salon.
-    pub const ALL: [Mechanic; 14] = [
+    pub const ALL: [Mechanic; 15] = [
         Mechanic::Wind,
         Mechanic::WindPerTurn,
         Mechanic::LowGravity,
@@ -57,6 +70,7 @@ impl Mechanic {
         Mechanic::TeleportArrow,
         Mechanic::BouncyArrow,
         Mechanic::Balloons,
+        Mechanic::ArrowPhysics,
     ];
 
     /// Identifiant stable, utilisé sur le réseau.
@@ -76,6 +90,7 @@ impl Mechanic {
             Mechanic::TeleportArrow => "teleport_arrow",
             Mechanic::BouncyArrow => "bouncy_arrow",
             Mechanic::Balloons => "balloons",
+            Mechanic::ArrowPhysics => "arrow_physics",
         }
     }
 
@@ -100,6 +115,7 @@ impl Mechanic {
             Mechanic::TeleportArrow => "Fleche teleportation",
             Mechanic::BouncyArrow => "Fleche rebondissante",
             Mechanic::Balloons => "Ballons bonus",
+            Mechanic::ArrowPhysics => "Chocs physiques",
         }
     }
 
@@ -120,7 +136,38 @@ impl Mechanic {
             Mechanic::TeleportArrow => "Tu apparais ou elle se plante",
             Mechanic::BouncyArrow => "Rebondit sur sol et obstacles",
             Mechanic::Balloons => "Perce-les : fleche speciale",
+            Mechanic::ArrowPhysics => "Les fleches qui se touchent tournoient",
         }
+    }
+
+    /// Niveau de la mécanique : pour tout le monde ou en essai (mode développeur).
+    ///
+    /// Pour valider une mécanique, la passer en [`Level::Public`] ici.
+    pub fn level(self) -> Level {
+        match self {
+            Mechanic::Wind
+            | Mechanic::ArrowPhysics
+            | Mechanic::LowGravity
+            | Mechanic::SuddenDeath
+            | Mechanic::AimPreview => Level::Public,
+            Mechanic::WindPerTurn
+            | Mechanic::ShortPreview
+            | Mechanic::RockBounce
+            | Mechanic::Obstacles
+            | Mechanic::DoubleShot
+            | Mechanic::HeavyArrow
+            | Mechanic::ExplosiveArrow
+            | Mechanic::TeleportArrow
+            | Mechanic::BouncyArrow
+            | Mechanic::Balloons => Level::Dev,
+        }
+    }
+
+    /// Mécanique à montrer dans le salon : toutes en mode développeur, sinon
+    /// les validées, plus celles déjà cochées (par un joueur en mode
+    /// développeur) pour que chacun voie les règles du match.
+    pub fn shown(self, dev: bool, rules: &Rules) -> bool {
+        dev || self.level() == Level::Public || rules.is_on(self)
     }
 
     /// Flèche spéciale apportée par la mécanique, s'il y en a une.
@@ -140,12 +187,26 @@ impl Mechanic {
 }
 
 /// L'ensemble des mécaniques activées pour un match.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rules {
     bits: u32,
 }
 
+/// Réglage d'un nouveau salon : seuls les chocs physiques sont cochés.
+impl Default for Rules {
+    fn default() -> Self {
+        let mut rules = Self::none();
+        rules.set(Mechanic::ArrowPhysics, true);
+        rules
+    }
+}
+
 impl Rules {
+    /// Aucune mécanique cochée.
+    pub fn none() -> Self {
+        Self { bits: 0 }
+    }
+
     pub fn is_on(&self, m: Mechanic) -> bool {
         self.bits & m.bit() != 0
     }
@@ -170,7 +231,7 @@ impl Rules {
 
     /// Depuis une liste d'identifiants ; les inconnus sont ignorés.
     pub fn from_ids<S: AsRef<str>>(ids: &[S]) -> Self {
-        let mut rules = Self::default();
+        let mut rules = Self::none();
         for m in ids.iter().filter_map(|id| Mechanic::from_id(id.as_ref())) {
             rules.set(m, true);
         }
@@ -220,12 +281,15 @@ impl Rules {
         if self.is_on(Mechanic::AimPreview) {
             cfg.aim_preview = true;
         }
+        cfg.arrow_physics = self.is_on(Mechanic::ArrowPhysics);
         cfg
     }
 }
 
 /// Vent le plus fort (m/s² d'accélération horizontale sur les flèches).
-const WIND_MAX: f32 = 2.5;
+/// Assez fort pour dévier un tir de plusieurs mètres, mais une cible à 80 m
+/// reste atteignable plein vent de face à la vitesse maximale (portée ~83 m).
+const WIND_MAX: f32 = 4.2;
 /// Durée de vol montrée par l'aperçu court (s).
 const SHORT_PREVIEW: f32 = 0.6;
 /// Zones de roche par manche.
@@ -241,7 +305,7 @@ mod tests {
 
     #[test]
     fn ids_round_trip() {
-        let mut rules = Rules::default();
+        let mut rules = Rules::none();
         rules.set(Mechanic::Wind, true);
         rules.set(Mechanic::SuddenDeath, true);
         assert_eq!(rules.ids(), vec!["wind", "sudden_death"]);
@@ -252,8 +316,10 @@ mod tests {
     }
 
     #[test]
-    fn no_mechanic_is_the_default_config() {
+    fn a_new_room_is_the_default_config() {
         assert_eq!(Rules::default().config(), Config::default());
+        assert_eq!(Rules::default().ids(), vec!["arrow_physics"]);
+        assert!(!Rules::none().config().arrow_physics);
         let mut rules = Rules::default();
         rules.set(Mechanic::SuddenDeath, true);
         assert_eq!(rules.config().archer_hp, 1);
@@ -262,11 +328,22 @@ mod tests {
     #[test]
     fn every_mechanic_changes_the_config() {
         for m in Mechanic::ALL {
-            let mut rules = Rules::default();
+            let mut rules = Rules::none();
             rules.set(m, true);
-            assert_ne!(rules.config(), Config::default(), "{m:?}");
+            assert_ne!(rules.config(), Rules::none().config(), "{m:?}");
             assert_eq!(Mechanic::from_id(m.id()), Some(m));
         }
+    }
+
+    #[test]
+    fn dev_mechanics_are_hidden_unless_checked() {
+        let none = Rules::default();
+        assert!(Mechanic::ALL.iter().all(|m| m.shown(true, &none)));
+        assert!(Mechanic::Wind.shown(false, &none));
+        assert!(!Mechanic::Balloons.shown(false, &none));
+        let mut rules = Rules::default();
+        rules.set(Mechanic::Balloons, true);
+        assert!(Mechanic::Balloons.shown(false, &rules));
     }
 
     #[test]

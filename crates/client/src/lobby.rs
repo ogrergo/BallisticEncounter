@@ -1,9 +1,10 @@
 //! Écrans avant un duel en ligne : choisir son pseudo, créer un salon ou en
 //! rejoindre un avec son code, puis choisir ensemble les mécaniques du match.
 
+use crate::dev;
 use crate::net::{Net, NetState};
 use crate::render;
-use ballistic_core::{Mechanic, Rules, MAX_PLAYERS};
+use ballistic_core::{Level, Mechanic, Rules, MAX_PLAYERS};
 use ballistic_proto::{clean_name, name_char_ok, ClientMsg, ServerMsg, NAME_MAX};
 use macroquad::prelude::*;
 
@@ -296,42 +297,20 @@ fn draw_room(net: &Net, code: Option<&str>, room: &RoomState) {
     }
 
     draw_players(room, top + 36.0);
-    render::centered_text(
-        "Mecaniques du match (tout le monde peut changer) :",
-        top + 68.0,
-        22.0,
-        render::QUIET,
-    );
-    // Les cases en colonnes, autant que la largeur le permet.
-    let cols = if screen_width() >= 1260.0 {
-        3
-    } else if screen_width() >= 840.0 {
-        2
+    let title = if dev::enabled() {
+        "Mecaniques du match (tout le monde peut changer) - mode developpeur, * = en essai :"
     } else {
-        1
+        "Mecaniques du match (tout le monde peut changer) :"
     };
-    let width = ((screen_width() - 40.0) / cols as f32 - 12.0).min(400.0);
-    let rows = Mechanic::ALL.len().div_ceil(cols);
-    let first = top + 108.0;
-    for (i, m) in Mechanic::ALL.into_iter().enumerate() {
-        let (col, row) = (i / rows, i % rows);
-        let x = cx + (col as f32 - (cols as f32 - 1.0) / 2.0) * (width + 12.0);
-        let on = room.rules.is_on(m);
-        if render::toggle(
-            m.name(),
-            m.description(),
-            on,
-            vec2(x, first + row as f32 * 64.0),
-            width,
-        ) {
-            net.send(&ClientMsg::SetMechanic {
-                id: m.id().to_string(),
-                on: !on,
-            });
-        }
+    render::centered_text(title, top + 68.0, 22.0, render::QUIET);
+    let (clicked, y) = mechanic_toggles(&room.rules, top + 108.0);
+    if let Some(m) = clicked {
+        net.send(&ClientMsg::SetMechanic {
+            id: m.id().to_string(),
+            on: !room.rules.is_on(m),
+        });
     }
 
-    let y = first + rows as f32 * 64.0 + 4.0;
     if alone {
         render::centered_text(
             "En attente d'autres joueurs (2 a 4)...",
@@ -405,8 +384,8 @@ fn name_field(name: &str, center: Vec2) {
     }
 }
 
-/// Les joueurs du salon, côte à côte : le nôtre en couleur, « (pret) » quand
-/// c'est le cas.
+/// Les joueurs du salon, côte à côte, chacun dans sa couleur de jeu :
+/// « (toi) » pour le nôtre, « (pret) » quand c'est le cas.
 fn draw_players(room: &RoomState, y: f32) {
     let size = 24.0;
     let gap = 40.0;
@@ -418,17 +397,13 @@ fn draw_players(room: &RoomState, y: f32) {
                 .cloned()
                 .unwrap_or_else(|| format!("Joueur {}", i + 1));
             let ready = room.ready.get(i).copied().unwrap_or(false);
+            let you = if i == room.you { " (toi)" } else { "" };
             let label = if ready {
-                format!("{name} (pret)")
+                format!("{name}{you} (pret)")
             } else {
-                name
+                format!("{name}{you}")
             };
-            let color = if i == room.you {
-                render::ACCENT
-            } else {
-                render::INK
-            };
-            (label, color)
+            (label, render::player_color(i))
         })
         .collect();
     let widths: Vec<f32> = entries
@@ -441,6 +416,47 @@ fn draw_players(room: &RoomState, y: f32) {
         render::text(label, x, y, size, *color);
         x += w + gap;
     }
+}
+
+/// Les cases des mécaniques, en colonnes autant que la largeur le permet, à
+/// partir de `first` (centre de la première ligne). Renvoie la mécanique
+/// cliquée et le bas des cases.
+///
+/// Sans le mode développeur, seules les mécaniques validées sont proposées,
+/// plus celles déjà cochées par quelqu'un qui l'a (voir [`Mechanic::shown`]).
+pub fn mechanic_toggles(rules: &Rules, first: f32) -> (Option<Mechanic>, f32) {
+    let dev = dev::enabled();
+    let shown: Vec<Mechanic> = Mechanic::ALL
+        .into_iter()
+        .filter(|m| m.shown(dev, rules))
+        .collect();
+    let cx = screen_width() / 2.0;
+    let cols = if screen_width() >= 1260.0 {
+        3
+    } else if screen_width() >= 840.0 {
+        2
+    } else {
+        1
+    }
+    .min(shown.len().max(1));
+    let width = ((screen_width() - 40.0) / cols as f32 - 12.0).min(400.0);
+    let rows = shown.len().div_ceil(cols);
+    let mut clicked = None;
+    for (i, &m) in shown.iter().enumerate() {
+        let (col, row) = (i / rows, i % rows);
+        let x = cx + (col as f32 - (cols as f32 - 1.0) / 2.0) * (width + 12.0);
+        // En mode développeur, les mécaniques en essai sont marquées d'une étoile.
+        let name = match m.level() {
+            Level::Dev if dev => format!("{} *", m.name()),
+            _ => m.name().to_string(),
+        };
+        let on = rules.is_on(m);
+        let at = vec2(x, first + row as f32 * 64.0);
+        if render::toggle(&name, m.description(), on, at, width) {
+            clicked = Some(m);
+        }
+    }
+    (clicked, first + rows as f32 * 64.0 + 4.0)
 }
 
 fn hint(text: &str) {

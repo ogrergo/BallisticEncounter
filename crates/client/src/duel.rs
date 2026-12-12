@@ -65,6 +65,8 @@ enum Opponent {
         ai: Ai,
         /// Tir de l'IA pour le tour en cours, choisi au début de la préparation.
         shot: Option<Shot>,
+        /// Mécaniques de la partie (salon local du mode développeur).
+        rules: Rules,
     },
     Online(Box<Online>),
 }
@@ -125,13 +127,22 @@ struct Recap {
 }
 
 impl Duel {
-    /// Partie contre l'IA : le joueur est à gauche.
-    pub fn vs_ai(seed: u64, view: View) -> Self {
+    /// Partie contre l'IA avec ces mécaniques : le joueur est à gauche.
+    pub fn vs_ai(seed: u64, rules: Rules, view: View) -> Self {
         let opponent = Opponent::Ai {
             ai: Ai::new(seed ^ 0x5EED),
             shot: None,
+            rules,
         };
-        Self::new(seed, 0, opponent, Config::default(), view)
+        Self::new(seed, 0, opponent, rules.config(), view)
+    }
+
+    /// Mécaniques de la partie, pour rejouer contre l'IA avec les mêmes.
+    pub fn rules(&self) -> Rules {
+        match &self.opponent {
+            Opponent::Ai { rules, .. } => *rules,
+            Opponent::Online(o) => o.rules,
+        }
     }
 
     /// Nombre d'archers du match.
@@ -158,6 +169,16 @@ impl Duel {
         } else {
             format!("J{}", i + 1)
         }
+    }
+
+    /// À plus de deux, un archer mort disparaît de la carte jusqu'à la fin de la manche.
+    fn hidden(&self, i: usize) -> bool {
+        self.players() > 2 && !self.flight.world.archers[i].is_alive()
+    }
+
+    /// À plus de deux, un joueur mort regarde la fin de la manche en vue globale.
+    fn spectating(&self) -> bool {
+        self.hidden(self.me)
     }
 
     /// Adversaire principal : l'autre archer en duel, sinon le plus proche encore vivant.
@@ -311,7 +332,9 @@ impl Duel {
         }
 
         let goal = match self.phase {
-            Phase::Aiming | Phase::WaitTurn => View::aiming(&self.flight.world, self.me, &self.cfg),
+            Phase::Aiming | Phase::WaitTurn if !self.spectating() => {
+                View::aiming(&self.flight.world, self.me, &self.cfg)
+            }
             _ => View::whole_map(&self.flight.world, &self.cfg),
         };
         self.view.approach(goal, frame_dt);
@@ -393,7 +416,7 @@ impl Duel {
         self.flight.sync(self.game.world.clone());
         self.them = self.nearest_opponent();
         let (world, me, them, cfg) = (&self.game.world, self.me, self.them, &self.cfg);
-        if let Opponent::Ai { ai, shot } = &mut self.opponent {
+        if let Opponent::Ai { ai, shot, .. } = &mut self.opponent {
             *shot = Some(ai.choose(world, them, me, cfg));
         }
     }
@@ -557,6 +580,7 @@ impl Duel {
             Opponent::Ai {
                 ai: Ai::new(0),
                 shot: None,
+                rules: Rules::default(),
             },
         ) else {
             return;
@@ -619,6 +643,9 @@ impl Duel {
             }
         }
         for (i, archer) in world.archers.iter().enumerate() {
+            if self.hidden(i) {
+                continue;
+            }
             let shot = match self.phase {
                 Phase::Aiming if i == self.me => self.aim.current(),
                 Phase::WaitTurn if i == self.me => self.game.shots[i],
@@ -627,9 +654,9 @@ impl Duel {
             let color = if !archer.is_alive() {
                 render::QUIET
             } else if self.flash[i] > 0.0 && (self.flash[i] * 10.0) as i32 % 2 == 0 {
-                render::ACCENT
-            } else {
                 render::INK
+            } else {
+                render::player_color(i)
             };
             let kind = archer
                 .special
@@ -639,30 +666,33 @@ impl Duel {
             render::hp_pips(archer, &self.cfg, px);
         }
 
-        // Avec des pseudos, ou à plus de deux, un nom au-dessus de chaque archer.
-        let labels: Vec<(Vec2, String, bool)> = if self.players() > 2 || self.pseudo(0).is_some() {
+        // Un nom dans la couleur du joueur au-dessus de chaque archer, pour
+        // savoir qui est qui même après une téléportation.
+        let labels: Vec<(Vec2, String, Color)> = {
             let camera = self.view.camera();
             world
                 .archers
                 .iter()
                 .enumerate()
+                .filter(|&(i, _)| !self.hidden(i))
                 .map(|(i, a)| {
                     // Au-dessus des pastilles de PV (environ 0,6 m au-dessus de la tête).
                     let head = vec2(a.pos.x, a.pos.y + self.cfg.archer_height + 0.6);
                     let at = camera.world_to_screen(head);
-                    (vec2(at.x, at.y - 14.0), self.name(i), i == self.me)
+                    (
+                        vec2(at.x, at.y - 14.0),
+                        self.name(i),
+                        render::player_color(i),
+                    )
                 })
                 .collect()
-        } else {
-            Vec::new()
         };
         set_default_camera();
         if self.cfg.wind_max > 0.0 {
             render::wind_streaks(self.flight.world.wind, self.cfg.wind_max);
         }
-        for (at, name, mine) in labels {
+        for (at, name, color) in labels {
             let m = render::measure(&name, 22.0);
-            let color = if mine { render::ACCENT } else { render::INK };
             render::text(&name, at.x - m.width / 2.0, at.y, 22.0, color);
         }
         self.draw_hud()
@@ -679,23 +709,34 @@ impl Duel {
 
     fn draw_hud(&mut self) -> Outcome {
         let scores = &self.game.scores;
-        let line = if self.players() == 2 {
-            let (me, them) = match (self.pseudo(self.me), self.pseudo(self.them)) {
-                (Some(me), Some(them)) => (me.to_string(), them.to_string()),
-                _ if self.is_online() => ("Toi".into(), "Adversaire".into()),
-                _ => ("Toi".into(), "IA".into()),
+        let (me, them) = (self.me, self.them);
+        let spans: Vec<(String, Color)> = if self.players() == 2 {
+            // Les pseudos s'il y en a, sinon « Toi » contre « Adversaire » ou « IA ».
+            let (me_name, them_name) = match (self.pseudo(me), self.pseudo(them)) {
+                (Some(a), Some(b)) => (a.to_string(), b.to_string()),
+                _ if self.is_online() => ("Toi".to_string(), "Adversaire".to_string()),
+                _ => ("Toi".to_string(), "IA".to_string()),
             };
-            format!(
-                "{me}  {}  -  {}  {them}",
-                scores[self.me], scores[self.them]
-            )
+            vec![
+                (me_name, render::player_color(me)),
+                (
+                    format!("  {}  -  {}  ", scores[me], scores[them]),
+                    render::INK,
+                ),
+                (them_name, render::player_color(them)),
+            ]
         } else {
             (0..self.players())
-                .map(|i| format!("{} {}", self.name(i), scores[i]))
-                .collect::<Vec<_>>()
-                .join("    ")
+                .flat_map(|i| {
+                    let gap = if i == 0 { "" } else { "    " };
+                    [
+                        (format!("{gap}{}", self.name(i)), render::player_color(i)),
+                        (format!(" {}", scores[i]), render::INK),
+                    ]
+                })
+                .collect()
         };
-        render::centered_text(&line, 40.0, 34.0, render::INK);
+        render::centered_spans(&spans, 40.0, 34.0);
         render::centered_text(
             &format!(
                 "Manche {}   (premier a {} manches)",
@@ -707,7 +748,15 @@ impl Duel {
             render::QUIET,
         );
 
-        if matches!(self.phase, Phase::Aiming | Phase::WaitTurn) {
+        let spectating = self.spectating();
+        if spectating && matches!(self.phase, Phase::Aiming | Phase::WaitTurn) {
+            render::centered_text(
+                "Elimine : tu regardes la fin de la manche",
+                112.0,
+                24.0,
+                render::ACCENT,
+            );
+        } else if matches!(self.phase, Phase::Aiming | Phase::WaitTurn) {
             self.draw_timer();
             let kind = self.next_kind();
             if kind != ArrowKind::Normal {
@@ -720,10 +769,10 @@ impl Duel {
             }
         }
         self.draw_mechanics();
-        if self.phase == Phase::Aiming {
+        if self.phase == Phase::Aiming && !spectating {
             hint("Clic + glisser vers l'arriere pour viser, relacher pour tirer.   Echap : menu");
         }
-        if self.phase == Phase::WaitTurn {
+        if self.phase == Phase::WaitTurn && !spectating {
             render::centered_text(
                 if self.players() > 2 {
                     "En attente des autres joueurs..."
@@ -766,7 +815,8 @@ impl Duel {
                     Some(w) => format!("{} gagne la manche", self.name(w)),
                     None => "Manche nulle".to_string(),
                 };
-                render::centered_text(&text, screen_height() * 0.3, 56.0, render::ACCENT);
+                let color = winner.map_or(render::ACCENT, render::player_color);
+                render::centered_text(&text, screen_height() * 0.3, 56.0, color);
             }
             (Phase::Over, MatchPhase::MatchOver { winner }) => {
                 let text = if winner == self.me {
@@ -776,7 +826,8 @@ impl Duel {
                 } else {
                     format!("{} gagne le match", self.name(winner))
                 };
-                render::centered_text(&text, screen_height() * 0.28, 64.0, render::ACCENT);
+                let color = render::player_color(winner);
+                render::centered_text(&text, screen_height() * 0.28, 64.0, color);
                 let c = screen_width() / 2.0;
                 let y = screen_height() * 0.42;
                 let me_waiting = matches!(self.online_mut(), Some(o) if o.rematch_sent);
@@ -844,10 +895,8 @@ impl Duel {
 
     /// Mécaniques actives (en haut à gauche) et vent de la manche (en haut à droite).
     fn draw_mechanics(&self) {
-        if let Opponent::Online(o) = &self.opponent {
-            for (i, m) in o.rules.enabled().enumerate() {
-                render::text(m.name(), 20.0, 32.0 + i as f32 * 26.0, 21.0, render::QUIET);
-            }
+        for (i, m) in self.rules().enabled().enumerate() {
+            render::text(m.name(), 20.0, 32.0 + i as f32 * 26.0, 21.0, render::QUIET);
         }
         if self.cfg.wind_max > 0.0 {
             render::wind(

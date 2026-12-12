@@ -84,10 +84,16 @@ impl Flight {
                         ..*cur
                     }
                 }
-                Some(prev) if cur.state == ArrowState::Falling => Arrow {
-                    pos: prev.pos.lerp(cur.pos, alpha),
-                    ..*cur
-                },
+                Some(prev) if cur.state == ArrowState::Falling => {
+                    // Une flèche qui tournoie : on interpole aussi l'angle,
+                    // par le plus court chemin.
+                    let turn = (V::from_angle(cur.angle - prev.angle)).angle();
+                    Arrow {
+                        pos: prev.pos.lerp(cur.pos, alpha),
+                        angle: prev.angle + turn * alpha,
+                        ..*cur
+                    }
+                }
                 _ => *cur,
             })
             .collect()

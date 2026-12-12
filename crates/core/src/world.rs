@@ -1,4 +1,7 @@
-use crate::geom::{segment_aabb, segment_circle, segment_distance, segment_segment};
+use crate::geom::{
+    closest_on_segment, closest_points, segment_aabb, segment_circle, segment_distance,
+    segment_segment,
+};
 use crate::{Aabb, Config, Rng, Terrain, Vec2};
 
 /// Distance épaule-poignée quand le bras est tendu (m).
@@ -13,14 +16,37 @@ const DRAW_LENGTH: f32 = 0.5;
 
 /// Rayon de l'explosion d'une flèche explosive (m), mesuré jusqu'au corps.
 pub const EXPLOSION_RADIUS: f32 = 2.5;
-/// Part de la vitesse gardée à chaque rebond.
+/// Part de la vitesse gardée à chaque rebond sur la roche.
 const RESTITUTION: f32 = 0.55;
+/// Part de la vitesse gardée par une flèche rebondissante : presque toute,
+/// pour qu'elle file d'un bout à l'autre de la carte.
+const BOUNCY_RESTITUTION: f32 = 0.95;
 /// Sous cette vitesse après un rebond, la flèche se plante (m/s).
 const MIN_BOUNCE_SPEED: f32 = 5.0;
-/// Rebonds au plus par flèche.
+/// Rebonds au plus par flèche sur la roche.
 const MAX_BOUNCES: u8 = 4;
+/// Rebonds au plus pour une flèche rebondissante.
+const BOUNCY_MAX_BOUNCES: u8 = 12;
 /// Rayon d'un ballon (m).
 const BALLOON_RADIUS: f32 = 0.7;
+
+/// Chocs physiques entre flèches (voir [`World::arrows_bounce_off`]).
+/// Centre de gravité, en part de la longueur depuis la pointe : la pointe
+/// en métal le tire vers l'avant.
+const COM_FROM_TIP: f32 = 0.4;
+/// Part de la vitesse d'approche rendue par le choc (0 = mou, 1 = parfait).
+const ARROW_RESTITUTION: f32 = 0.35;
+/// Frottement entre les fûts : c'est lui qui fait tournoyer les flèches
+/// lors d'un choc en biais.
+const ARROW_FRICTION: f32 = 0.4;
+/// Rotation la plus rapide après un choc (rad/s, environ 4 tours/s).
+const MAX_SPIN: f32 = 25.0;
+/// Part de la rotation gardée à chaque pas (freinage par l'air).
+const SPIN_DAMPING: f32 = 0.995;
+/// Une flèche qui tombe se plante si sa pointe arrive dans l'axe (à moins
+/// de 45° environ) et assez vite ; sinon elle se couche sur le sol.
+const PLANT_ALIGNMENT: f32 = 0.7;
+const PLANT_MIN_SPEED: f32 = 4.0;
 
 /// Géométrie de l'arc tendu, partagée entre la physique et le dessin.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -231,12 +257,36 @@ pub struct Arrow {
     pub kind: ArrowKind,
     /// Rebonds déjà faits.
     pub bounces: u8,
+    /// Vitesse de rotation (rad/s, sens trigonométrique) d'une flèche qui
+    /// tournoie après un choc. Nulle en vol : la flèche suit sa vitesse.
+    pub spin: f32,
 }
 
 impl Arrow {
     /// Position de l'empennage (arrière de la flèche).
     pub fn tail(&self, cfg: &Config) -> Vec2 {
         self.pos - Vec2::from_angle(self.angle) * cfg.arrow_length
+    }
+
+    /// Centre de gravité de la flèche.
+    pub fn center(&self, cfg: &Config) -> Vec2 {
+        self.pos - Vec2::from_angle(self.angle) * (cfg.arrow_length * COM_FROM_TIP)
+    }
+
+    /// Vrai si la pointe avance dans l'axe de la flèche, assez vite pour
+    /// se planter. `vel` est la vitesse du centre de gravité.
+    fn tip_first(&self, vel: Vec2, cfg: &Config) -> bool {
+        let dir = Vec2::from_angle(self.angle);
+        let tip_vel = vel + dir.perp() * (self.spin * cfg.arrow_length * COM_FROM_TIP);
+        tip_vel.normalized().dot(dir) > PLANT_ALIGNMENT && tip_vel.length() > PLANT_MIN_SPEED
+    }
+
+    /// Masse relative : la flèche lourde pèse le double.
+    fn mass(&self) -> f32 {
+        match self.kind {
+            ArrowKind::Heavy => 2.0,
+            _ => 1.0,
+        }
     }
 
     /// Vrai si la flèche bouge encore (en vol ou en chute).
@@ -439,7 +489,7 @@ impl World {
     /// terrain et les positions restent ceux de la graine de la manche.
     pub fn decorate(&mut self, cfg: &Config) {
         if cfg.wind_max > 0.0 {
-            self.wind = Rng::new(self.seed ^ 0x57_1D_57_1D).range(-cfg.wind_max, cfg.wind_max);
+            self.wind = draw_wind(&mut Rng::new(self.seed ^ 0x57_1D_57_1D), cfg.wind_max);
         }
         let mut rng = Rng::new(self.seed ^ 0x0B57_AC1E);
         for _ in 0..cfg.rock_zones {
@@ -462,8 +512,10 @@ impl World {
     pub fn new_turn(&mut self, turn: u32, cfg: &Config) {
         let salt = u64::from(turn).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         if cfg.wind_per_turn && cfg.wind_max > 0.0 {
-            self.wind =
-                Rng::new(self.seed ^ 0x57_1D_57_1D ^ salt).range(-cfg.wind_max, cfg.wind_max);
+            self.wind = draw_wind(
+                &mut Rng::new(self.seed ^ 0x57_1D_57_1D ^ salt),
+                cfg.wind_max,
+            );
         }
         let mut rng = Rng::new(self.seed ^ 0xBA11_0075 ^ salt);
         while self.balloons.len() < cfg.balloons as usize {
@@ -609,6 +661,7 @@ impl World {
             in_archer: None,
             kind,
             bounces: 0,
+            spin: 0.0,
         });
         self.arrows.len() - 1
     }
@@ -748,12 +801,21 @@ impl World {
                     };
                     // Euler semi-implicite : vitesse d'abord, puis position.
                     let vel = a.vel + Vec2::new(wind * cfg.dt, -cfg.gravity * cfg.dt);
-                    (vel, a.pos + vel * cfg.dt)
+                    if a.spin == 0.0 {
+                        (vel, a.pos + vel * cfg.dt)
+                    } else {
+                        // Une flèche qui tournoie : son centre de gravité suit
+                        // la vitesse, et la pointe tourne autour.
+                        let center = a.center(cfg) + vel * cfg.dt;
+                        let dir = Vec2::from_angle(a.angle + a.spin * cfg.dt);
+                        (vel, center + dir * (cfg.arrow_length * COM_FROM_TIP))
+                    }
                 })
             })
             .collect();
 
-        // 2. Collisions entre flèches en vol : les deux tombent.
+        // 2. Collisions entre flèches en vol : elles rebondissent l'une sur
+        // l'autre (ou tombent, sans les chocs physiques), puis retombent.
         let mut collided = vec![false; self.arrows.len()];
         for i in 0..self.arrows.len() {
             for j in i + 1..self.arrows.len() {
@@ -771,13 +833,25 @@ impl World {
                 if let Some(t) = arrows_collide(&a, ma, &b, mb, cfg) {
                     collided[i] = true;
                     collided[j] = true;
-                    let at = a.pos.lerp(pa, t);
+                    let mut at = a.pos.lerp(pa, t);
                     for (k, p) in [(i, a.pos.lerp(pa, t)), (j, b.pos.lerp(pb, t))] {
                         let arrow = &mut self.arrows[k];
                         arrow.pos = p;
-                        // Plus de vitesse horizontale : la flèche tombe.
-                        arrow.vel = Vec2::new(0.0, arrow.vel.y.min(0.0));
                         arrow.state = ArrowState::Falling;
+                    }
+                    if cfg.arrow_physics {
+                        for (k, v) in [(i, a.vel.lerp(ma.0, t)), (j, b.vel.lerp(mb.0, t))] {
+                            let arrow = &mut self.arrows[k];
+                            arrow.vel = v;
+                            arrow.angle = v.angle();
+                        }
+                        at = self.arrows_bounce_off(i, j, cfg);
+                    } else {
+                        for k in [i, j] {
+                            // Plus de vitesse horizontale : la flèche tombe.
+                            let arrow = &mut self.arrows[k];
+                            arrow.vel = Vec2::new(0.0, arrow.vel.y.min(0.0));
+                        }
                     }
                     events.push(Event::ArrowsCollided { a: i, b: j, at });
                 }
@@ -794,8 +868,25 @@ impl World {
             };
             let old = self.arrows[i];
             let falling = old.state == ArrowState::Falling;
+            let impact = self.first_impact(i, old.pos, new_pos, falling, cfg);
 
-            match self.first_impact(i, old.pos, new_pos, falling, cfg) {
+            if falling && old.spin != 0.0 {
+                // Une flèche qui tournoie peut toucher le sol par l'empennage :
+                // elle se couche alors sur le sol.
+                let tail0 = old.tail(cfg);
+                let tail1 =
+                    new_pos - Vec2::from_angle(old.angle + old.spin * cfg.dt) * cfg.arrow_length;
+                if let Some(tt) = self.ground_hit(tail0, tail1) {
+                    if impact.is_none_or(|(t, _)| tt < t) {
+                        self.lay_flat(i, cfg);
+                        let at = tail0.lerp(tail1, tt);
+                        events.push(Event::HitGround { arrow: i, at });
+                        continue;
+                    }
+                }
+            }
+
+            match impact {
                 Some((t, hit)) => {
                     let at = old.pos.lerp(new_pos, t);
                     if !falling {
@@ -805,12 +896,29 @@ impl World {
                         events.push(Event::Bounce { arrow: i, at });
                         continue;
                     }
+                    if falling
+                        && cfg.arrow_physics
+                        && matches!(hit, Hit::Ground(_))
+                        && !old.tip_first(vel, cfg)
+                    {
+                        // La pointe touche le sol sans arriver dans l'axe :
+                        // la flèche se couche au lieu de se planter.
+                        {
+                            self.lay_flat(i, cfg);
+                            events.push(Event::HitGround { arrow: i, at });
+                            continue;
+                        }
+                    }
                     let arrow = &mut self.arrows[i];
                     arrow.pos = at;
                     arrow.vel = Vec2::ZERO;
                     if !falling {
                         arrow.angle = vel.angle();
+                    } else {
+                        arrow.angle =
+                            Vec2::from_angle(arrow.angle + arrow.spin * cfg.dt * t).angle();
                     }
+                    arrow.spin = 0.0;
                     arrow.state = ArrowState::Stuck;
                     let mut direct = None;
                     events.push(match hit {
@@ -858,6 +966,9 @@ impl World {
                     arrow.vel = vel;
                     if !falling {
                         arrow.angle = vel.angle();
+                    } else if arrow.spin != 0.0 {
+                        arrow.angle += arrow.spin * cfg.dt;
+                        arrow.spin *= SPIN_DAMPING;
                     }
                     if !owner_box.contains(new_pos) {
                         arrow.armed = true;
@@ -875,6 +986,89 @@ impl World {
         events
     }
 
+    /// Choc physique entre les flèches `i` et `j`, posées à l'instant du
+    /// contact : chacune est une tige rigide, avec sa masse et son inertie.
+    /// L'impulsion au point de contact échange la quantité de mouvement le
+    /// long de la normale, et le frottement en biais les fait tournoyer.
+    /// Renvoie le point de contact.
+    fn arrows_bounce_off(&mut self, i: usize, j: usize, cfg: &Config) -> Vec2 {
+        let (a, b) = (self.arrows[i], self.arrows[j]);
+        let (da, db) = (Vec2::from_angle(a.angle), Vec2::from_angle(b.angle));
+        let (ca, cb) = closest_points(a.tail(cfg), a.pos, b.tail(cfg), b.pos);
+        let contact = ca.lerp(cb, 0.5);
+
+        // Normale de A vers B. Si les fûts se croisent, on prend la normale
+        // du fût touché par la pointe la plus proche de l'autre flèche.
+        let mut n = (cb - ca).normalized();
+        if n == Vec2::ZERO && da.cross(db).abs() < 0.2 {
+            // Presque parallèles (face à face) : le choc suit leur rapprochement.
+            n = (a.vel - b.vel).normalized();
+        }
+        if n == Vec2::ZERO {
+            let a_tip_on_b = (closest_on_segment(a.pos, b.tail(cfg), b.pos) - a.pos).length();
+            let b_tip_on_a = (closest_on_segment(b.pos, a.tail(cfg), a.pos) - b.pos).length();
+            n = if a_tip_on_b <= b_tip_on_a {
+                db.perp()
+            } else {
+                da.perp()
+            };
+        }
+        // A s'approche de B le long de n.
+        if (a.vel - b.vel).dot(n) < 0.0 {
+            n = -n;
+        }
+
+        let (ma, mb) = (a.mass(), b.mass());
+        let l2 = cfg.arrow_length * cfg.arrow_length / 12.0;
+        let (ia, ib) = (ma * l2, mb * l2);
+        let (ra, rb) = (contact - a.center(cfg), contact - b.center(cfg));
+        let vel_at = |arrow: &Arrow, r: Vec2| arrow.vel + r.perp() * arrow.spin;
+        let rel = vel_at(&a, ra) - vel_at(&b, rb);
+        let k = |dir: Vec2| {
+            1.0 / ma
+                + 1.0 / mb
+                + ra.cross(dir) * ra.cross(dir) / ia
+                + rb.cross(dir) * rb.cross(dir) / ib
+        };
+
+        let jn = (1.0 + ARROW_RESTITUTION) * rel.dot(n) / k(n);
+        let t = n.perp();
+        let jt = (rel.dot(t) / k(t)).clamp(-ARROW_FRICTION * jn, ARROW_FRICTION * jn);
+        // Impulsion reçue par A ; B reçoit l'opposée.
+        let p = -(n * jn + t * jt);
+        for (k, sign, m, inertia, r) in [(i, 1.0, ma, ia, ra), (j, -1.0, mb, ib, rb)] {
+            let arrow = &mut self.arrows[k];
+            arrow.vel += p * (sign / m);
+            arrow.spin = (arrow.spin + sign * r.cross(p) / inertia).clamp(-MAX_SPIN, MAX_SPIN);
+        }
+        contact
+    }
+
+    /// Premier point (entre 0 et 1) où le segment [p0, p1] croise le sol.
+    fn ground_hit(&self, p0: Vec2, p1: Vec2) -> Option<f32> {
+        self.terrain
+            .segments_between(p0.x.min(p1.x), p0.x.max(p1.x))
+            .filter_map(|(a, b)| segment_segment(p0, p1, a, b))
+            .reduce(f32::min)
+    }
+
+    /// Couche la flèche `i` sur le sol, à plat, là où se trouve son milieu.
+    fn lay_flat(&mut self, i: usize, cfg: &Config) {
+        let arrow = self.arrows[i];
+        let dir = Vec2::from_angle(arrow.angle);
+        let mid = arrow.pos.x - dir.x * cfg.arrow_length * 0.5;
+        // Pointe du côté où elle était, sur un sol qui peut être en pente.
+        let half = if dir.x >= 0.0 { 0.5 } else { -0.5 } * cfg.arrow_length;
+        let on_ground = |x: f32| Vec2::new(x, self.terrain.height_at(x) + 0.03);
+        let (tail, tip) = (on_ground(mid - half), on_ground(mid + half));
+        let arrow = &mut self.arrows[i];
+        arrow.pos = tip;
+        arrow.angle = (tip - tail).angle();
+        arrow.vel = Vec2::ZERO;
+        arrow.spin = 0.0;
+        arrow.state = ArrowState::Stuck;
+    }
+
     /// Fait rebondir la flèche `i` si elle touche de la roche, ou si c'est une
     /// flèche rebondissante qui touche autre chose qu'un archer. Renvoie vrai
     /// si elle a rebondi.
@@ -886,7 +1080,12 @@ impl World {
             Hit::Arrow(_, n) | Hit::Obstacle(n) if bouncy => n,
             _ => return false,
         };
-        if arrow.bounces >= MAX_BOUNCES {
+        let (restitution, max_bounces) = if bouncy {
+            (BOUNCY_RESTITUTION, BOUNCY_MAX_BOUNCES)
+        } else {
+            (RESTITUTION, MAX_BOUNCES)
+        };
+        if arrow.bounces >= max_bounces {
             return false;
         }
         // La normale doit faire face à la flèche.
@@ -895,7 +1094,7 @@ impl World {
         } else {
             normal
         };
-        let out = vel.reflect(n) * RESTITUTION;
+        let out = vel.reflect(n) * restitution;
         if out.length() < MIN_BOUNCE_SPEED {
             return false;
         }
@@ -972,7 +1171,8 @@ impl World {
     ///
     /// Tester le segment entier (et pas seulement la nouvelle position) empêche
     /// une flèche rapide de traverser un obstacle fin. Une flèche qui tombe ne
-    /// blesse personne : seuls le sol, les obstacles et les flèches plantées l'arrêtent.
+    /// blesse personne, sauf si elle arrive pointe en avant avec les chocs
+    /// physiques : sinon seuls le sol, les obstacles et les flèches plantées l'arrêtent.
     fn first_impact(
         &self,
         me: usize,
@@ -1011,7 +1211,10 @@ impl World {
                 consider(t, Hit::Obstacle(o.aabb.normal_at(p0.lerp(p1, t))));
             }
         }
-        if falling {
+        // Après un choc, une flèche ne blesse que si elle arrive pointe en
+        // avant (chocs physiques) : de travers, elle passe sans toucher.
+        let arrow = &self.arrows[me];
+        if falling && !(cfg.arrow_physics && arrow.tip_first(arrow.vel, cfg)) {
             return best;
         }
         if let Some(target) = &self.target {
@@ -1019,7 +1222,6 @@ impl World {
                 consider(t, Hit::Target);
             }
         }
-        let arrow = &self.arrows[me];
         for (k, archer) in self.archers.iter().enumerate() {
             if !archer.is_alive() || (k == arrow.owner && !arrow.armed) {
                 continue;
@@ -1125,6 +1327,21 @@ enum Hit {
     Arrow(usize, Vec2),
     /// Un obstacle, avec la normale de la face touchée.
     Obstacle(Vec2),
+}
+
+/// Part minimale de `wind_max` dans un vent tiré : jamais de quasi-calme quand
+/// le vent est coché, sinon il ne change presque rien au tir.
+const WIND_MIN_RATIO: f32 = 0.35;
+
+/// Tire un vent entre `WIND_MIN_RATIO * wind_max` et `wind_max`, dans un sens
+/// au hasard.
+fn draw_wind(rng: &mut Rng, wind_max: f32) -> f32 {
+    let strength = rng.range(WIND_MIN_RATIO * wind_max, wind_max);
+    if rng.next_u64().is_multiple_of(2) {
+        strength
+    } else {
+        -strength
+    }
 }
 
 #[cfg(test)]
@@ -1331,6 +1548,7 @@ mod tests {
             in_archer: None,
             kind: ArrowKind::Normal,
             bounces: 0,
+            spin: 0.0,
         });
         // Tir tendu : la flèche passe vers 1 m de haut à x = 10 m.
         w.fire(
@@ -1461,6 +1679,8 @@ mod tests {
         };
         let winds: Vec<f32> = (0..20).map(|s| World::duel(s, &windy).wind).collect();
         assert!(winds.iter().all(|w| w.abs() <= 2.5));
+        // Jamais de quasi-calme : au moins 35 % du vent maximal.
+        assert!(winds.iter().all(|w| w.abs() >= 0.35 * 2.5 - 1e-4));
         assert!(winds.iter().any(|&w| w > 0.5) && winds.iter().any(|&w| w < -0.5));
         let (a, b) = (World::duel(7, &calm), World::duel(7, &windy));
         assert_eq!(a.terrain, b.terrain);

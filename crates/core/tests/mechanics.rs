@@ -307,3 +307,36 @@ fn every_mechanic_together_stays_deterministic() {
     };
     assert_eq!(play(), play());
 }
+
+#[test]
+fn strongest_headwind_still_reaches_the_farthest_target() {
+    let mut rules = Rules::none();
+    rules.set(Mechanic::Wind, true);
+    let cfg = Config {
+        map_width: 200.0,
+        ..rules.config()
+    };
+    // Plein vent de face, cible à la distance maximale.
+    let reach = (20..70)
+        .map(|deg| {
+            let mut w = World::training_on(0, Terrain::flat(&cfg, 0.0), 5.0, 199.0, &cfg);
+            w.wind = -cfg.wind_max;
+            w.fire(
+                0,
+                Shot {
+                    angle: (deg as f32).to_radians(),
+                    power: 1.0,
+                },
+                &cfg,
+            );
+            for _ in 0..60 * 30 {
+                w.step(&cfg);
+                if w.is_idle() {
+                    break;
+                }
+            }
+            w.arrows[0].pos.x - 5.0
+        })
+        .fold(0.0, f32::max);
+    assert!(reach > cfg.target_distance_max, "portée {reach}");
+}

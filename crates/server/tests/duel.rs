@@ -68,7 +68,7 @@ async fn join(url: &str) -> (Ws, Ws) {
         panic!("Created attendu")
     };
     assert_eq!(code.len(), 4);
-    assert_eq!(recv(&mut a).await, room(&[], &[false], 0));
+    assert_eq!(recv(&mut a).await, room(&["arrow_physics"], &[false], 0));
     let mut b = connect(url).await;
     // Le code est insensible à la casse.
     send(
@@ -78,8 +78,14 @@ async fn join(url: &str) -> (Ws, Ws) {
         },
     )
     .await;
-    assert_eq!(recv(&mut a).await, room(&[], &[false, false], 0));
-    assert_eq!(recv(&mut b).await, room(&[], &[false, false], 1));
+    assert_eq!(
+        recv(&mut a).await,
+        room(&["arrow_physics"], &[false, false], 0)
+    );
+    assert_eq!(
+        recv(&mut b).await,
+        room(&["arrow_physics"], &[false, false], 1)
+    );
     (a, b)
 }
 
@@ -114,11 +120,12 @@ async fn start(a: &mut Ws, b: &mut Ws) -> (u64, Vec<String>) {
     (seed, mechanics)
 }
 
-/// Salon rejoint puis match lancé sans mécanique ; renvoie la graine.
+/// Salon rejoint puis match lancé avec les mécaniques par défaut (chocs
+/// physiques seuls, soit `Config::default()`) ; renvoie la graine.
 async fn pair(url: &str) -> (Ws, Ws, u64) {
     let (mut a, mut b) = join(url).await;
     let (seed, mechanics) = start(&mut a, &mut b).await;
-    assert!(mechanics.is_empty());
+    assert_eq!(mechanics, vec!["arrow_physics"]);
     (a, b, seed)
 }
 
@@ -174,7 +181,10 @@ async fn mechanics_are_shared_in_the_room() {
     let url = server(1000).await;
     let (mut a, mut b) = join(&url).await;
     send(&mut a, ClientMsg::Ready { ready: true }).await;
-    assert_eq!(recv(&mut b).await, room(&[], &[true, false], 1));
+    assert_eq!(
+        recv(&mut b).await,
+        room(&["arrow_physics"], &[true, false], 1)
+    );
     let _ = recv(&mut a).await;
 
     send(
@@ -185,7 +195,7 @@ async fn mechanics_are_shared_in_the_room() {
         },
     )
     .await;
-    let expected = |you| room(&["sudden_death"], &[false, false], you);
+    let expected = |you| room(&["sudden_death", "arrow_physics"], &[false, false], you);
     assert_eq!(recv(&mut a).await, expected(0));
     assert_eq!(recv(&mut b).await, expected(1));
 
@@ -202,7 +212,7 @@ async fn mechanics_are_shared_in_the_room() {
     assert_eq!(recv(&mut b).await, expected(1));
 
     let (seed, mechanics) = start(&mut a, &mut b).await;
-    assert_eq!(mechanics, vec!["sudden_death"]);
+    assert_eq!(mechanics, vec!["sudden_death", "arrow_physics"]);
 
     // Mort subite : le premier tir au but gagne la manche.
     let cfg = ballistic_core::Rules::from_ids(&mechanics).config();

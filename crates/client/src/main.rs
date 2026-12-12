@@ -4,18 +4,21 @@
 //! `ballistic-core` et dessine l'état.
 
 mod aim;
+mod dev;
 mod duel;
 mod flight;
 mod lobby;
 mod net;
 mod render;
+mod setup;
 mod training;
 mod view;
 
-use ballistic_core::{Config, World};
+use ballistic_core::{Config, Rules, World};
 use duel::{Duel, Outcome};
 use lobby::{Lobby, LobbyOutcome};
 use macroquad::prelude::*;
+use setup::SetupOutcome;
 use training::Training;
 use view::View;
 
@@ -41,6 +44,11 @@ enum Screen {
         backdrop: World,
         view: View,
     },
+    /// Mode développeur : choix des mécaniques avant une partie contre l'IA.
+    AiSetup {
+        backdrop: World,
+        view: View,
+    },
     Training(Box<Training>),
     Duel(Box<Duel>),
 }
@@ -49,6 +57,9 @@ struct App {
     cfg: Config,
     screen: Screen,
     next_seed: u64,
+    /// Mécaniques choisies pour jouer contre l'IA (mode développeur), gardées
+    /// d'une partie à l'autre.
+    ai_rules: Rules,
 }
 
 impl App {
@@ -63,6 +74,7 @@ impl App {
                 },
             },
             next_seed: seed,
+            ai_rules: Rules::default(),
         };
         app.go_to_menu(None);
         app
@@ -104,11 +116,31 @@ impl App {
                         view,
                     };
                 } else if render::button("Contre l'IA", c + vec2(0.0, 76.0), 320.0) {
-                    let seed = self.seed();
-                    self.screen = Screen::Duel(Box::new(Duel::vs_ai(seed, view)));
+                    if dev::enabled() {
+                        let backdrop = std::mem::replace(backdrop, World::duel(0, &self.cfg));
+                        self.screen = Screen::AiSetup { backdrop, view };
+                    } else {
+                        let seed = self.seed();
+                        self.screen =
+                            Screen::Duel(Box::new(Duel::vs_ai(seed, Rules::default(), view)));
+                    }
                 } else if render::button("Entrainement", c + vec2(0.0, 152.0), 320.0) {
                     let seed = self.seed();
                     self.screen = Screen::Training(Box::new(Training::new(seed, view)));
+                }
+            }
+            Screen::AiSetup { backdrop, view } => {
+                view.approach(View::whole_map(backdrop, &self.cfg), dt);
+                draw_menu_backdrop(backdrop, view, &self.cfg);
+                set_default_camera();
+                let view = *view;
+                match setup::draw(&mut self.ai_rules) {
+                    SetupOutcome::Continue => {}
+                    SetupOutcome::Back => self.go_to_menu(Some(view)),
+                    SetupOutcome::Play(rules) => {
+                        let seed = self.seed();
+                        self.screen = Screen::Duel(Box::new(Duel::vs_ai(seed, rules, view)));
+                    }
                 }
             }
             Screen::Training(game) => {
@@ -157,13 +189,13 @@ impl App {
                 } else {
                     game.draw();
                 }
-                let view = game.view;
+                let (view, rules) = (game.view, game.rules());
                 match outcome {
                     Outcome::Continue => {}
                     Outcome::BackToMenu => self.go_to_menu(Some(view)),
                     Outcome::Restart => {
                         let seed = self.seed();
-                        self.screen = Screen::Duel(Box::new(Duel::vs_ai(seed, view)));
+                        self.screen = Screen::Duel(Box::new(Duel::vs_ai(seed, rules, view)));
                     }
                 }
             }
@@ -175,8 +207,8 @@ fn draw_menu_backdrop(world: &World, view: &View, cfg: &Config) {
     set_camera(&view.camera());
     let px = view.width / screen_width().max(1.0);
     render::terrain(world);
-    for archer in &world.archers {
-        render::archer(archer, cfg, None, render::INK, px);
+    for (i, archer) in world.archers.iter().enumerate() {
+        render::archer(archer, cfg, None, render::player_color(i), px);
     }
 }
 
