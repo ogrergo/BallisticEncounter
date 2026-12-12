@@ -7,6 +7,7 @@
 //! Tout est déterministe : même graine et mêmes tirs donnent le même résultat.
 
 mod ai;
+mod bodies;
 mod config;
 mod game;
 mod geom;
@@ -17,10 +18,11 @@ mod terrain;
 mod world;
 
 pub use ai::{best_shot, Ai};
+pub use bodies::{Body, Gravity, Shape};
 pub use config::Config;
 pub use config::MAX_PLAYERS;
 pub use game::{Match, Phase};
-pub use geom::{Aabb, Vec2};
+pub use geom::{Aabb, Obb, Vec2};
 pub use maps::{MapKind, CUBE_HEIGHT, CUBE_WALL};
 pub use rng::Rng;
 pub use rules::{Level, Mechanic, Rules};

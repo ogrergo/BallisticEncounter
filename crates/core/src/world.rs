@@ -1,8 +1,9 @@
+use crate::bodies::{self, Body, Gravity, VOID_DEPTH};
 use crate::geom::{
     closest_on_segment, closest_points, segment_aabb, segment_circle, segment_distance,
     segment_segment,
 };
-use crate::{Aabb, Config, MapKind, Rng, Terrain, Vec2, CUBE_HEIGHT, CUBE_WALL};
+use crate::{Aabb, Config, MapKind, Obb, Rng, Terrain, Vec2, CUBE_HEIGHT, CUBE_WALL};
 
 /// Distance épaule-poignée quand le bras est tendu (m).
 const BOW_REACH: f32 = 0.55;
@@ -140,6 +141,9 @@ pub enum Side {
 pub struct Archer {
     /// Position des pieds, posés sur le sol.
     pub pos: Vec2,
+    /// Direction de la tête (unitaire) : vers le haut sur les cartes à sol,
+    /// le long de la normale du sol sur une planète ou le monde carré.
+    pub up: Vec2,
     /// Côté vers lequel il regarde au repos : `Left` = il est à gauche et vise à droite.
     pub side: Side,
     /// Points de vie restants.
@@ -151,7 +155,17 @@ pub struct Archer {
 impl Archer {
     /// Épaule de l'archer, d'où partent les bras qui tiennent l'arc.
     pub fn shoulder(&self, cfg: &Config) -> Vec2 {
-        self.pos + Vec2::new(0.0, cfg.shoulder_height)
+        self.pos + self.up * cfg.shoulder_height
+    }
+
+    /// Boîte de collision, de la taille du stickman, tournée avec lui.
+    pub fn hitbox(&self, cfg: &Config) -> Obb {
+        Obb {
+            origin: self.pos,
+            up: self.up,
+            half_width: cfg.archer_half_width,
+            height: cfg.archer_height,
+        }
     }
 
     /// Position de l'arc et de la flèche encochée pour un tir donné. Le client
@@ -173,7 +187,7 @@ impl Archer {
         }
     }
 
-    /// Boîte de collision, de la taille du stickman.
+    /// Boîte alignée sur les axes d'un archer debout (cartes à sol).
     pub fn aabb(&self, cfg: &Config) -> Aabb {
         Aabb {
             min: Vec2::new(self.pos.x - cfg.archer_half_width, self.pos.y),
@@ -267,6 +281,9 @@ pub struct Arrow {
     /// Vitesse de rotation (rad/s, sens trigonométrique) d'une flèche qui
     /// tournoie après un choc. Nulle en vol : la flèche suit sa vitesse.
     pub spin: f32,
+    /// Pas de simulation depuis le tir (durée de vol au plus, voir
+    /// `World::max_flight`).
+    pub age: u32,
 }
 
 impl Arrow {
@@ -393,8 +410,8 @@ pub struct World {
     pub hits: u32,
     /// Dégâts reçus pendant le tour en cours, appliqués par [`World::end_turn`].
     pub pending_damage: Vec<u8>,
-    /// Téléportations du tour en cours (abscisse d'arrivée), appliquées par [`World::end_turn`].
-    pub pending_teleport: Vec<Option<f32>>,
+    /// Téléportations du tour en cours (point d'arrivée), appliquées par [`World::end_turn`].
+    pub pending_teleport: Vec<Option<Vec2>>,
     pub tick: u64,
     /// Vent : accélération horizontale des flèches en vol (m/s², positif vers la droite).
     pub wind: f32,
@@ -406,6 +423,16 @@ pub struct World {
     pub arrow_kind: Option<ArrowKind>,
     /// Flèches de rafale pas encore parties.
     pub volleys: Vec<Volley>,
+    /// Corps solides des cartes sans sol continu (planètes, monde carré,
+    /// îles) ; vide sur les cartes à sol.
+    pub bodies: Vec<Body>,
+    /// D'où vient la gravité.
+    pub gravity: Gravity,
+    /// Hors de cette zone, une flèche est perdue (cartes de corps solides ;
+    /// sinon, les bouts du terrain et `cfg.kill_y`).
+    pub bounds: Option<Aabb>,
+    /// Durée de vol au plus (pas) : une flèche en orbite finit par se perdre.
+    pub max_flight: Option<u32>,
 }
 
 impl World {
@@ -437,6 +464,9 @@ impl World {
     /// Manche d'un match : `cfg.players` archers (un de chaque côté à 40-80 m
     /// l'un de l'autre pour un duel), plus ce que les mécaniques ajoutent.
     pub fn duel(seed: u64, cfg: &Config) -> Self {
+        if let Some(layout) = bodies::layout(seed, cfg) {
+            return Self::on_bodies(seed, layout, cfg);
+        }
         let mut rng = Rng::new(seed);
         let mut terrain = Terrain::generate(&mut rng, cfg);
         let xs = if cfg.players <= 2 {
@@ -471,6 +501,59 @@ impl World {
         world
     }
 
+    /// Manche sur une carte de corps solides : chaque archer à sa place, le
+    /// terrain très loin dessous.
+    fn on_bodies(seed: u64, layout: bodies::Layout, cfg: &Config) -> Self {
+        let terrain = Terrain::flat(cfg, cfg.ground_base - VOID_DEPTH);
+        let archers = layout
+            .spots
+            .iter()
+            .map(|&(pos, up)| Archer {
+                pos,
+                up,
+                side: Side::Left,
+                hp: cfg.archer_hp,
+                special: None,
+            })
+            .collect();
+        let mut world = Self::assemble(seed, terrain, archers, None);
+        world.bodies = layout.bodies;
+        world.gravity = layout.gravity;
+        world.bounds = Some(layout.bounds);
+        world.max_flight = layout.max_flight.map(|s| libm::roundf(s / cfg.dt) as u32);
+        world.face_each_other();
+        world.decorate(cfg);
+        world
+    }
+
+    /// Accélération d'une flèche au point `p` (gravité, plus le vent en vol).
+    pub fn accel(&self, p: Vec2, flying: bool, cfg: &Config) -> Vec2 {
+        let g = self.gravity.at(p, &self.bodies, cfg);
+        if flying {
+            g + Vec2::new(self.wind, 0.0)
+        } else {
+            g
+        }
+    }
+
+    /// Chacun regarde vers le gros des autres (au repos, l'arc tourné vers eux).
+    fn face_each_other(&mut self) {
+        let n = self.archers.len();
+        if n < 2 {
+            return;
+        }
+        let sum = self.archers.iter().fold(Vec2::ZERO, |s, a| s + a.pos);
+        for a in &mut self.archers {
+            let others = (sum - a.pos) * (1.0 / (n - 1) as f32);
+            let right = Vec2::new(a.up.y, -a.up.x);
+            a.side = if (others - a.pos).dot(right) >= 0.0 {
+                Side::Left
+            } else {
+                Side::Right
+            };
+        }
+    }
+
     /// Duel sur un terrain donné (utile pour les tests).
     pub fn duel_on(seed: u64, terrain: Terrain, left_x: f32, right_x: f32, cfg: &Config) -> Self {
         let archers = vec![
@@ -498,6 +581,10 @@ impl World {
             balloons: Vec::new(),
             arrow_kind: None,
             volleys: Vec::new(),
+            bodies: Vec::new(),
+            gravity: Gravity::Down,
+            bounds: None,
+            max_flight: None,
         }
     }
 
@@ -505,16 +592,21 @@ impl World {
     /// ballons, pouvoir des flèches. Chaque tirage a sa propre graine : le
     /// terrain et les positions restent ceux de la graine de la manche.
     pub fn decorate(&mut self, cfg: &Config) {
-        if cfg.wind_max > 0.0 {
+        // Pas de vent ni de roche ou d'obstacles sans sol ni gravité vers le bas.
+        let down = self.gravity == Gravity::Down;
+        let ground = self.bodies.is_empty();
+        if cfg.wind_max > 0.0 && down {
             self.wind = draw_wind(&mut Rng::new(self.seed ^ 0x57_1D_57_1D), cfg.wind_max);
         }
         let mut rng = Rng::new(self.seed ^ 0x0B57_AC1E);
-        for _ in 0..cfg.rock_zones {
+        for _ in 0..if ground { cfg.rock_zones } else { 0 } {
             let width = rng.range(6.0, 12.0);
             let x = rng.range(0.0, cfg.map_width - width);
             self.rock_zones.push((x, x + width));
         }
-        self.place_obstacles(&mut rng, cfg);
+        if ground {
+            self.place_obstacles(&mut rng, cfg);
+        }
         for _ in 0..cfg.balloons {
             self.spawn_balloon(&mut rng);
         }
@@ -528,7 +620,7 @@ impl World {
     /// les ballons percés repoussent.
     pub fn new_turn(&mut self, turn: u32, cfg: &Config) {
         let salt = u64::from(turn).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        if cfg.wind_per_turn && cfg.wind_max > 0.0 {
+        if cfg.wind_per_turn && cfg.wind_max > 0.0 && self.gravity == Gravity::Down {
             self.wind = draw_wind(
                 &mut Rng::new(self.seed ^ 0x57_1D_57_1D ^ salt),
                 cfg.wind_max,
@@ -616,11 +708,53 @@ impl World {
     }
 
     fn spawn_balloon(&mut self, rng: &mut Rng) {
+        if !self.bodies.is_empty() {
+            return self.spawn_balloon_in_space(rng);
+        }
         let (lo, hi) = self.middle(8.0);
         let x = rng.range(lo, hi);
         let y = self.terrain.height_at(x) + rng.range(9.0, 18.0);
         self.balloons.push(Balloon {
             pos: Vec2::new(x, y),
+            radius: BALLOON_RADIUS,
+        });
+    }
+
+    /// Ballon sur une carte de corps solides : quelque part entre les corps,
+    /// loin de leur surface et des archers.
+    fn spawn_balloon_in_space(&mut self, rng: &mut Rng) {
+        let all = self
+            .bodies
+            .iter()
+            .map(Body::bounds)
+            .reduce(|a, b| Aabb {
+                min: Vec2::new(a.min.x.min(b.min.x), a.min.y.min(b.min.y)),
+                max: Vec2::new(a.max.x.max(b.max.x), a.max.y.max(b.max.y)),
+            })
+            .unwrap_or(Aabb {
+                min: Vec2::ZERO,
+                max: Vec2::ZERO,
+            });
+        let pick = |rng: &mut Rng| {
+            Vec2::new(
+                rng.range(all.min.x, all.max.x),
+                rng.range(all.min.y, all.max.y + 12.0),
+            )
+        };
+        let mut p = pick(rng);
+        for _ in 0..40 {
+            let clear = self
+                .bodies
+                .iter()
+                .all(|b| !b.contains(p) && (b.surface(p).0 - p).length() > 3.0)
+                && self.archers.iter().all(|a| (a.pos - p).length() > 6.0);
+            if clear {
+                break;
+            }
+            p = pick(rng);
+        }
+        self.balloons.push(Balloon {
+            pos: p,
             radius: BALLOON_RADIUS,
         });
     }
@@ -669,6 +803,13 @@ impl World {
         if pos.y < ground + 0.01 {
             pos.y = ground + 0.01;
         }
+        // Même chose sur une planète, le carré ou une île.
+        for b in &self.bodies {
+            if b.contains(pos) {
+                let (q, n) = b.surface(pos);
+                pos = q + n * 0.01;
+            }
+        }
         self.arrows.push(Arrow {
             pos,
             vel: dir * (cfg.arrow_speed(shot.power) * kind.speed_factor()),
@@ -680,6 +821,7 @@ impl World {
             kind,
             bounces: 0,
             spin: 0.0,
+            age: 0,
         });
         self.arrows.len() - 1
     }
@@ -701,9 +843,13 @@ impl World {
             *dmg = 0;
         }
         for k in 0..self.archers.len() {
-            if let Some(x) = self.pending_teleport[k].take() {
+            if let Some(at) = self.pending_teleport[k].take() {
                 if self.archers[k].is_alive() {
-                    self.move_archer(k, x, cfg);
+                    if self.bodies.is_empty() {
+                        self.move_archer(k, at.x, cfg);
+                    } else {
+                        self.move_archer_on_bodies(k, at);
+                    }
                 }
             }
         }
@@ -772,6 +918,59 @@ impl World {
                 };
             }
         }
+    }
+
+    /// Pose l'archer `k` debout sur le corps le plus proche de `at`, à au
+    /// moins `MIN_ARCHER_GAP` des autres archers vivants (on glisse le long
+    /// de la surface s'il le faut).
+    fn move_archer_on_bodies(&mut self, k: usize, at: Vec2) {
+        let stand = |p: Vec2| {
+            self.bodies
+                .iter()
+                .filter_map(|b| b.stand(p))
+                .min_by(|x, y| (p - x.0).length().total_cmp(&(p - y.0).length()))
+        };
+        let free = |pos: Vec2| {
+            self.archers
+                .iter()
+                .enumerate()
+                .all(|(j, a)| j == k || !a.is_alive() || (a.pos - pos).length() >= MIN_ARCHER_GAP)
+        };
+        let Some((pos, up)) = stand(at) else {
+            return;
+        };
+        let mut spot = None;
+        'search: for i in 0..=60 {
+            let d = i as f32 * 0.5;
+            for s in [1.0, -1.0] {
+                let Some((p, u)) = stand(pos + up.perp() * (s * d)) else {
+                    continue;
+                };
+                if free(p) {
+                    spot = Some((p, u));
+                    break 'search;
+                }
+            }
+        }
+        let Some((to, up)) = spot else {
+            return;
+        };
+        let old = self.archers[k];
+        self.archers[k].pos = to;
+        self.archers[k].up = up;
+        // Les flèches plantées dans l'archer le suivent (tournées avec lui).
+        let rot = |v: Vec2| {
+            let (c, s) = (old.up.dot(up), old.up.cross(up));
+            Vec2::new(v.x * c - v.y * s, v.x * s + v.y * c)
+        };
+        let turn = libm::atan2f(old.up.cross(up), old.up.dot(up));
+        for arrow in &mut self.arrows {
+            if arrow.in_archer == Some(k) {
+                arrow.pos = to + rot(arrow.pos - old.pos);
+                arrow.angle += turn;
+            }
+        }
+        self.face_each_other();
     }
 
     /// Joue un tour entier : chaque archer vivant tire (ou non), la simulation
@@ -843,13 +1042,10 @@ impl World {
                 a.is_moving().then(|| {
                     // Le vent ne pousse que les flèches en vol : une flèche
                     // qui tombe après un choc tombe droit.
-                    let wind = if a.state == ArrowState::Flying {
-                        self.wind
-                    } else {
-                        0.0
-                    };
+                    let acc = self.accel(a.pos, a.state == ArrowState::Flying, cfg);
                     // Euler semi-implicite : vitesse d'abord, puis position.
-                    let vel = a.vel + Vec2::new(wind * cfg.dt, -cfg.gravity * cfg.dt);
+                    // (Il garde les orbites stables autour des planètes.)
+                    let vel = a.vel + acc * cfg.dt;
                     if a.spin == 0.0 {
                         (vel, a.pos + vel * cfg.dt)
                     } else {
@@ -916,10 +1112,10 @@ impl World {
                 let tail0 = old.tail(cfg);
                 let tail1 =
                     new_pos - Vec2::from_angle(old.angle + old.spin * cfg.dt) * cfg.arrow_length;
-                if let Some(tt) = self.ground_hit(tail0, tail1) {
+                if let Some((tt, n)) = self.ground_hit(tail0, tail1) {
                     if impact.is_none_or(|(t, _)| tt < t) {
-                        self.lay_flat(i, cfg);
                         let at = tail0.lerp(tail1, tt);
+                        self.lay_flat(i, at, n, cfg);
                         events.push(Event::HitGround { arrow: i, at });
                         continue;
                     }
@@ -939,8 +1135,8 @@ impl World {
                     if falling && matches!(hit, Hit::Ground(_)) && !old.tip_first(vel, cfg) {
                         // La pointe touche le sol sans arriver dans l'axe :
                         // la flèche se couche au lieu de se planter.
-                        {
-                            self.lay_flat(i, cfg);
+                        if let Hit::Ground(n) = hit {
+                            self.lay_flat(i, at, n, cfg);
                             events.push(Event::HitGround { arrow: i, at });
                             continue;
                         }
@@ -986,7 +1182,7 @@ impl World {
                         match old.kind {
                             ArrowKind::Explosive => self.explode(i, at, direct, cfg, &mut events),
                             ArrowKind::Teleport if !matches!(hit, Hit::Archer(_) | Hit::Target) => {
-                                self.pending_teleport[old.owner] = Some(at.x);
+                                self.pending_teleport[old.owner] = Some(at);
                             }
                             _ => {}
                         }
@@ -996,7 +1192,9 @@ impl World {
                     if !falling {
                         self.pop_balloons(i, old.pos, new_pos, cfg, &mut events);
                     }
-                    let owner_box = self.archers[old.owner].aabb(cfg);
+                    let owner_box = self.archers[old.owner].hitbox(cfg);
+                    let max_flight = self.max_flight;
+                    let bounds = self.bounds;
                     let arrow = &mut self.arrows[i];
                     arrow.pos = new_pos;
                     arrow.vel = vel;
@@ -1009,10 +1207,17 @@ impl World {
                     if !owner_box.contains(new_pos) {
                         arrow.armed = true;
                     }
-                    let outside = new_pos.x < self.terrain.min_x()
-                        || new_pos.x > self.terrain.max_x()
-                        || new_pos.y < cfg.kill_y;
-                    if outside {
+                    arrow.age += 1;
+                    let outside = match bounds {
+                        Some(b) => !b.contains(new_pos),
+                        None => {
+                            new_pos.x < self.terrain.min_x()
+                                || new_pos.x > self.terrain.max_x()
+                                || new_pos.y < cfg.kill_y
+                        }
+                    };
+                    let lost = max_flight.is_some_and(|m| arrow.age >= m);
+                    if outside || lost {
                         arrow.state = ArrowState::Gone;
                         events.push(Event::OutOfBounds { arrow: i });
                     }
@@ -1080,18 +1285,36 @@ impl World {
         contact
     }
 
-    /// Premier point (entre 0 et 1) où le segment [p0, p1] croise le sol.
-    fn ground_hit(&self, p0: Vec2, p1: Vec2) -> Option<f32> {
+    /// Premier point (entre 0 et 1) où le segment [p0, p1] croise le sol ou
+    /// un corps solide, avec la normale du sol à cet endroit.
+    fn ground_hit(&self, p0: Vec2, p1: Vec2) -> Option<(f32, Vec2)> {
         self.terrain
             .segments_between(p0.x.min(p1.x), p0.x.max(p1.x))
-            .filter_map(|(a, b)| segment_segment(p0, p1, a, b))
-            .reduce(f32::min)
+            .filter_map(|(a, b)| segment_segment(p0, p1, a, b).map(|t| (t, ground_normal(a, b))))
+            .chain(self.bodies.iter().filter_map(|b| b.hit(p0, p1)))
+            .reduce(|x, y| if y.0 < x.0 { y } else { x })
     }
 
     /// Couche la flèche `i` sur le sol, à plat, là où se trouve son milieu.
-    fn lay_flat(&mut self, i: usize, cfg: &Config) {
+    /// Sur un corps solide, elle se couche le long de la surface touchée en
+    /// `at` (de normale `n`).
+    fn lay_flat(&mut self, i: usize, at: Vec2, n: Vec2, cfg: &Config) {
         let arrow = self.arrows[i];
         let dir = Vec2::from_angle(arrow.angle);
+        if !self.bodies.is_empty() {
+            let along = if dir.dot(n.perp()) >= 0.0 {
+                n.perp()
+            } else {
+                -n.perp()
+            };
+            let arrow = &mut self.arrows[i];
+            arrow.pos = at + n * 0.03 + along * (cfg.arrow_length * 0.5);
+            arrow.angle = along.angle();
+            arrow.vel = Vec2::ZERO;
+            arrow.spin = 0.0;
+            arrow.state = ArrowState::Stuck;
+            return;
+        }
         let mid = arrow.pos.x - dir.x * cfg.arrow_length * 0.5;
         // Pointe du côté où elle était, sur un sol qui peut être en pente.
         let half = if dir.x >= 0.0 { 0.5 } else { -0.5 } * cfg.arrow_length;
@@ -1161,7 +1384,7 @@ impl World {
             if !archer.is_alive() || Some(k) == direct {
                 continue;
             }
-            if archer.aabb(cfg).distance(at) <= EXPLOSION_RADIUS {
+            if archer.hitbox(cfg).distance(at) <= EXPLOSION_RADIUS {
                 self.pending_damage[k] = self.pending_damage[k].saturating_add(1);
                 events.push(Event::Blasted { archer: k, at });
             }
@@ -1227,10 +1450,11 @@ impl World {
 
         for (a, b) in self.terrain.segments_between(p0.x, p1.x) {
             if let Some(t) = segment_segment(p0, p1, a, b) {
-                let mut n = (b - a).perp().normalized();
-                if n.y < 0.0 {
-                    n = -n;
-                }
+                consider(t, Hit::Ground(ground_normal(a, b)));
+            }
+        }
+        for body in &self.bodies {
+            if let Some((t, n)) = body.hit(p0, p1) {
                 consider(t, Hit::Ground(n));
             }
         }
@@ -1263,7 +1487,7 @@ impl World {
             if !archer.is_alive() || (k == arrow.owner && !arrow.armed) {
                 continue;
             }
-            if let Some(t) = segment_aabb(p0, p1, &archer.aabb(cfg)) {
+            if let Some(t) = archer.hitbox(cfg).segment(p0, p1) {
                 consider(t, Hit::Archer(k));
             }
         }
@@ -1272,7 +1496,7 @@ impl World {
 }
 
 /// Deux positions à 40-80 m l'une de l'autre, dans la map.
-fn place_pair(rng: &mut Rng, cfg: &Config) -> (f32, f32) {
+pub(crate) fn place_pair(rng: &mut Rng, cfg: &Config) -> (f32, f32) {
     let max_left = (cfg.map_width - cfg.edge_margin - cfg.target_distance_max).max(cfg.edge_margin);
     let left = rng.range(cfg.edge_margin, max_left);
     let distance = rng.range(cfg.target_distance_min, cfg.target_distance_max);
@@ -1284,7 +1508,7 @@ fn place_pair(rng: &mut Rng, cfg: &Config) -> (f32, f32) {
 /// des joueurs sur la map est tiré au sort : la position `i` revient au
 /// joueur `i`, qui ne finit donc pas toujours au même endroit (au milieu, par
 /// exemple) d'une manche à l'autre.
-fn place_many(rng: &mut Rng, n: usize, cfg: &Config) -> Vec<f32> {
+pub(crate) fn place_many(rng: &mut Rng, n: usize, cfg: &Config) -> Vec<f32> {
     let slot = (cfg.map_width - 2.0 * cfg.edge_margin) / n as f32;
     let mut xs: Vec<f32> = (0..n)
         .map(|i| cfg.edge_margin + slot * (i as f32 + 0.5) + rng.range(-0.25, 0.25) * slot)
@@ -1342,9 +1566,20 @@ fn cube_walls(cfg: &Config) -> [Obstacle; 3] {
 fn make_archer(terrain: &Terrain, x: f32, side: Side, cfg: &Config) -> Archer {
     Archer {
         pos: Vec2::new(x, terrain.height_at(x)),
+        up: Vec2::new(0.0, 1.0),
         side,
         hp: cfg.archer_hp,
         special: None,
+    }
+}
+
+/// Normale du segment de sol [a, b], tournée vers le haut.
+fn ground_normal(a: Vec2, b: Vec2) -> Vec2 {
+    let n = (b - a).perp().normalized();
+    if n.y < 0.0 {
+        -n
+    } else {
+        n
     }
 }
 
@@ -1629,6 +1864,7 @@ mod tests {
             kind: ArrowKind::Normal,
             bounces: 0,
             spin: 0.0,
+            age: 0,
         });
         // Tir tendu : la flèche passe vers 1 m de haut à x = 10 m.
         w.fire(
@@ -1805,7 +2041,7 @@ mod tests {
     /// Duel à plat, l'archer 0 téléporté à `x` en fin de tour.
     fn teleported(x: f32, cfg: &Config) -> World {
         let mut w = World::duel_on(0, Terrain::flat(cfg, 0.0), 20.0, 80.0, cfg);
-        w.pending_teleport[0] = Some(x);
+        w.pending_teleport[0] = Some(Vec2::new(x, 0.0));
         w.end_turn(cfg);
         w
     }
@@ -1839,7 +2075,7 @@ mod tests {
     fn teleport_against_map_edge_goes_the_other_way() {
         let cfg = Config::default();
         let mut w = World::duel_on(0, Terrain::flat(&cfg, 0.0), 40.0, cfg.edge_margin, &cfg);
-        w.pending_teleport[0] = Some(cfg.edge_margin);
+        w.pending_teleport[0] = Some(Vec2::new(cfg.edge_margin, 0.0));
         w.end_turn(&cfg);
         assert!(w.archers[0].pos.x >= cfg.edge_margin + MIN_ARCHER_GAP - 1e-3);
     }

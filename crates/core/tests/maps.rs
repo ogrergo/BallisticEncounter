@@ -27,8 +27,17 @@ fn every_map_places_archers_on_the_ground() {
                 let w = World::duel(seed, &cfg);
                 assert_eq!(w.archers.len(), players);
                 for a in &w.archers {
-                    assert!((a.pos.y - w.terrain.height_at(a.pos.x)).abs() < 1e-4);
-                    assert!(a.pos.x > 0.0 && a.pos.x < cfg.map_width);
+                    if w.bodies.is_empty() {
+                        assert!((a.pos.y - w.terrain.height_at(a.pos.x)).abs() < 1e-4);
+                        assert!(a.pos.x > 0.0 && a.pos.x < cfg.map_width);
+                    } else {
+                        // Debout sur un corps solide (planète, carré, île).
+                        let on = w
+                            .bodies
+                            .iter()
+                            .any(|b| (b.surface(a.pos).0 - a.pos).length() < 1e-3);
+                        assert!(on, "{map:?} graine {seed}");
+                    }
                 }
             }
         }
@@ -131,5 +140,128 @@ fn a_match_can_be_played_on_every_map() {
             World::duel(9, &cfg).terrain,
             "{map:?}"
         );
+    }
+}
+
+const NEW_MAPS: [MapKind; 3] = [MapKind::Planets, MapKind::Square, MapKind::Islands];
+
+#[test]
+fn the_ai_can_hit_on_the_new_maps() {
+    use ballistic_core::best_shot;
+    for map in NEW_MAPS {
+        let cfg = cfg_for(map, 2);
+        let n = 20u64;
+        let hits = (0..n)
+            .filter(|&seed| {
+                let mut w = World::duel(seed, &cfg);
+                let shot = best_shot(&w, 0, 1, &cfg);
+                w.play_turn(&[Some(shot), None], &cfg).hp[1] < cfg.archer_hp
+            })
+            .count();
+        eprintln!("{map:?} : {hits}/{n}");
+        assert!(
+            hits as u64 * 10 >= n * 7,
+            "{map:?} : {hits} touches sur {n}"
+        );
+    }
+}
+
+#[test]
+fn arrows_can_orbit_a_planet_but_get_lost_in_the_end() {
+    let cfg = cfg_for(MapKind::Planets, 2);
+    let mut longest = 0;
+    for seed in 0..10 {
+        let w = World::duel(seed, &cfg);
+        for a in 0..36 {
+            for p in 0..=10 {
+                let mut w = w.clone();
+                let shot = Shot {
+                    angle: (a as f32 * 10.0).to_radians(),
+                    power: p as f32 * 0.1,
+                };
+                w.fire(0, shot, &cfg);
+                run(&mut w, &cfg);
+                longest = longest.max(w.arrows[0].age);
+            }
+        }
+    }
+    // Certaines flèches tournent jusqu'à la durée de vol maximale.
+    assert_eq!(Some(longest), World::duel(0, &cfg).max_flight);
+}
+
+#[test]
+fn islands_have_nothing_below() {
+    let cfg = cfg_for(MapKind::Islands, 2);
+    let mut w = World::duel(4, &cfg);
+    // Tir à l'opposé de l'adversaire, à plat : la flèche tombe dans le vide.
+    let away = if w.archers[0].pos.x < w.archers[1].pos.x {
+        3.1
+    } else {
+        0.05
+    };
+    w.fire(
+        0,
+        Shot {
+            angle: away,
+            power: 0.6,
+        },
+        &cfg,
+    );
+    run(&mut w, &cfg);
+    assert_eq!(w.arrows[0].state, ArrowState::Gone);
+}
+
+#[test]
+fn square_gravity_bends_arrows_around_the_corner() {
+    let cfg = cfg_for(MapKind::Square, 2);
+    // Sur une face voisine, il faut que la flèche change de sens en vol.
+    for seed in 0..20 {
+        let w = World::duel(seed, &cfg);
+        let (a, b) = (w.archers[0], w.archers[1]);
+        if a.up.dot(b.up).abs() > 0.5 {
+            continue;
+        }
+        let shot = ballistic_core::best_shot(&w, 0, 1, &cfg);
+        let mut sim = w.clone();
+        let hp = sim.play_turn(&[Some(shot), None], &cfg).hp[1];
+        assert!(hp < cfg.archer_hp, "graine {seed}");
+        return;
+    }
+    panic!("aucune graine avec des faces voisines");
+}
+
+#[test]
+fn teleport_lands_standing_on_a_body() {
+    use ballistic_core::{ArrowKind, Mechanic};
+    for map in NEW_MAPS {
+        let mut rules = Rules::default().with_map(map);
+        rules.set(Mechanic::TeleportArrow, true);
+        let cfg = rules.config_for(2);
+        let mut moved = 0;
+        for seed in 0..20 {
+            let start = World::duel(seed, &cfg);
+            assert_eq!(start.arrow_kind, Some(ArrowKind::Teleport));
+            let up = start.archers[0].up;
+            // Quelques tirs en cloche, jusqu'à ce que l'un téléporte l'archer.
+            'shots: for k in 0..144 {
+                let mut w = start.clone();
+                let side = if k % 2 == 0 { 1.0 } else { -1.0 };
+                let angle = up.angle() + side * (0.15 + 0.05 * (k / 2 % 12) as f32);
+                let power = 0.1 * (1 + k / 24) as f32;
+                w.play_turn(&[Some(Shot { angle, power }), None], &cfg);
+                let a = w.archers[0];
+                let on = w
+                    .bodies
+                    .iter()
+                    .any(|b| (b.surface(a.pos).0 - a.pos).length() < 1e-3);
+                assert!(on, "{map:?} graine {seed}");
+                assert!((a.pos - w.archers[1].pos).length() >= 5.0 - 1e-3);
+                if (a.pos - start.archers[0].pos).length() > 0.5 {
+                    moved += 1;
+                    break 'shots;
+                }
+            }
+        }
+        assert!(moved > 5, "{map:?} : {moved}");
     }
 }

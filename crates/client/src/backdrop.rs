@@ -53,7 +53,7 @@ impl Scene {
         view.center.x -= offset * view.width / sw.max(1.0);
         set_camera(&view.camera());
         let px = view.width / sw.max(1.0);
-        render::terrain(&self.world);
+        render::ground(&self.world, px);
         render::extras(&self.world, px);
         for (i, archer) in self.world.archers.iter().enumerate() {
             let color = if i < self.present {

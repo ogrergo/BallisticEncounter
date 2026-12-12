@@ -1,6 +1,6 @@
 //! Caméra : ce que montre l'écran, en mètres.
 
-use ballistic_core::{Config, MapKind, Side, World, CUBE_WALL};
+use ballistic_core::{Config, Gravity, MapKind, Side, World, CUBE_WALL};
 use macroquad::prelude::*;
 
 /// Largeur visible pendant la visée (m).
@@ -21,18 +21,26 @@ impl View {
     pub fn aiming(world: &World, who: usize, cfg: &Config) -> Self {
         let archer = &world.archers[who];
         let bow = archer.shoulder(cfg);
-        let ahead = match archer.side {
-            Side::Left => AIM_VIEW_WIDTH * 0.2,
-            Side::Right => -AIM_VIEW_WIDTH * 0.2,
+        // Décalé vers l'adversaire (à l'horizontale de l'écran) et au-dessus
+        // de la tête, le long de `up` (tourné sur une planète ou le carré).
+        let up = archer.up;
+        let facing = match archer.side {
+            Side::Left => ballistic_core::Vec2::new(up.y, -up.x),
+            Side::Right => ballistic_core::Vec2::new(-up.y, up.x),
         };
+        let ahead = if facing.x >= 0.0 { 1.0 } else { -1.0 } * AIM_VIEW_WIDTH * 0.2;
+        let c = bow + ballistic_core::Vec2::new(ahead, 0.0) + up * 2.0;
         Self {
-            center: vec2(bow.x + ahead, bow.y + 2.0),
+            center: vec2(c.x, c.y),
             width: AIM_VIEW_WIDTH,
         }
     }
 
     /// Toute la largeur de la map, avec de la place au-dessus pour les tirs en cloche.
-    pub fn whole_map(_world: &World, cfg: &Config) -> Self {
+    pub fn whole_map(world: &World, cfg: &Config) -> Self {
+        if !world.bodies.is_empty() {
+            return Self::around_bodies(world, cfg);
+        }
         // Le cube se voit en entier, murs compris.
         let width = match cfg.map {
             MapKind::Cube => (cfg.map_width + 2.0 * CUBE_WALL) * 1.04,
@@ -43,6 +51,41 @@ impl View {
         let bottom = cfg.ground_base - cfg.hill_amplitude * 2.0 - 3.0;
         Self {
             center: vec2(cfg.map_width / 2.0, bottom + height / 2.0),
+            width,
+        }
+    }
+
+    /// Tous les corps solides (planètes, monde carré, îles) et les archers,
+    /// avec de la marge pour les tirs en cloche.
+    fn around_bodies(world: &World, cfg: &Config) -> Self {
+        let (mut lo, mut hi) = (
+            vec2(f32::INFINITY, f32::INFINITY),
+            vec2(f32::NEG_INFINITY, f32::NEG_INFINITY),
+        );
+        let mut add = |p: ballistic_core::Vec2| {
+            lo = lo.min(vec2(p.x, p.y));
+            hi = hi.max(vec2(p.x, p.y));
+        };
+        for b in &world.bodies {
+            let bb = b.bounds();
+            add(bb.min);
+            add(bb.max);
+        }
+        for a in &world.archers {
+            add(a.pos + a.up * (cfg.archer_height + 2.0));
+        }
+        // Marge : avec la gravité vers le bas (îles), un peu sur les côtés et
+        // plus au-dessus (les tirs montent) ; sinon les tirs partent dans
+        // tous les sens, donc la même marge partout.
+        let (below, above) = match world.gravity {
+            Gravity::Down => (vec2(6.0, 4.0), vec2(6.0, 10.0)),
+            _ => (vec2(12.0, 12.0), vec2(12.0, 12.0)),
+        };
+        let (lo, hi) = (lo - below, hi + above);
+        let size = hi - lo;
+        let width = size.x.max(size.y * aspect());
+        Self {
+            center: (lo + hi) / 2.0,
             width,
         }
     }

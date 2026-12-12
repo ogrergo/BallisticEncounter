@@ -142,6 +142,54 @@ impl Aabb {
     }
 }
 
+/// Boîte tournée : un archer debout sur une planète ou une face du monde
+/// carré. Origine aux pieds, `up` (unitaire) vers la tête.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Obb {
+    pub origin: Vec2,
+    pub up: Vec2,
+    pub half_width: f32,
+    pub height: f32,
+}
+
+impl Obb {
+    /// Axe des épaules (vers la droite quand `up` pointe vers le haut).
+    pub fn right(&self) -> Vec2 {
+        Vec2::new(self.up.y, -self.up.x)
+    }
+
+    /// Point `p` dans le repère de la boîte (x le long de `right`, y le long de `up`).
+    fn local(&self, p: Vec2) -> Vec2 {
+        let d = p - self.origin;
+        Vec2::new(d.dot(self.right()), d.dot(self.up))
+    }
+
+    fn local_box(&self) -> Aabb {
+        Aabb {
+            min: Vec2::new(-self.half_width, 0.0),
+            max: Vec2::new(self.half_width, self.height),
+        }
+    }
+
+    pub fn contains(&self, p: Vec2) -> bool {
+        self.local_box().contains(self.local(p))
+    }
+
+    pub fn center(&self) -> Vec2 {
+        self.origin + self.up * (self.height * 0.5)
+    }
+
+    /// Distance du point `p` à la boîte (0 dedans).
+    pub fn distance(&self, p: Vec2) -> f32 {
+        self.local_box().distance(self.local(p))
+    }
+
+    /// Première entrée du segment [p0, p1] dans la boîte (voir [`segment_aabb`]).
+    pub fn segment(&self, p0: Vec2, p1: Vec2) -> Option<f32> {
+        segment_aabb(self.local(p0), self.local(p1), &self.local_box())
+    }
+}
+
 /// Première entrée du segment [p0, p1] dans le disque de centre `c` et de rayon `r`.
 ///
 /// Renvoie la position `t` le long du segment, 0 si p0 est déjà dedans.

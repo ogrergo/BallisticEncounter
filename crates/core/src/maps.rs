@@ -4,7 +4,8 @@
 //! serveur et les clients génèrent la même carte depuis la graine de la
 //! manche. Pour en ajouter un : une variante dans [`MapKind`] (et dans
 //! [`MapKind::ALL`]), son texte, son [`Level`] (un nouveau commence en
-//! [`Level::Dev`]) et sa génération dans `World::duel` / `Terrain::generate`.
+//! [`Level::Dev`]) et sa génération dans `World::duel` / `Terrain::generate` (ou `bodies::layout`
+//! pour une carte sans sol continu).
 
 use crate::Level;
 
@@ -20,11 +21,26 @@ pub enum MapKind {
     /// Un gros cube fermé : sol plat, deux murs et un plafond sur lesquels
     /// les flèches rebondissent.
     Cube,
+    /// Des planètes : chaque archer sur la sienne, la gravité tire vers
+    /// chacune, et une flèche peut se mettre en orbite.
+    Planets,
+    /// Un gros carré : archers sur ses faces, gravité vers la face la plus
+    /// proche.
+    Square,
+    /// Des îlots en l'air, sans sol dessous.
+    Islands,
 }
 
 impl MapKind {
     /// Tous les types, dans l'ordre du salon (les flèches gauche / droite).
-    pub const ALL: [MapKind; 3] = [MapKind::Hills, MapKind::Mountain, MapKind::Cube];
+    pub const ALL: [MapKind; 6] = [
+        MapKind::Hills,
+        MapKind::Mountain,
+        MapKind::Cube,
+        MapKind::Planets,
+        MapKind::Square,
+        MapKind::Islands,
+    ];
 
     /// Identifiant stable, utilisé sur le réseau.
     pub fn id(self) -> &'static str {
@@ -32,6 +48,9 @@ impl MapKind {
             MapKind::Hills => "hills",
             MapKind::Mountain => "mountain",
             MapKind::Cube => "cube",
+            MapKind::Planets => "planets",
+            MapKind::Square => "square",
+            MapKind::Islands => "islands",
         }
     }
 
@@ -45,6 +64,9 @@ impl MapKind {
             MapKind::Hills => "Collines",
             MapKind::Mountain => "Montagne",
             MapKind::Cube => "Cube",
+            MapKind::Planets => "Planetes",
+            MapKind::Square => "Monde carre",
+            MapKind::Islands => "Iles flottantes",
         }
     }
 
@@ -54,6 +76,9 @@ impl MapKind {
             MapKind::Hills => "Collines au hasard a chaque manche",
             MapKind::Mountain => "Une montagne entre les archers : tire en cloche",
             MapKind::Cube => "Murs et plafond : les fleches y rebondissent",
+            MapKind::Planets => "Chaque planete attire les fleches, parfois en orbite",
+            MapKind::Square => "La gravite tire vers la face la plus proche",
+            MapKind::Islands => "Des ilots en l'air : rien dessous, gare au vide",
         }
     }
 
@@ -63,7 +88,11 @@ impl MapKind {
     pub fn level(self) -> Level {
         match self {
             MapKind::Hills => Level::Public,
-            MapKind::Mountain | MapKind::Cube => Level::Dev,
+            MapKind::Mountain
+            | MapKind::Cube
+            | MapKind::Planets
+            | MapKind::Square
+            | MapKind::Islands => Level::Dev,
         }
     }
 
@@ -114,8 +143,8 @@ mod tests {
     #[test]
     fn cycle_wraps_over_the_shown_maps() {
         assert_eq!(MapKind::Hills.cycle(1, true), MapKind::Mountain);
-        assert_eq!(MapKind::Hills.cycle(-1, true), MapKind::Cube);
-        assert_eq!(MapKind::Cube.cycle(1, true), MapKind::Hills);
+        assert_eq!(MapKind::Hills.cycle(-1, true), MapKind::Islands);
+        assert_eq!(MapKind::Islands.cycle(1, true), MapKind::Hills);
         // Sans le mode développeur, seules les cartes validées défilent.
         assert_eq!(MapKind::Hills.cycle(1, false), MapKind::Hills);
         // Une carte en essai choisie par un autre reste dans la boucle.
