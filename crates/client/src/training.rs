@@ -148,7 +148,13 @@ impl Training {
             Phase::Aiming => self.aim.current(),
             _ => None,
         };
-        render::archer(&world.archers[0], &self.cfg, shot, render::INK, px);
+        render::archer(
+            &world.archers[0],
+            &self.cfg,
+            shot,
+            render::player_color(0),
+            px,
+        );
 
         set_default_camera();
         let text = format!(

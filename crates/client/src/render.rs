@@ -15,6 +15,19 @@ const WOOD: Color = Color::new(0.45, 0.33, 0.22, 1.0);
 const LEAVES: Color = Color::new(0.35, 0.55, 0.30, 1.0);
 const BALLOON: Color = Color::new(0.95, 0.75, 0.15, 1.0);
 
+/// Couleur propre à chaque joueur (stickman, nom au-dessus, score), selon son
+/// numéro : le joueur garde sa couleur même quand il change de place (flèche de
+/// téléportation, places tirées au sort). Couleurs opaques (voir `text`).
+pub fn player_color(i: usize) -> Color {
+    const COLORS: [Color; 4] = [
+        Color::new(0.13, 0.38, 0.80, 1.0), // bleu
+        Color::new(0.80, 0.14, 0.20, 1.0), // rouge
+        Color::new(0.08, 0.55, 0.30, 1.0), // vert
+        Color::new(0.88, 0.50, 0.02, 1.0), // orange
+    ];
+    COLORS[i % COLORS.len()]
+}
+
 /// Couleur d'une flèche spéciale (empennage, et marques à l'écran).
 pub fn kind_color(kind: ArrowKind) -> Color {
     match kind {
@@ -262,12 +275,14 @@ pub fn archer_with(
     let hip = feet + vec2(0.0, h * 0.5);
     let neck = feet + vec2(0.0, h * 0.8);
     let head = feet + vec2(0.0, h * 0.9);
+    // Au moins 2 pixels d'épaisseur : la couleur du joueur reste visible de loin.
+    let line = LINE.max(px * 2.0);
 
     // Jambes, corps, tête.
-    draw_line(hip.x, hip.y, feet.x - 0.2, feet.y, LINE, color);
-    draw_line(hip.x, hip.y, feet.x + 0.2, feet.y, LINE, color);
-    draw_line(hip.x, hip.y, neck.x, neck.y, LINE, color);
-    draw_circle_lines(head.x, head.y, h * 0.09, LINE, color);
+    draw_line(hip.x, hip.y, feet.x - 0.2, feet.y, line, color);
+    draw_line(hip.x, hip.y, feet.x + 0.2, feet.y, line, color);
+    draw_line(hip.x, hip.y, neck.x, neck.y, line, color);
+    draw_circle_lines(head.x, head.y, h * 0.09, line, color);
 
     let rest = match archer.side {
         Side::Left => 0.3,
@@ -286,7 +301,7 @@ pub fn archer_with(
         let p = grip + side * (half * t) - dir * (bend * t * t);
         if let Some(q) = prev {
             let q: Vec2 = q;
-            draw_line(q.x, q.y, p.x, p.y, LINE * 1.3, color);
+            draw_line(q.x, q.y, p.x, p.y, line * 1.3, color);
         }
         prev = Some(p);
     }
@@ -297,8 +312,8 @@ pub fn archer_with(
     draw_line(tip_b.x, tip_b.y, nock.x, nock.y, LINE * 0.4, QUIET);
 
     // Bras : l'un tient l'arc, l'autre tire la corde.
-    draw_line(shoulder.x, shoulder.y, grip.x, grip.y, LINE, color);
-    draw_line(shoulder.x, shoulder.y, nock.x, nock.y, LINE, color);
+    draw_line(shoulder.x, shoulder.y, grip.x, grip.y, line, color);
+    draw_line(shoulder.x, shoulder.y, nock.x, nock.y, line, color);
 
     // Flèche encochée pendant la visée.
     if shot.is_some() {
@@ -349,6 +364,16 @@ pub fn button(label: &str, center: Vec2, width: f32) -> bool {
 pub fn centered_text(s: &str, y: f32, size: f32, color: Color) {
     let m = measure(s, size);
     text(s, (screen_width() - m.width) / 2.0, y, size, color);
+}
+
+/// Ligne centrée faite de morceaux de couleurs différentes.
+pub fn centered_spans(spans: &[(String, Color)], y: f32, size: f32) {
+    let width: f32 = spans.iter().map(|(s, _)| measure(s, size).width).sum();
+    let mut x = (screen_width() - width) / 2.0;
+    for (s, color) in spans {
+        text(s, x, y, size, *color);
+        x += measure(s, size).width;
+    }
 }
 
 /// Cercle qui marque un impact (choc de flèches, archer touché), `t` de 0 à 1
