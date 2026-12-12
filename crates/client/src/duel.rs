@@ -65,6 +65,8 @@ enum Opponent {
         ai: Ai,
         /// Tir de l'IA pour le tour en cours, choisi au début de la préparation.
         shot: Option<Shot>,
+        /// Mécaniques de la partie (salon local du mode développeur).
+        rules: Rules,
     },
     Online(Box<Online>),
 }
@@ -123,13 +125,22 @@ struct Recap {
 }
 
 impl Duel {
-    /// Partie contre l'IA : le joueur est à gauche.
-    pub fn vs_ai(seed: u64, view: View) -> Self {
+    /// Partie contre l'IA avec ces mécaniques : le joueur est à gauche.
+    pub fn vs_ai(seed: u64, rules: Rules, view: View) -> Self {
         let opponent = Opponent::Ai {
             ai: Ai::new(seed ^ 0x5EED),
             shot: None,
+            rules,
         };
-        Self::new(seed, 0, opponent, Config::default(), view)
+        Self::new(seed, 0, opponent, rules.config(), view)
+    }
+
+    /// Mécaniques de la partie, pour rejouer contre l'IA avec les mêmes.
+    pub fn rules(&self) -> Rules {
+        match &self.opponent {
+            Opponent::Ai { rules, .. } => *rules,
+            Opponent::Online(o) => o.rules,
+        }
     }
 
     /// Nombre d'archers du match.
@@ -388,7 +399,7 @@ impl Duel {
         self.flight.sync(self.game.world.clone());
         self.them = self.nearest_opponent();
         let (world, me, them, cfg) = (&self.game.world, self.me, self.them, &self.cfg);
-        if let Opponent::Ai { ai, shot } = &mut self.opponent {
+        if let Opponent::Ai { ai, shot, .. } = &mut self.opponent {
             *shot = Some(ai.choose(world, them, me, cfg));
         }
     }
@@ -551,6 +562,7 @@ impl Duel {
             Opponent::Ai {
                 ai: Ai::new(0),
                 shot: None,
+                rules: Rules::default(),
             },
         ) else {
             return;
@@ -848,10 +860,8 @@ impl Duel {
 
     /// Mécaniques actives (en haut à gauche) et vent de la manche (en haut à droite).
     fn draw_mechanics(&self) {
-        if let Opponent::Online(o) = &self.opponent {
-            for (i, m) in o.rules.enabled().enumerate() {
-                render::text(m.name(), 20.0, 32.0 + i as f32 * 26.0, 21.0, render::QUIET);
-            }
+        for (i, m) in self.rules().enabled().enumerate() {
+            render::text(m.name(), 20.0, 32.0 + i as f32 * 26.0, 21.0, render::QUIET);
         }
         if self.cfg.wind_max > 0.0 {
             render::wind(

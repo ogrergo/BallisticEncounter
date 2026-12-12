@@ -3,9 +3,19 @@
 //! Une mécanique ne fait que modifier la [`Config`] du match : le serveur et
 //! les deux clients en tirent la même configuration, la simulation reste
 //! déterministe. Pour en ajouter une : une variante dans [`Mechanic`], son
-//! texte, et son effet dans [`Rules::config`].
+//! texte, son [`Level`] (une nouvelle commence en [`Level::Dev`]) et son effet
+//! dans [`Rules::config`].
 
 use crate::{ArrowKind, Config};
+
+/// Qui voit une mécanique dans le salon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    /// Validée : proposée à tout le monde.
+    Public,
+    /// En essai : proposée seulement en mode développeur.
+    Dev,
+}
 
 /// Une mécanique qu'on peut activer ou non.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,6 +138,35 @@ impl Mechanic {
             Mechanic::Balloons => "Perce-les : fleche speciale",
             Mechanic::ArrowPhysics => "Les fleches qui se touchent tournoient",
         }
+    }
+
+    /// Niveau de la mécanique : pour tout le monde ou en essai (mode développeur).
+    ///
+    /// Pour valider une mécanique, la passer en [`Level::Public`] ici.
+    pub fn level(self) -> Level {
+        match self {
+            Mechanic::Wind
+            | Mechanic::LowGravity
+            | Mechanic::SuddenDeath
+            | Mechanic::AimPreview => Level::Public,
+            Mechanic::WindPerTurn
+            | Mechanic::ShortPreview
+            | Mechanic::RockBounce
+            | Mechanic::Obstacles
+            | Mechanic::DoubleShot
+            | Mechanic::HeavyArrow
+            | Mechanic::ExplosiveArrow
+            | Mechanic::TeleportArrow
+            | Mechanic::BouncyArrow
+            | Mechanic::Balloons => Level::Dev,
+        }
+    }
+
+    /// Mécanique à montrer dans le salon : toutes en mode développeur, sinon
+    /// les validées, plus celles déjà cochées (par un joueur en mode
+    /// développeur) pour que chacun voie les règles du match.
+    pub fn shown(self, dev: bool, rules: &Rules) -> bool {
+        dev || self.level() == Level::Public || rules.is_on(self)
     }
 
     /// Flèche spéciale apportée par la mécanique, s'il y en a une.
@@ -291,6 +330,17 @@ mod tests {
             assert_ne!(rules.config(), Rules::none().config(), "{m:?}");
             assert_eq!(Mechanic::from_id(m.id()), Some(m));
         }
+    }
+
+    #[test]
+    fn dev_mechanics_are_hidden_unless_checked() {
+        let none = Rules::default();
+        assert!(Mechanic::ALL.iter().all(|m| m.shown(true, &none)));
+        assert!(Mechanic::Wind.shown(false, &none));
+        assert!(!Mechanic::Balloons.shown(false, &none));
+        let mut rules = Rules::default();
+        rules.set(Mechanic::Balloons, true);
+        assert!(Mechanic::Balloons.shown(false, &rules));
     }
 
     #[test]
