@@ -48,14 +48,11 @@ pub enum Mechanic {
     BouncyArrow,
     /// Ballons à percer : ils donnent une flèche spéciale.
     Balloons,
-    /// Les flèches qui se percutent rebondissent et tournoient (sinon elles
-    /// tombent à la verticale). Cochée par défaut.
-    ArrowPhysics,
 }
 
 impl Mechanic {
     /// Toutes les mécaniques, dans l'ordre d'affichage du salon.
-    pub const ALL: [Mechanic; 15] = [
+    pub const ALL: [Mechanic; 14] = [
         Mechanic::Wind,
         Mechanic::WindPerTurn,
         Mechanic::LowGravity,
@@ -70,7 +67,6 @@ impl Mechanic {
         Mechanic::TeleportArrow,
         Mechanic::BouncyArrow,
         Mechanic::Balloons,
-        Mechanic::ArrowPhysics,
     ];
 
     /// Identifiant stable, utilisé sur le réseau.
@@ -90,7 +86,6 @@ impl Mechanic {
             Mechanic::TeleportArrow => "teleport_arrow",
             Mechanic::BouncyArrow => "bouncy_arrow",
             Mechanic::Balloons => "balloons",
-            Mechanic::ArrowPhysics => "arrow_physics",
         }
     }
 
@@ -115,7 +110,6 @@ impl Mechanic {
             Mechanic::TeleportArrow => "Fleche teleportation",
             Mechanic::BouncyArrow => "Fleche rebondissante",
             Mechanic::Balloons => "Ballons bonus",
-            Mechanic::ArrowPhysics => "Chocs physiques",
         }
     }
 
@@ -136,7 +130,6 @@ impl Mechanic {
             Mechanic::TeleportArrow => "Tu apparais ou elle se plante",
             Mechanic::BouncyArrow => "Rebondit sur sol et obstacles",
             Mechanic::Balloons => "Perce-les : fleche speciale",
-            Mechanic::ArrowPhysics => "Les fleches qui se touchent tournoient",
         }
     }
 
@@ -146,7 +139,6 @@ impl Mechanic {
     pub fn level(self) -> Level {
         match self {
             Mechanic::Wind
-            | Mechanic::ArrowPhysics
             | Mechanic::LowGravity
             | Mechanic::SuddenDeath
             | Mechanic::AimPreview => Level::Public,
@@ -187,31 +179,14 @@ impl Mechanic {
 }
 
 /// Les réglages du salon pour un match : mécaniques activées et carte.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Rules {
     bits: u32,
     /// Type de carte choisi dans le salon.
     pub map: MapKind,
 }
 
-/// Réglage d'un nouveau salon : seuls les chocs physiques sont cochés.
-impl Default for Rules {
-    fn default() -> Self {
-        let mut rules = Self::none();
-        rules.set(Mechanic::ArrowPhysics, true);
-        rules
-    }
-}
-
 impl Rules {
-    /// Aucune mécanique cochée, carte par défaut.
-    pub fn none() -> Self {
-        Self {
-            bits: 0,
-            map: MapKind::default(),
-        }
-    }
-
     /// Les mêmes réglages sur la carte `map`.
     pub fn with_map(mut self, map: MapKind) -> Self {
         self.map = map;
@@ -242,7 +217,7 @@ impl Rules {
 
     /// Depuis une liste d'identifiants ; les inconnus sont ignorés.
     pub fn from_ids<S: AsRef<str>>(ids: &[S]) -> Self {
-        let mut rules = Self::none();
+        let mut rules = Self::default();
         for m in ids.iter().filter_map(|id| Mechanic::from_id(id.as_ref())) {
             rules.set(m, true);
         }
@@ -293,7 +268,6 @@ impl Rules {
         if self.is_on(Mechanic::AimPreview) {
             cfg.aim_preview = true;
         }
-        cfg.arrow_physics = self.is_on(Mechanic::ArrowPhysics);
         cfg
     }
 }
@@ -317,7 +291,7 @@ mod tests {
 
     #[test]
     fn ids_round_trip() {
-        let mut rules = Rules::none();
+        let mut rules = Rules::default();
         rules.set(Mechanic::Wind, true);
         rules.set(Mechanic::SuddenDeath, true);
         assert_eq!(rules.ids(), vec!["wind", "sudden_death"]);
@@ -328,10 +302,10 @@ mod tests {
     }
 
     #[test]
-    fn a_new_room_is_the_default_config() {
+    fn no_mechanic_is_the_default_config() {
         assert_eq!(Rules::default().config(), Config::default());
-        assert_eq!(Rules::default().ids(), vec!["arrow_physics"]);
-        assert!(!Rules::none().config().arrow_physics);
+        // Ancienne case, désormais toujours active : ignorée.
+        assert_eq!(Rules::from_ids(&["arrow_physics"]), Rules::default());
         let mut rules = Rules::default();
         rules.set(Mechanic::SuddenDeath, true);
         assert_eq!(rules.config().archer_hp, 1);
@@ -340,9 +314,9 @@ mod tests {
     #[test]
     fn every_mechanic_changes_the_config() {
         for m in Mechanic::ALL {
-            let mut rules = Rules::none();
+            let mut rules = Rules::default();
             rules.set(m, true);
-            assert_ne!(rules.config(), Rules::none().config(), "{m:?}");
+            assert_ne!(rules.config(), Config::default(), "{m:?}");
             assert_eq!(Mechanic::from_id(m.id()), Some(m));
         }
     }
