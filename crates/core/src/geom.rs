@@ -198,6 +198,42 @@ pub fn point_segment_distance(p: Vec2, a: Vec2, b: Vec2) -> f32 {
     (p - (a + ab * t)).length()
 }
 
+/// Point du segment [a, b] le plus proche de `p`.
+pub fn closest_on_segment(p: Vec2, a: Vec2, b: Vec2) -> Vec2 {
+    let ab = b - a;
+    let len2 = ab.dot(ab);
+    let t = if len2 > 0.0 {
+        ((p - a).dot(ab) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    a + ab * t
+}
+
+/// Points les plus proches entre les segments [a0, a1] et [b0, b1] : un sur
+/// chacun. S'ils se croisent, les deux sont le point de croisement.
+pub fn closest_points(a0: Vec2, a1: Vec2, b0: Vec2, b1: Vec2) -> (Vec2, Vec2) {
+    if let Some(t) = segment_segment(a0, a1, b0, b1) {
+        let p = a0.lerp(a1, t);
+        return (p, p);
+    }
+    [
+        (a0, closest_on_segment(a0, b0, b1)),
+        (a1, closest_on_segment(a1, b0, b1)),
+        (closest_on_segment(b0, a0, a1), b0),
+        (closest_on_segment(b1, a0, a1), b1),
+    ]
+    .into_iter()
+    .reduce(|best, c| {
+        if (c.1 - c.0).length() < (best.1 - best.0).length() {
+            c
+        } else {
+            best
+        }
+    })
+    .unwrap_or((a0, b0))
+}
+
 /// Plus petite distance entre les segments [a0, a1] et [b0, b1] (0 s'ils se croisent).
 pub fn segment_distance(a0: Vec2, a1: Vec2, b0: Vec2, b1: Vec2) -> f32 {
     if segment_segment(a0, a1, b0, b1).is_some() {
