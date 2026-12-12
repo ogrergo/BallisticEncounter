@@ -64,6 +64,18 @@
                 var msg = inbox.shift();
                 new Uint8Array(wasm_memory.buffer, ptr, msg.length).set(msg);
             };
+            // Pseudo mémorisé dans le navigateur (localStorage), pour la prochaine fois.
+            importObject.env.net_load_name = function (ptr, cap) {
+                var name = "";
+                try { name = window.localStorage.getItem("ballistic_name") || ""; } catch (e) {}
+                var bytes = encoder.encode(name);
+                if (bytes.length > cap) return 0;
+                new Uint8Array(wasm_memory.buffer, ptr, bytes.length).set(bytes);
+                return bytes.length;
+            };
+            importObject.env.net_save_name = function (ptr, len) {
+                try { window.localStorage.setItem("ballistic_name", read(ptr, len)); } catch (e) {}
+            };
             importObject.env.net_close = function () {
                 if (socket) { socket.onclose = null; socket.close(); socket = null; }
                 inbox = [];

@@ -47,6 +47,11 @@ const SPIN_DAMPING: f32 = 0.995;
 /// de 45° environ) et assez vite ; sinon elle se couche sur le sol.
 const PLANT_ALIGNMENT: f32 = 0.7;
 const PLANT_MIN_SPEED: f32 = 4.0;
+/// Écart minimal (m) entre un archer qui se téléporte et les autres archers
+/// vivants. Il garde les arcs bien séparés : la pointe d'une flèche encochée
+/// est à moins de 1,5 m des pieds, donc deux flèches tirées en même temps ne
+/// peuvent pas se toucher au départ.
+pub const MIN_ARCHER_GAP: f32 = 5.0;
 
 /// Géométrie de l'arc tendu, partagée entre la physique et le dessin.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -501,7 +506,7 @@ impl World {
     /// terrain et les positions restent ceux de la graine de la manche.
     pub fn decorate(&mut self, cfg: &Config) {
         if cfg.wind_max > 0.0 {
-            self.wind = Rng::new(self.seed ^ 0x57_1D_57_1D).range(-cfg.wind_max, cfg.wind_max);
+            self.wind = draw_wind(&mut Rng::new(self.seed ^ 0x57_1D_57_1D), cfg.wind_max);
         }
         let mut rng = Rng::new(self.seed ^ 0x0B57_AC1E);
         for _ in 0..cfg.rock_zones {
@@ -524,8 +529,10 @@ impl World {
     pub fn new_turn(&mut self, turn: u32, cfg: &Config) {
         let salt = u64::from(turn).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         if cfg.wind_per_turn && cfg.wind_max > 0.0 {
-            self.wind =
-                Rng::new(self.seed ^ 0x57_1D_57_1D ^ salt).range(-cfg.wind_max, cfg.wind_max);
+            self.wind = draw_wind(
+                &mut Rng::new(self.seed ^ 0x57_1D_57_1D ^ salt),
+                cfg.wind_max,
+            );
         }
         let mut rng = Rng::new(self.seed ^ 0xBA11_0075 ^ salt);
         while self.balloons.len() < cfg.balloons as usize {
@@ -702,21 +709,47 @@ impl World {
         }
     }
 
-    /// Pose l'archer `k` au sol à l'abscisse `x` (dans la map, hors des obstacles).
-    fn move_archer(&mut self, k: usize, x: f32, cfg: &Config) {
-        let mut x = x.clamp(cfg.edge_margin, cfg.map_width - cfg.edge_margin);
+    /// Abscisse libre la plus proche de `x` pour l'archer `k` : dans la map,
+    /// hors des obstacles et à au moins `MIN_ARCHER_GAP` des autres archers
+    /// vivants. Si on tombe sur un autre archer, on est repoussé de préférence
+    /// du côté d'où on vient.
+    fn free_spot(&self, k: usize, x: f32, cfg: &Config) -> f32 {
+        let (lo, hi) = (cfg.edge_margin, cfg.map_width - cfg.edge_margin);
+        let x = x.clamp(lo, hi);
         let half = cfg.archer_half_width;
-        // Les murs du cube sont hors de la map, et le plafond au-dessus.
-        for o in self
-            .obstacles
-            .iter()
-            .filter(|o| o.look != ObstacleLook::CubeWall)
-        {
-            let (lo, hi) = (o.aabb.min.x - half - 0.1, o.aabb.max.x + half + 0.1);
-            if x > lo && x < hi {
-                x = if x - lo < hi - x { lo } else { hi };
+        let free = |x: f32| {
+            x >= lo
+                    && x <= hi
+                    // Les murs du cube sont hors de la map, et le plafond au-dessus.
+                    && self
+                        .obstacles
+                        .iter()
+                        .filter(|o| o.look != ObstacleLook::CubeWall)
+                        .all(|o| x <= o.aabb.min.x - half - 0.1 || x >= o.aabb.max.x + half + 0.1)
+                    && self.archers.iter().enumerate().all(|(j, a)| {
+                        j == k || !a.is_alive() || (x - a.pos.x).abs() >= MIN_ARCHER_GAP
+                    })
+        };
+        // À égalité, on préfère le côté de l'archer qui se téléporte.
+        let first = if self.archers[k].pos.x < x { -1.0 } else { 1.0 };
+        const STEP: f32 = 0.05;
+        let steps = ((hi - lo) / STEP) as u32 + 2;
+        for i in 0..=steps {
+            let d = i as f32 * STEP;
+            for s in [first, -first] {
+                let c = x + s * d;
+                if free(c) {
+                    return c;
+                }
             }
         }
+        // Map pleine (ne devrait pas arriver) : on reste où on est.
+        self.archers[k].pos.x
+    }
+
+    /// Pose l'archer `k` au sol à l'abscisse `x` (dans la map, hors des obstacles).
+    fn move_archer(&mut self, k: usize, x: f32, cfg: &Config) {
+        let x = self.free_spot(k, x, cfg);
         let to = Vec2::new(x, self.terrain.height_at(x));
         let delta = to - self.archers[k].pos;
         self.archers[k].pos = to;
@@ -1260,12 +1293,20 @@ fn place_pair(rng: &mut Rng, cfg: &Config) -> (f32, f32) {
     (left, right)
 }
 
-/// `n` positions réparties sur la map, chacune tirée dans sa part.
+/// `n` positions réparties sur la map, chacune tirée dans sa part. L'ordre
+/// des joueurs sur la map est tiré au sort : la position `i` revient au
+/// joueur `i`, qui ne finit donc pas toujours au même endroit (au milieu, par
+/// exemple) d'une manche à l'autre.
 fn place_many(rng: &mut Rng, n: usize, cfg: &Config) -> Vec<f32> {
     let slot = (cfg.map_width - 2.0 * cfg.edge_margin) / n as f32;
-    (0..n)
+    let mut xs: Vec<f32> = (0..n)
         .map(|i| cfg.edge_margin + slot * (i as f32 + 0.5) + rng.range(-0.25, 0.25) * slot)
-        .collect()
+        .collect();
+    for i in (1..n).rev() {
+        let j = (rng.next_u64() % (i as u64 + 1)) as usize;
+        xs.swap(i, j);
+    }
+    xs
 }
 
 /// Carte « Montagne » : une montagne entre chaque paire d'archers voisins,
@@ -1381,6 +1422,21 @@ enum Hit {
     Obstacle(Vec2, ObstacleLook),
 }
 
+/// Part minimale de `wind_max` dans un vent tiré : jamais de quasi-calme quand
+/// le vent est coché, sinon il ne change presque rien au tir.
+const WIND_MIN_RATIO: f32 = 0.35;
+
+/// Tire un vent entre `WIND_MIN_RATIO * wind_max` et `wind_max`, dans un sens
+/// au hasard.
+fn draw_wind(rng: &mut Rng, wind_max: f32) -> f32 {
+    let strength = rng.range(WIND_MIN_RATIO * wind_max, wind_max);
+    if rng.next_u64().is_multiple_of(2) {
+        strength
+    } else {
+        -strength
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1396,6 +1452,36 @@ mod tests {
             }
         }
         panic!("la flèche vole encore après 30 s");
+    }
+
+    /// À 3 ou 4 joueurs, chaque joueur passe par chaque place (gauche,
+    /// milieu, droite) selon la manche, et les places restent bien réparties.
+    #[test]
+    fn places_drawn_at_random_beyond_two_players() {
+        for players in [3, 4] {
+            let cfg = Config::default().with_players(players);
+            let mut seen = vec![vec![false; players]; players];
+            for seed in 0..200u64 {
+                let world = World::duel(seed, &cfg);
+                let mut order: Vec<usize> = (0..players).collect();
+                order.sort_by(|&a, &b| {
+                    world.archers[a]
+                        .pos
+                        .x
+                        .partial_cmp(&world.archers[b].pos.x)
+                        .unwrap()
+                });
+                for (place, &p) in order.iter().enumerate() {
+                    seen[p][place] = true;
+                }
+                let xs: Vec<f32> = order.iter().map(|&p| world.archers[p].pos.x).collect();
+                assert!(xs.windows(2).all(|w| w[1] - w[0] > 5.0), "{xs:?}");
+            }
+            assert!(
+                seen.iter().flatten().all(|&s| s),
+                "{players} joueurs : {seen:?}"
+            );
+        }
     }
 
     fn flat_world(cfg: &Config, target_x: f32) -> World {
@@ -1686,6 +1772,8 @@ mod tests {
         };
         let winds: Vec<f32> = (0..20).map(|s| World::duel(s, &windy).wind).collect();
         assert!(winds.iter().all(|w| w.abs() <= 2.5));
+        // Jamais de quasi-calme : au moins 35 % du vent maximal.
+        assert!(winds.iter().all(|w| w.abs() >= 0.35 * 2.5 - 1e-4));
         assert!(winds.iter().any(|&w| w > 0.5) && winds.iter().any(|&w| w < -0.5));
         let (a, b) = (World::duel(7, &calm), World::duel(7, &windy));
         assert_eq!(a.terrain, b.terrain);
@@ -1724,6 +1812,102 @@ mod tests {
             );
             assert!((a.y - w.terrain.height_at(a.x)).abs() < 1e-4);
             assert!((t.y - w.terrain.height_at(t.x)).abs() < 1e-4);
+        }
+    }
+
+    /// Duel à plat, l'archer 0 téléporté à `x` en fin de tour.
+    fn teleported(x: f32, cfg: &Config) -> World {
+        let mut w = World::duel_on(0, Terrain::flat(cfg, 0.0), 20.0, 80.0, cfg);
+        w.pending_teleport[0] = Some(x);
+        w.end_turn(cfg);
+        w
+    }
+
+    #[test]
+    fn teleport_onto_archer_is_pushed_back() {
+        let cfg = Config::default();
+        for x in [80.0, 79.0, 81.0, 83.0, 77.5] {
+            let w = teleported(x, &cfg);
+            let (a, b) = (w.archers[0].pos.x, w.archers[1].pos.x);
+            assert!(
+                (a - b).abs() >= MIN_ARCHER_GAP - 1e-3,
+                "x={x} : {a} contre {b}"
+            );
+            // Chacun regarde l'autre.
+            assert!(w.archers[0].side != w.archers[1].side);
+        }
+        // Pile dessus : repoussé du côté d'où il vient.
+        let w = teleported(80.0, &cfg);
+        assert!((w.archers[0].pos.x - (80.0 - MIN_ARCHER_GAP)).abs() < 0.1);
+    }
+
+    #[test]
+    fn teleport_far_from_archers_is_exact() {
+        let cfg = Config::default();
+        let w = teleported(50.0, &cfg);
+        assert!((w.archers[0].pos.x - 50.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn teleport_against_map_edge_goes_the_other_way() {
+        let cfg = Config::default();
+        let mut w = World::duel_on(0, Terrain::flat(&cfg, 0.0), 40.0, cfg.edge_margin, &cfg);
+        w.pending_teleport[0] = Some(cfg.edge_margin);
+        w.end_turn(&cfg);
+        assert!(w.archers[0].pos.x >= cfg.edge_margin + MIN_ARCHER_GAP - 1e-3);
+    }
+
+    #[test]
+    fn shots_after_teleport_do_not_collide_at_start() {
+        let cfg = Config::default();
+        let degs = [-30.0f32, 0.0, 20.0, 45.0, 70.0, 90.0];
+        for x in [80.0, 78.0, 82.0] {
+            for d0 in degs {
+                for d1 in degs {
+                    // Deux tirs identiques en miroir se croisent à mi-chemin
+                    // quelle que soit la distance : ce n'est pas un choc au départ.
+                    if d0 == d1 {
+                        continue;
+                    }
+                    for power in [0.0, 0.5, 1.0] {
+                        let mut w = teleported(x, &cfg);
+                        // Chacun tire vers l'autre.
+                        let toward = |me: f32, other: f32, deg: f32| {
+                            let a = deg.to_radians();
+                            if me < other {
+                                a
+                            } else {
+                                core::f32::consts::PI - a
+                            }
+                        };
+                        let (p0, p1) = (w.archers[0].pos.x, w.archers[1].pos.x);
+                        w.launch(
+                            0,
+                            Shot {
+                                angle: toward(p0, p1, d0),
+                                power,
+                            },
+                            &cfg,
+                        );
+                        w.launch(
+                            1,
+                            Shot {
+                                angle: toward(p1, p0, d1),
+                                power,
+                            },
+                            &cfg,
+                        );
+                        for _ in 0..10 {
+                            for e in w.step(&cfg) {
+                                assert!(
+                                    !matches!(e, Event::ArrowsCollided { .. }),
+                                    "x={x} angles={d0}/{d1} puissance={power} : {e:?}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

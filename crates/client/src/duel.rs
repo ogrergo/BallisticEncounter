@@ -83,6 +83,8 @@ struct Online {
     rematch_sent: bool,
     /// Mécaniques du match, choisies dans le salon (gardées pour la revanche).
     rules: Rules,
+    /// Pseudos des archers, de gauche à droite (vide avec un vieux serveur).
+    names: Vec<String>,
 }
 
 pub struct Duel {
@@ -148,12 +150,22 @@ impl Duel {
         self.game.players()
     }
 
+    /// Pseudo d'un archer choisi dans le salon (en ligne seulement).
+    fn pseudo(&self, i: usize) -> Option<&str> {
+        match &self.opponent {
+            Opponent::Online(o) => o.names.get(i).map(String::as_str),
+            Opponent::Ai { .. } => None,
+        }
+    }
+
     /// Nom court d'un archer à l'écran.
     fn name(&self, i: usize) -> String {
-        if i == self.me {
+        if let Some(name) = self.pseudo(i) {
+            name.to_string()
+        } else if i == self.me {
             "Toi".into()
         } else if self.players() == 2 {
-            self.them_name().into()
+            self.them_name()
         } else {
             format!("J{}", i + 1)
         }
@@ -189,12 +201,14 @@ impl Duel {
 
     /// Partie en ligne, après le message `Start` du serveur. `inbox` contient
     /// les messages déjà reçus après `Start`.
+    #[allow(clippy::too_many_arguments)]
     pub fn online(
         net: Net,
         seed: u64,
         you: usize,
         players: usize,
         rules: Rules,
+        names: Vec<String>,
         inbox: Vec<ServerMsg>,
         view: View,
     ) -> Self {
@@ -207,6 +221,7 @@ impl Duel {
             opponent_ready: vec![false; cfg.players],
             rematch_sent: false,
             rules,
+            names,
         }));
         let me = you.min(cfg.players - 1);
         Self::new(seed, me, opponent, cfg, view)
@@ -249,11 +264,13 @@ impl Duel {
         matches!(self.opponent, Opponent::Online(_))
     }
 
-    fn them_name(&self) -> &'static str {
-        if self.is_online() {
-            "L'adversaire"
+    fn them_name(&self) -> String {
+        if let Some(name) = self.pseudo(self.them) {
+            name.to_string()
+        } else if self.is_online() {
+            "L'adversaire".to_string()
         } else {
-            "L'IA"
+            "L'IA".to_string()
         }
     }
 
@@ -553,6 +570,7 @@ impl Duel {
                 mechanics,
                 players,
                 map,
+                names,
             },
         )) = online.inbox.pop_front()
         else {
@@ -570,7 +588,9 @@ impl Duel {
         };
         let rest: Vec<ServerMsg> = online.inbox.into_iter().map(|(_, m)| m).collect();
         let rules = crate::lobby::rules_of(&mechanics, &map);
-        *self = Self::online(online.net, seed, you, players, rules, rest, self.view);
+        *self = Self::online(
+            online.net, seed, you, players, rules, names, rest, self.view,
+        );
     }
 
     /// Où est retombée notre flèche par rapport à l'adversaire visé, le long du tir.
@@ -635,9 +655,9 @@ impl Duel {
             let color = if !archer.is_alive() {
                 render::QUIET
             } else if self.flash[i] > 0.0 && (self.flash[i] * 10.0) as i32 % 2 == 0 {
-                render::ACCENT
-            } else {
                 render::INK
+            } else {
+                render::player_color(i)
             };
             let kind = archer
                 .special
@@ -647,8 +667,9 @@ impl Duel {
             render::hp_pips(archer, &self.cfg, px);
         }
 
-        // À plus de deux, un nom au-dessus de chaque archer.
-        let labels: Vec<(Vec2, String)> = if self.players() > 2 {
+        // Un nom dans la couleur du joueur au-dessus de chaque archer, pour
+        // savoir qui est qui même après une téléportation.
+        let labels: Vec<(Vec2, String, Color)> = {
             let camera = self.view.camera();
             world
                 .archers
@@ -659,23 +680,20 @@ impl Duel {
                     // Au-dessus des pastilles de PV (environ 0,6 m au-dessus de la tête).
                     let head = vec2(a.pos.x, a.pos.y + self.cfg.archer_height + 0.6);
                     let at = camera.world_to_screen(head);
-                    (vec2(at.x, at.y - 14.0), self.name(i))
+                    (
+                        vec2(at.x, at.y - 14.0),
+                        self.name(i),
+                        render::player_color(i),
+                    )
                 })
                 .collect()
-        } else {
-            Vec::new()
         };
         set_default_camera();
         if self.cfg.wind_max > 0.0 {
             render::wind_streaks(self.flight.world.wind, self.cfg.wind_max);
         }
-        for (at, name) in labels {
+        for (at, name, color) in labels {
             let m = render::measure(&name, 22.0);
-            let color = if name == "Toi" {
-                render::ACCENT
-            } else {
-                render::INK
-            };
             render::text(&name, at.x - m.width / 2.0, at.y, 22.0, color);
         }
         self.draw_hud()
@@ -692,19 +710,34 @@ impl Duel {
 
     fn draw_hud(&mut self) -> Outcome {
         let scores = &self.game.scores;
-        let them_short = if self.is_online() { "Adversaire" } else { "IA" };
-        let line = if self.players() == 2 {
-            format!(
-                "Toi  {}  -  {}  {}",
-                scores[self.me], scores[self.them], them_short
-            )
+        let (me, them) = (self.me, self.them);
+        let spans: Vec<(String, Color)> = if self.players() == 2 {
+            // Les pseudos s'il y en a, sinon « Toi » contre « Adversaire » ou « IA ».
+            let (me_name, them_name) = match (self.pseudo(me), self.pseudo(them)) {
+                (Some(a), Some(b)) => (a.to_string(), b.to_string()),
+                _ if self.is_online() => ("Toi".to_string(), "Adversaire".to_string()),
+                _ => ("Toi".to_string(), "IA".to_string()),
+            };
+            vec![
+                (me_name, render::player_color(me)),
+                (
+                    format!("  {}  -  {}  ", scores[me], scores[them]),
+                    render::INK,
+                ),
+                (them_name, render::player_color(them)),
+            ]
         } else {
             (0..self.players())
-                .map(|i| format!("{} {}", self.name(i), scores[i]))
-                .collect::<Vec<_>>()
-                .join("    ")
+                .flat_map(|i| {
+                    let gap = if i == 0 { "" } else { "    " };
+                    [
+                        (format!("{gap}{}", self.name(i)), render::player_color(i)),
+                        (format!(" {}", scores[i]), render::INK),
+                    ]
+                })
+                .collect()
         };
-        render::centered_text(&line, 40.0, 34.0, render::INK);
+        render::centered_spans(&spans, 40.0, 34.0);
         render::centered_text(
             &format!(
                 "Manche {}   (premier a {} manches)",
@@ -783,7 +816,8 @@ impl Duel {
                     Some(w) => format!("{} gagne la manche", self.name(w)),
                     None => "Manche nulle".to_string(),
                 };
-                render::centered_text(&text, screen_height() * 0.3, 56.0, render::ACCENT);
+                let color = winner.map_or(render::ACCENT, render::player_color);
+                render::centered_text(&text, screen_height() * 0.3, 56.0, color);
             }
             (Phase::Over, MatchPhase::MatchOver { winner }) => {
                 let text = if winner == self.me {
@@ -793,7 +827,8 @@ impl Duel {
                 } else {
                     format!("{} gagne le match", self.name(winner))
                 };
-                render::centered_text(&text, screen_height() * 0.28, 64.0, render::ACCENT);
+                let color = render::player_color(winner);
+                render::centered_text(&text, screen_height() * 0.28, 64.0, color);
                 let c = screen_width() / 2.0;
                 let y = screen_height() * 0.42;
                 let me_waiting = matches!(self.online_mut(), Some(o) if o.rematch_sent);

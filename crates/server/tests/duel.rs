@@ -61,6 +61,7 @@ fn room_on(map: &str, mechanics: &[&str], ready: &[bool], you: usize) -> ServerM
         ready: ready.to_vec(),
         you,
         map: map.into(),
+        names: (1..=ready.len()).map(|i| format!("Joueur {i}")).collect(),
     }
 }
 
@@ -114,6 +115,7 @@ async fn start_on(a: &mut Ws, b: &mut Ws) -> (u64, Vec<String>, String) {
         mechanics,
         players: 2,
         map,
+        names,
     } = recv(a).await
     else {
         panic!("Start attendu pour A")
@@ -126,6 +128,7 @@ async fn start_on(a: &mut Ws, b: &mut Ws) -> (u64, Vec<String>, String) {
             mechanics: mechanics.clone(),
             players: 2,
             map: map.clone(),
+            names,
         }
     );
     (seed, mechanics, map)
@@ -138,6 +141,51 @@ async fn pair(url: &str) -> (Ws, Ws, u64) {
     let (seed, mechanics) = start(&mut a, &mut b).await;
     assert_eq!(mechanics, vec!["arrow_physics"]);
     (a, b, seed)
+}
+
+/// Les pseudos choisis sont nettoyés, vus de tous dans le salon, et partent
+/// dans le `Start`.
+#[tokio::test]
+async fn names_are_shared_in_the_room() {
+    let url = server(2000).await;
+    let (mut a, mut b) = join(&url).await;
+    send(
+        &mut a,
+        ClientMsg::SetName {
+            name: "  Robin   des Bois de Sherwood ".into(),
+        },
+    )
+    .await;
+    let names = |room: ServerMsg| match room {
+        ServerMsg::Room { names, .. } => names,
+        other => panic!("Room attendu, pas {other:?}"),
+    };
+    let expected = vec!["Robin des Bois".to_string(), "Joueur 2".to_string()];
+    assert_eq!(names(recv(&mut a).await), expected);
+    assert_eq!(names(recv(&mut b).await), expected);
+    // Un pseudo vide redonne le nom par défaut.
+    send(&mut b, ClientMsg::SetName { name: " ".into() }).await;
+    assert_eq!(names(recv(&mut a).await), expected);
+    assert_eq!(names(recv(&mut b).await), expected);
+    send(
+        &mut b,
+        ClientMsg::SetName {
+            name: "Zoé".into()
+        },
+    )
+    .await;
+    let _ = recv(&mut a).await;
+    let _ = recv(&mut b).await;
+    send(&mut a, ClientMsg::Ready { ready: true }).await;
+    let _ = recv(&mut a).await;
+    let _ = recv(&mut b).await;
+    send(&mut b, ClientMsg::Ready { ready: true }).await;
+    let _ = recv(&mut a).await;
+    let _ = recv(&mut b).await;
+    let ServerMsg::Start { names, .. } = recv(&mut b).await else {
+        panic!("Start attendu")
+    };
+    assert_eq!(names, vec!["Robin des Bois", "Zoé"]);
 }
 
 /// Les mécaniques réglées par l'un sont vues par l'autre, remettent « prêt »

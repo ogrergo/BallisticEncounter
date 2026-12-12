@@ -238,8 +238,11 @@ fn four_players_spread_over_a_wider_map() {
     for seed in 0..50 {
         let w = World::duel(seed, &cfg);
         assert_eq!(w.archers.len(), 4);
-        for pair in w.archers.windows(2) {
-            assert!(pair[1].pos.x - pair[0].pos.x > 20.0, "graine {seed}");
+        // L'ordre des joueurs est tiré au sort : on compare les places triées.
+        let mut xs: Vec<f32> = w.archers.iter().map(|a| a.pos.x).collect();
+        xs.sort_by(f32::total_cmp);
+        for pair in xs.windows(2) {
+            assert!(pair[1] - pair[0] > 20.0, "graine {seed}");
         }
         for a in &w.archers {
             assert!(a.pos.x > 0.0 && a.pos.x < cfg.map_width);
@@ -303,4 +306,37 @@ fn every_mechanic_together_stays_deterministic() {
         m
     };
     assert_eq!(play(), play());
+}
+
+#[test]
+fn strongest_headwind_still_reaches_the_farthest_target() {
+    let mut rules = Rules::none();
+    rules.set(Mechanic::Wind, true);
+    let cfg = Config {
+        map_width: 200.0,
+        ..rules.config()
+    };
+    // Plein vent de face, cible à la distance maximale.
+    let reach = (20..70)
+        .map(|deg| {
+            let mut w = World::training_on(0, Terrain::flat(&cfg, 0.0), 5.0, 199.0, &cfg);
+            w.wind = -cfg.wind_max;
+            w.fire(
+                0,
+                Shot {
+                    angle: (deg as f32).to_radians(),
+                    power: 1.0,
+                },
+                &cfg,
+            );
+            for _ in 0..60 * 30 {
+                w.step(&cfg);
+                if w.is_idle() {
+                    break;
+                }
+            }
+            w.arrows[0].pos.x - 5.0
+        })
+        .fold(0.0, f32::max);
+    assert!(reach > cfg.target_distance_max, "portée {reach}");
 }

@@ -123,6 +123,8 @@ struct Room {
     rematch: Vec<bool>,
     /// Mécaniques choisies dans le salon.
     rules: Rules,
+    /// Pseudo choisi à chaque place (vide = « Joueur N »).
+    names: [String; MAX_PLAYERS],
     /// Places prêtes à lancer le match (salon seulement).
     ready: [bool; MAX_PLAYERS],
     /// Prochaine échéance (fin du chrono, fin de l'affichage, attente trop longue).
@@ -143,6 +145,7 @@ impl Room {
             stage: Stage::Waiting,
             rematch: Vec::new(),
             rules: Rules::default(),
+            names: Default::default(),
             ready: [false; MAX_PLAYERS],
             deadline,
         }
@@ -197,10 +200,20 @@ impl Room {
         }
     }
 
+    /// Pseudo affiché pour la place `slot`.
+    fn name(&self, slot: usize) -> String {
+        if self.names[slot].is_empty() {
+            format!("Joueur {}", slot + 1)
+        } else {
+            self.names[slot].clone()
+        }
+    }
+
     /// Envoie l'état du salon aux joueurs présents.
     fn send_room(&self) {
         let present = self.present();
         let ready: Vec<bool> = present.iter().map(|&s| self.ready[s]).collect();
+        let names: Vec<String> = present.iter().map(|&s| self.name(s)).collect();
         for (you, &slot) in present.iter().enumerate() {
             self.send_slot(
                 slot,
@@ -210,6 +223,7 @@ impl Room {
                     ready: ready.clone(),
                     you,
                     map: self.rules.map.id().to_string(),
+                    names: names.clone(),
                 },
             );
         }
@@ -230,6 +244,7 @@ impl Room {
                     return true;
                 };
                 self.slots[slot] = Some(out);
+                self.names[slot].clear();
                 let _ = reply.send(Ok(slot));
                 // Plus d'expiration : les joueurs règlent le salon.
                 self.deadline = None;
@@ -254,6 +269,10 @@ impl Room {
                             self.ready = [false; MAX_PLAYERS];
                         }
                     }
+                    self.send_room();
+                }
+                (Stage::Waiting, ClientMsg::SetName { name }) => {
+                    self.names[slot] = ballistic_proto::clean_name(&name);
                     self.send_room();
                 }
                 (Stage::Waiting, ClientMsg::Ready { ready }) if self.present().len() >= 2 => {
@@ -336,6 +355,7 @@ impl Room {
         self.rematch = vec![false; n];
         self.cfg = self.rules.config_for(n);
         self.game = Some(Match::new(seed, &self.cfg));
+        let names: Vec<String> = self.order.iter().map(|&s| self.name(s)).collect();
         for you in 0..n {
             self.send(
                 you,
@@ -345,6 +365,7 @@ impl Room {
                     mechanics: self.rules.ids(),
                     players: n,
                     map: self.rules.map.id().to_string(),
+                    names: names.clone(),
                 },
             );
         }

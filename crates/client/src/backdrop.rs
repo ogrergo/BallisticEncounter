@@ -17,7 +17,7 @@ struct Scene {
     world: World,
     cfg: Config,
     view: View,
-    /// Archers présents : les places libres sont dessinées en gris clair.
+    /// Archers présents, dans leur couleur : les places libres sont en gris clair.
     present: usize,
 }
 
@@ -57,7 +57,7 @@ impl Scene {
         render::extras(&self.world, px);
         for (i, archer) in self.world.archers.iter().enumerate() {
             let color = if i < self.present {
-                render::INK
+                render::player_color(i)
             } else {
                 render::GHOST
             };
