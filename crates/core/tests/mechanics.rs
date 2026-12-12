@@ -340,3 +340,91 @@ fn strongest_headwind_still_reaches_the_farthest_target() {
         .fold(0.0, f32::max);
     assert!(reach > cfg.target_distance_max, "portée {reach}");
 }
+
+/// Portée maximale à pleine puissance, éventuellement plein vent de face.
+fn max_reach(cfg: &Config, headwind: bool) -> f32 {
+    let cfg = Config {
+        map_width: 200.0,
+        ..cfg.clone()
+    };
+    (15..70)
+        .map(|deg| {
+            let mut w = World::training_on(0, Terrain::flat(&cfg, 0.0), 5.0, 199.0, &cfg);
+            w.wind = if headwind { -cfg.wind_max } else { 0.0 };
+            w.fire(
+                0,
+                Shot {
+                    angle: (deg as f32).to_radians(),
+                    power: 1.0,
+                },
+                &cfg,
+            );
+            for _ in 0..60 * 30 {
+                w.step(&cfg);
+                if w.is_idle() {
+                    break;
+                }
+            }
+            w.arrows[0].pos.x - 5.0
+        })
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn air_drag_slows_long_shots() {
+    let mut rules = Rules::default();
+    rules.set(Mechanic::AirDrag, true);
+    let cfg = rules.config();
+    // Tir à 45° : la flèche arrive nettement plus lente qu'elle n'est partie.
+    let mut w = World::training_on(0, Terrain::flat(&cfg, 0.0), 5.0, 199.0, &cfg);
+    let i = w.fire(
+        0,
+        Shot {
+            angle: std::f32::consts::FRAC_PI_4,
+            power: 1.0,
+        },
+        &cfg,
+    );
+    let start = w.arrows[i].vel.length();
+    let mut end = start;
+    while w.arrows[i].state == ArrowState::Flying {
+        end = w.arrows[i].vel.length();
+        w.step(&cfg);
+    }
+    assert!(
+        end < 0.85 * start,
+        "{start} m/s au départ, {end} m/s à l'arrivée"
+    );
+    // Portée un peu plus courte qu'avec l'arc normal sans frottement, mais
+    // toute la carte reste à portée.
+    let reach = max_reach(&cfg, false);
+    assert!(reach < max_reach(&Config::default(), false));
+    assert!(reach > cfg.map_width, "portée {reach}");
+}
+
+#[test]
+fn air_drag_and_strongest_headwind_still_reach_the_farthest_target() {
+    let mut rules = Rules::default();
+    rules.set(Mechanic::AirDrag, true);
+    rules.set(Mechanic::Wind, true);
+    let cfg = rules.config();
+    let reach = max_reach(&cfg, true);
+    assert!(reach > cfg.target_distance_max, "portée {reach}");
+}
+
+#[test]
+fn ai_still_hits_with_air_drag() {
+    let mut rules = Rules::default();
+    rules.set(Mechanic::AirDrag, true);
+    let cfg = rules.config();
+    let w = flat_duel(&cfg, 10.0, 90.0);
+    let shot = best_shot(&w, 0, 1, &cfg);
+    let mut w2 = w.clone();
+    let events = events_of(&mut w2, &[Some(shot), None], &cfg);
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::HitArcher { archer: 1, .. })),
+        "{events:?}"
+    );
+}

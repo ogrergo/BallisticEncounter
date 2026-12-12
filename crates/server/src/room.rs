@@ -296,6 +296,8 @@ impl Room {
                         self.start_match();
                     }
                 }
+                // Accepté dès que le match est fini, comme la revanche.
+                (_, ClientMsg::BackToRoom) if self.match_over() => self.back_to_room(),
                 // Tir hors délai, revanche en cours de match… : ignoré.
                 _ => {}
             },
@@ -312,6 +314,12 @@ impl Room {
                         self.deadline = Some(Instant::now() + self.timing.waiting_timeout);
                     }
                     self.send_room();
+                } else if self.match_over() {
+                    // Match fini : les autres reviennent au salon, qui reste ouvert.
+                    if self.present().is_empty() {
+                        return false;
+                    }
+                    self.back_to_room();
                 } else {
                     // Pendant le match, le départ d'un joueur ferme le salon.
                     self.broadcast(ServerMsg::OpponentLeft);
@@ -336,6 +344,19 @@ impl Room {
             Stage::Over => {}
         }
         true
+    }
+
+    /// Match fini : retour au salon avec les mêmes réglages, à modifier
+    /// avant de se redire prêt. D'autres joueurs peuvent rejoindre.
+    fn back_to_room(&mut self) {
+        self.stage = Stage::Waiting;
+        self.game = None;
+        self.order.clear();
+        self.rematch.clear();
+        self.ready = [false; MAX_PLAYERS];
+        self.deadline =
+            (self.present().len() < 2).then(|| Instant::now() + self.timing.waiting_timeout);
+        self.send_room();
     }
 
     fn match_over(&self) -> bool {

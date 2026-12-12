@@ -116,6 +116,7 @@ async fn connection(socket: WebSocket, state: AppState) {
                 Some((room, player)),
                 msg @ (ClientMsg::Shot { .. }
                 | ClientMsg::Rematch
+                | ClientMsg::BackToRoom
                 | ClientMsg::SetMechanic { .. }
                 | ClientMsg::SetMap { .. }
                 | ClientMsg::SetName { .. }

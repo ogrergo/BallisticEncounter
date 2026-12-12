@@ -168,9 +168,10 @@ impl App {
                         rules,
                         names,
                         rest,
+                        code,
                     } => {
                         self.screen = Screen::Duel(Box::new(Duel::online(
-                            net, seed, you, players, rules, names, rest, view,
+                            net, seed, you, players, rules, names, rest, code, view,
                         )));
                     }
                 }
@@ -189,6 +190,18 @@ impl App {
                     Outcome::Restart => {
                         let seed = self.seed();
                         self.screen = Screen::Duel(Box::new(Duel::vs_ai(seed, rules, view)));
+                    }
+                    Outcome::BackToRoom { net, code, rest } => {
+                        self.screen = Screen::Online {
+                            lobby: Box::new(Lobby::resume(net, code, rest)),
+                            backdrop: Backdrop::random(self.seed(), Some(view)),
+                        };
+                    }
+                    Outcome::Settings => {
+                        self.ai_rules = rules;
+                        let mut backdrop = Backdrop::random(self.seed(), Some(view));
+                        backdrop.show(rules.map, 2);
+                        self.screen = Screen::AiSetup { backdrop };
                     }
                 }
             }

@@ -22,7 +22,7 @@ fichier à jour.
 | Vent par manche | Option du salon | ✅ Implémenté | S | Tiré au sort à chaque manche, affiché en haut à droite. |
 | Gravité faible | Option du salon | 💡 Idée | S | Gravité divisée par deux. |
 | Vent qui change à chaque tour | Option du salon | ✅ Implémenté | S | Case « Vent tournant » : le vent est tiré à nouveau à chaque tour (active le vent). |
-| Frottement de l'air | Option du salon | 💡 Idée | S | Les tirs longs perdent de la vitesse. |
+| Frottement de l'air | Option du salon | ✅ Implémenté | S | Les tirs longs perdent de la vitesse. En essai (mode développeur). |
 | Rebond sur la roche | Option du salon | ✅ Implémenté | M | Case « Roche » : 3 zones grises par manche, les flèches y rebondissent (4 rebonds au plus). |
 | Gravité inversée en milieu de carte | Option du salon | 💡 Idée | M | Bande verticale où les flèches remontent. |
 
@@ -101,7 +101,7 @@ bords de l'écran (voir « Cartes : comment ça marche » plus bas).
 | --- | --- | --- | --- | --- |
 | Salons par code, revanche | Par défaut dans le jeu | ✅ Implémenté |  | Serveur Render. |
 | Mécaniques à cocher dans le salon | Par défaut dans le jeu | ✅ Implémenté |  | Synchronisées entre les joueurs. |
-| Changer les mécaniques entre deux revanches | Par défaut dans le jeu | 💡 Idée | S | Aujourd'hui la revanche garde les mêmes. |
+| Changer les mécaniques entre deux revanches | Par défaut dans le jeu | ✅ Implémenté | S | Bouton « Réglages » en fin de match : tout le monde revient au salon. |
 | Matchmaking automatique | Par défaut dans le jeu | 💡 Idée | M |  |
 | Pseudo / compte | Par défaut dans le jeu | 💡 Idée | M |  |
 | 3-4 joueurs | Par défaut dans le jeu | ✅ Implémenté | L | Salon de 2 à 4 joueurs : le match part quand tous sont prêts, carte élargie au-delà de deux, chacun pour soi. Un départ en plein match ferme le salon. |
@@ -125,13 +125,17 @@ Dans le duel en ligne, après avoir créé ou rejoint un salon (2 à 4 joueurs),
 chaque mécanique est une case OUI / NON. Tout le monde peut cliquer ; le
 serveur garde l'état et le renvoie à tous, donc chacun voit la même chose.
 Changer une case annule les « prêt » : le match part quand tous les joueurs
-présents ont validé les mêmes règles. La revanche garde les mécaniques.
+présents ont validé les mêmes règles. La revanche garde les mécaniques ; en
+fin de match, le bouton « Réglages » ramène tout le monde au salon (même code,
+mêmes réglages au départ) pour changer la carte ou les mécaniques. Un joueur
+qui part après la fin du match ramène aussi les autres au salon.
 
 | Case | Effet |
 | --- | --- |
 | Vent | Un vent tiré au sort à chaque manche pousse les flèches. |
 | Vent tournant | Le vent change à chaque tour (active le vent). |
 | Gravité faible | Gravité divisée par deux. |
+| Frottement de l'air | Freinage en v² (0,003 /m) : une flèche perd environ un quart de sa vitesse sur un long tir et retombe plus raide. L'arc tire à 40 m/s au lieu de 35 pour garder ~120 m de portée. |
 | Roche | 3 zones de roche grises par manche : les flèches y rebondissent. |
 | Obstacles | 2 obstacles (rocher, mur ou arbre) entre les archers. |
 | Mort subite | 1 PV : la première touche gagne la manche. |
@@ -154,7 +158,8 @@ sous le chrono, et l'empennage prend sa couleur.
 
 **3-4 joueurs** : chacun pour soi, le dernier debout gagne la manche. La carte
 s'élargit de 45 m par joueur au-delà de deux. Si un joueur quitte en plein
-match, le salon se ferme pour tous (avant le match, il libère juste sa place).
+match, le salon se ferme pour tous (avant le match ou une fois le match fini, il
+libère juste sa place).
 
 ## Cartes : comment ça marche
 
@@ -164,7 +169,7 @@ sous le code du salon. Les grosses flèches sur les bords (ou les touches ← et
 →) passent à la carte précédente ou suivante : l'ancienne glisse de côté
 pendant que la nouvelle arrive. Tout le monde peut changer de carte, le
 serveur renvoie le choix à tous et annule les « prêt », comme pour les
-mécaniques. La revanche garde la carte.
+mécaniques. La revanche garde la carte (« Réglages » permet d'en changer).
 
 Les cartes en essai (niveau développeur) ne défilent qu'en mode développeur
 (`?dev`), comme les mécaniques en essai. En mode développeur, le salon local

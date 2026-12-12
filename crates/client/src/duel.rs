@@ -6,6 +6,7 @@
 //!   rejoue alors le tour sur son `Match`, la simulation étant déterministe.
 
 use crate::aim::Aim;
+use crate::dev;
 use crate::flight::Flight;
 use crate::net::{Net, NetState};
 use crate::render;
@@ -57,6 +58,15 @@ pub enum Outcome {
     Continue,
     BackToMenu,
     Restart,
+    /// En ligne, match fini : retour au salon pour changer les réglages.
+    /// `rest` : messages déjà reçus, à commencer par l'état du salon.
+    BackToRoom {
+        net: Net,
+        code: Option<String>,
+        rest: Vec<ServerMsg>,
+    },
+    /// Contre l'IA (mode développeur) : retour au choix des réglages.
+    Settings,
 }
 
 /// L'adversaire : l'IA locale, ou un joueur derrière le serveur.
@@ -85,6 +95,8 @@ struct Online {
     rules: Rules,
     /// Pseudos des archers, de gauche à droite (vide avec un vieux serveur).
     names: Vec<String>,
+    /// Code du salon, pour y revenir entre deux matchs.
+    code: Option<String>,
 }
 
 pub struct Duel {
@@ -210,6 +222,7 @@ impl Duel {
         rules: Rules,
         names: Vec<String>,
         inbox: Vec<ServerMsg>,
+        code: Option<String>,
         view: View,
     ) -> Self {
         let now = get_time();
@@ -222,6 +235,7 @@ impl Duel {
             rematch_sent: false,
             rules,
             names,
+            code,
         }));
         let me = you.min(cfg.players - 1);
         Self::new(seed, me, opponent, cfg, view)
@@ -327,7 +341,11 @@ impl Duel {
                     self.phase = Phase::Banner { remaining };
                 }
             }
-            Phase::Over => self.wait_rematch(),
+            Phase::Over => {
+                if let Some(outcome) = self.wait_rematch() {
+                    return outcome;
+                }
+            }
             Phase::Gone { .. } => {}
         }
 
@@ -557,11 +575,34 @@ impl Duel {
         }
     }
 
-    /// En ligne, match fini : un nouveau `Start` lance la revanche.
-    fn wait_rematch(&mut self) {
-        let Some(online) = self.online_mut() else {
-            return;
+    /// Retire la connexion en ligne de la partie (qui ne sert plus ensuite).
+    fn take_online(&mut self) -> Option<Box<Online>> {
+        let dummy = Opponent::Ai {
+            ai: Ai::new(0),
+            shot: None,
+            rules: Rules::default(),
         };
+        match std::mem::replace(&mut self.opponent, dummy) {
+            Opponent::Online(online) => Some(online),
+            other => {
+                self.opponent = other;
+                None
+            }
+        }
+    }
+
+    /// En ligne, match fini : un nouveau `Start` lance la revanche, un
+    /// `Room` ramène tout le monde au salon.
+    fn wait_rematch(&mut self) -> Option<Outcome> {
+        let online = self.online_mut()?;
+        if matches!(online.inbox.front(), Some((_, ServerMsg::Room { .. }))) {
+            let online = self.take_online()?;
+            return Some(Outcome::BackToRoom {
+                net: online.net,
+                code: online.code,
+                rest: online.inbox.into_iter().map(|(_, m)| m).collect(),
+            });
+        }
         let Some((
             _,
             ServerMsg::Start {
@@ -574,23 +615,23 @@ impl Duel {
             },
         )) = online.inbox.pop_front()
         else {
-            return;
+            return None;
         };
-        let Opponent::Online(online) = std::mem::replace(
-            &mut self.opponent,
-            Opponent::Ai {
-                ai: Ai::new(0),
-                shot: None,
-                rules: Rules::default(),
-            },
-        ) else {
-            return;
-        };
+        let online = self.take_online()?;
         let rest: Vec<ServerMsg> = online.inbox.into_iter().map(|(_, m)| m).collect();
         let rules = crate::lobby::rules_of(&mechanics, &map);
         *self = Self::online(
-            online.net, seed, you, players, rules, names, rest, self.view,
+            online.net,
+            seed,
+            you,
+            players,
+            rules,
+            names,
+            rest,
+            online.code,
+            self.view,
         );
+        None
     }
 
     /// Où est retombée notre flèche par rapport à l'adversaire visé, le long du tir.
@@ -840,7 +881,11 @@ impl Duel {
                         render::QUIET,
                     );
                 }
-                if !me_waiting && render::button("Revanche", vec2(c - 130.0, y), 220.0) {
+                // En ligne et contre l'IA en mode développeur : un bouton
+                // pour changer la carte et les mécaniques avant de rejouer.
+                let settings = self.is_online() || dev::enabled();
+                let gap = if settings { 250.0 } else { 130.0 };
+                if !me_waiting && render::button("Revanche", vec2(c - gap, y), 220.0) {
                     match self.online_mut() {
                         Some(online) => {
                             online.net.send(&ClientMsg::Rematch);
@@ -849,8 +894,23 @@ impl Duel {
                         None => return Outcome::Restart,
                     }
                 }
-                if render::button("Menu", vec2(c + 130.0, y), 220.0) {
+                if settings && render::button("Reglages", vec2(c, y), 220.0) {
+                    match self.online_mut() {
+                        // Le serveur renvoie l'état du salon à tous.
+                        Some(online) => online.net.send(&ClientMsg::BackToRoom),
+                        None => return Outcome::Settings,
+                    }
+                }
+                if render::button("Menu", vec2(c + gap, y), 220.0) {
                     return Outcome::BackToMenu;
+                }
+                if settings {
+                    let hint = if self.is_online() {
+                        "Reglages : tout le monde revient au salon pour changer carte et mecaniques"
+                    } else {
+                        "Reglages : changer carte et mecaniques"
+                    };
+                    render::centered_text(hint, y + 60.0, 20.0, render::QUIET);
                 }
             }
             (Phase::Gone { message }, _) => {
