@@ -850,7 +850,7 @@ impl World {
             .collect();
 
         // 2. Collisions entre flèches en vol : elles rebondissent l'une sur
-        // l'autre (ou tombent, sans les chocs physiques), puis retombent.
+        // l'autre en tournoyant, puis retombent.
         let mut collided = vec![false; self.arrows.len()];
         for i in 0..self.arrows.len() {
             for j in i + 1..self.arrows.len() {
@@ -868,26 +868,17 @@ impl World {
                 if let Some(t) = arrows_collide(&a, ma, &b, mb, cfg) {
                     collided[i] = true;
                     collided[j] = true;
-                    let mut at = a.pos.lerp(pa, t);
-                    for (k, p) in [(i, a.pos.lerp(pa, t)), (j, b.pos.lerp(pb, t))] {
+                    for (k, p, v) in [
+                        (i, a.pos.lerp(pa, t), a.vel.lerp(ma.0, t)),
+                        (j, b.pos.lerp(pb, t), b.vel.lerp(mb.0, t)),
+                    ] {
                         let arrow = &mut self.arrows[k];
                         arrow.pos = p;
+                        arrow.vel = v;
+                        arrow.angle = v.angle();
                         arrow.state = ArrowState::Falling;
                     }
-                    if cfg.arrow_physics {
-                        for (k, v) in [(i, a.vel.lerp(ma.0, t)), (j, b.vel.lerp(mb.0, t))] {
-                            let arrow = &mut self.arrows[k];
-                            arrow.vel = v;
-                            arrow.angle = v.angle();
-                        }
-                        at = self.arrows_bounce_off(i, j, cfg);
-                    } else {
-                        for k in [i, j] {
-                            // Plus de vitesse horizontale : la flèche tombe.
-                            let arrow = &mut self.arrows[k];
-                            arrow.vel = Vec2::new(0.0, arrow.vel.y.min(0.0));
-                        }
-                    }
+                    let at = self.arrows_bounce_off(i, j, cfg);
                     events.push(Event::ArrowsCollided { a: i, b: j, at });
                 }
             }
@@ -931,11 +922,7 @@ impl World {
                         events.push(Event::Bounce { arrow: i, at });
                         continue;
                     }
-                    if falling
-                        && cfg.arrow_physics
-                        && matches!(hit, Hit::Ground(_))
-                        && !old.tip_first(vel, cfg)
-                    {
+                    if falling && matches!(hit, Hit::Ground(_)) && !old.tip_first(vel, cfg) {
                         // La pointe touche le sol sans arriver dans l'axe :
                         // la flèche se couche au lieu de se planter.
                         {
@@ -1206,8 +1193,8 @@ impl World {
     ///
     /// Tester le segment entier (et pas seulement la nouvelle position) empêche
     /// une flèche rapide de traverser un obstacle fin. Une flèche qui tombe ne
-    /// blesse personne, sauf si elle arrive pointe en avant avec les chocs
-    /// physiques : sinon seuls le sol, les obstacles et les flèches plantées l'arrêtent.
+    /// blesse personne, sauf si elle arrive pointe en avant : sinon seuls le
+    /// sol, les obstacles et les flèches plantées l'arrêtent.
     fn first_impact(
         &self,
         me: usize,
@@ -1247,9 +1234,9 @@ impl World {
             }
         }
         // Après un choc, une flèche ne blesse que si elle arrive pointe en
-        // avant (chocs physiques) : de travers, elle passe sans toucher.
+        // avant : de travers, elle passe sans toucher.
         let arrow = &self.arrows[me];
-        if falling && !(cfg.arrow_physics && arrow.tip_first(arrow.vel, cfg)) {
+        if falling && !arrow.tip_first(arrow.vel, cfg) {
             return best;
         }
         if let Some(target) = &self.target {
