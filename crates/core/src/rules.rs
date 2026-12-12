@@ -146,6 +146,7 @@ impl Mechanic {
     pub fn level(self) -> Level {
         match self {
             Mechanic::Wind
+            | Mechanic::ArrowPhysics
             | Mechanic::LowGravity
             | Mechanic::SuddenDeath
             | Mechanic::AimPreview => Level::Public,
