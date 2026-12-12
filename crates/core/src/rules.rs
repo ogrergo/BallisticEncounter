@@ -287,7 +287,9 @@ impl Rules {
 }
 
 /// Vent le plus fort (m/s² d'accélération horizontale sur les flèches).
-const WIND_MAX: f32 = 2.5;
+/// Assez fort pour dévier un tir de plusieurs mètres, mais une cible à 80 m
+/// reste atteignable plein vent de face à la vitesse maximale (portée ~83 m).
+const WIND_MAX: f32 = 4.2;
 /// Durée de vol montrée par l'aperçu court (s).
 const SHORT_PREVIEW: f32 = 0.6;
 /// Zones de roche par manche.
