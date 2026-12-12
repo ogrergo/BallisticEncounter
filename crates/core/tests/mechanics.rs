@@ -73,18 +73,105 @@ fn heavy_arrow_removes_two_hp() {
 }
 
 #[test]
-fn explosion_hurts_archers_nearby() {
+fn explosion_pushes_archers_without_hurting_them() {
     let cfg = Config::default();
     let mut w = flat_duel(&cfg, 10.0, 40.0);
-    let (shot, x) = landing_between(&w, 38.0, 39.5, &cfg);
+    // Impact juste devant l'archer de droite, côté gauche : il recule vers la droite.
+    let (shot, x) = landing_between(&w, 37.0, 39.0, &cfg);
     w.arrow_kind = Some(ArrowKind::Explosive);
     let events = events_of(&mut w, &[Some(shot), None], &cfg);
     assert!(
         events.iter().any(|e| matches!(e, Event::Explosion { .. })),
         "{events:?}"
     );
-    assert_eq!(w.archers[1].hp, cfg.archer_hp - 1, "impact à x = {x}");
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Pushed { archer: 1, .. })),
+        "{events:?}"
+    );
+    assert!(
+        w.archers[1].pos.x > 42.0,
+        "impact à x = {x}, archer à {}",
+        w.archers[1].pos.x
+    );
+    assert_eq!(w.archers[1].hp, cfg.archer_hp, "pas de dégâts de zone");
+    assert_eq!(w.archers[0].pos.x, 10.0);
     assert_eq!(w.archers[0].hp, cfg.archer_hp);
+}
+
+#[test]
+fn explosion_at_your_feet_moves_you() {
+    let cfg = Config::default();
+    let mut w = flat_duel(&cfg, 10.0, 60.0);
+    w.arrow_kind = Some(ArrowKind::Explosive);
+    // Tir presque à la verticale, un peu vers l'avant : il retombe tout près.
+    let shot = Shot {
+        angle: 1.4,
+        power: 0.0,
+    };
+    w.play_turn(&[Some(shot), None], &cfg);
+    let landed = w.arrows[0].pos.x;
+    // Impact devant lui : il recule vers la gauche.
+    assert!(landed > 10.0 && landed < 15.0, "impact à x = {landed}");
+    assert!(
+        w.archers[0].pos.x < 9.0,
+        "le tireur est soufflé aussi : {}",
+        w.archers[0].pos.x
+    );
+}
+
+#[test]
+fn explosion_blows_away_planted_arrows() {
+    let cfg = Config::default();
+    let mut w = flat_duel(&cfg, 10.0, 60.0);
+    let (shot, x) = landing_between(&w, 30.0, 40.0, &cfg);
+    // Première flèche plantée, puis une explosive au même endroit.
+    w.play_turn(&[Some(shot), None], &cfg);
+    let before = w.arrows[0].pos;
+    w.arrow_kind = Some(ArrowKind::Explosive);
+    w.play_turn(&[Some(shot), None], &cfg);
+    assert!(
+        (w.arrows[0].pos - before).length() > 0.5,
+        "flèche plantée à x = {x} pas arrachée : {:?}",
+        w.arrows[0]
+    );
+    assert_eq!(w.arrows[0].state, ArrowState::Stuck);
+}
+
+#[test]
+fn shotgun_fires_a_cone_of_arrows() {
+    let cfg = Config {
+        arsenal: vec![ArrowKind::Shotgun],
+        ..Config::default()
+    };
+    let mut w = flat_duel(&cfg, 20.0, 70.0);
+    w.arrow_kind = Some(ArrowKind::Shotgun);
+    let shot = Shot {
+        angle: 0.5,
+        power: 0.8,
+    };
+    let events = events_of(&mut w, &[Some(shot), None], &cfg);
+    assert_eq!(w.arrows.len(), ballistic_core::SHOTGUN_PELLETS);
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, Event::ArrowsCollided { .. })),
+        "les flèches d'une gerbe ne se percutent pas : {events:?}"
+    );
+    let mut xs: Vec<f32> = w.arrows.iter().map(|a| a.pos.x).collect();
+    xs.sort_by(f32::total_cmp);
+    assert!(xs[xs.len() - 1] - xs[0] > 5.0, "gerbe trop serrée : {xs:?}");
+}
+
+#[test]
+fn shotgun_can_hit_from_afar() {
+    let cfg = Config::default();
+    let mut w = World::duel(5, &cfg);
+    let shot = best_shot(&w, 0, 1, &cfg);
+    w.arrow_kind = Some(ArrowKind::Shotgun);
+    let hp = w.play_turn(&[Some(shot), None], &cfg).hp;
+    assert!(hp[1] < cfg.archer_hp);
 }
 
 #[test]

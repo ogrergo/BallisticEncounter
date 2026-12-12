@@ -53,15 +53,14 @@ fichier à jour.
 | Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
 | Flèche lourde (plus lente, 2 dégâts) | Option du salon | ✅ Implémenté | M | Case « Flèche lourde » : vitesse × 0,75, enlève 2 PV. |
-| Flèche explosive (dégâts de zone) | Option du salon | ✅ Implémenté | M | Case « Flèche explosive » : 1 PV aux archers à moins de 2,5 m de l'impact. |
 | Flèche fantôme (ne percute pas les autres flèches) | Option du salon | ❌ Écarté | S |  |
 | Bouclier : tirer pour parer au lieu d'attaquer | Option du salon | ❌ Écarté | M | Joue avec la collision des flèches. |
 | Flèche de téléportation | Option du salon | ✅ Implémenté |  | Case « Flèche téléportation » : l'archer apparaît là où elle se plante, à la fin du tour. |
 | Flèche rebondissante | Option du salon | ✅ Implémenté |  | Case « Flèche rebondissante » : rebondit sur le sol, les obstacles et les flèches plantées en gardant 95 % de sa vitesse (12 rebonds au plus). |
 | Mode flèche absolue | Option du salon | ✅ Implémenté |  | Cocher des flèches spéciales sans les ballons : toutes les flèches d'une manche ont le même pouvoir, tiré parmi celles cochées (une seule cochée = toujours elle). |
 | Bonus à tirer (petits ballons) | Option du salon | ✅ Implémenté |  | Case « Ballons bonus » : 2 ballons qui repoussent à chaque tour ; en percer un donne une flèche spéciale pour le tir suivant, tirée parmi les flèches cochées (toutes si aucune). |
-| Fleche shotgun | Option du salon | 📌 À implémenter |  | plusieurs fleches sont tirees en cone |
-| Flèche explosive à souffle | Option du salon | 💡 Idée | M | Refaire l'explosive : le dégât de zone n'est pas très intéressant. Un souffle qui repousse les archers et les flèches proches à la place. |
+| Flèche shotgun | Option du salon | ✅ Implémenté | M | Case « Flèche shotgun » (mode dev) : 5 flèches en cône de 0,2 rad (11°), 1 PV chacune ; les flèches d'une gerbe ne se percutent pas entre elles. |
+| Flèche explosive à souffle | Option du salon | ✅ Implémenté | M | Remplace le dégât de zone. Souffle de 5 m : archers repoussés jusqu'à 8 m (le tireur aussi), flèches en vol déviées, flèches plantées arrachées. Pas de dégâts de zone ; une touche directe enlève 1 PV. |
 | Revoir ou écarter la flèche lourde | Option du salon | 💡 Idée | S | Avis de Louis : les flèches lentes sont nulles, pas très intéressantes. Gardée dans le jeu pour l'instant. |
 
 ## Déplacement et carte
@@ -143,12 +142,13 @@ qui part après la fin du match ramène aussi les autres au salon.
 | Aperçu de trajectoire | Toute la trajectoire s'affiche pendant la visée. |
 | Aperçu court | Seulement les 0,6 premières secondes de la trajectoire. |
 | Flèche lourde | Vitesse × 0,75, enlève 2 PV. |
-| Flèche explosive | 1 PV aux archers à moins de 2,5 m de l'impact (en plus de la touche directe). |
+| Flèche explosive | Souffle de 5 m sans dégâts : repousse les archers (jusqu'à 8 m, tireur compris), dévie les flèches en vol, arrache les flèches plantées. Touche directe : 1 PV. |
+| Flèche shotgun | 5 flèches en cône (0,2 rad), 1 PV chacune. |
 | Flèche téléportation | Le tireur apparaît là où elle se plante (pas dans un archer), à la fin du tour. |
 | Flèche rebondissante | Rebondit sur le sol, les obstacles et les flèches plantées en perdant très peu de vitesse (12 fois au plus). |
 | Ballons bonus | 2 ballons en l'air, qui repoussent à chaque tour : en percer un donne une flèche spéciale au tir suivant. |
 
-**Flèches spéciales** : les quatre cases « Flèche … » forment l'arsenal du
+**Flèches spéciales** : les cases « Flèche … » forment l'arsenal du
 match. Sans les ballons, c'est le mode *flèche absolue* : toutes les flèches
 d'une manche ont le même pouvoir, tiré au sort parmi les flèches cochées (une
 seule cochée = toujours elle). Avec les ballons, les flèches restent normales

@@ -40,7 +40,7 @@ pub enum Mechanic {
     DoubleShot,
     /// Flèche lourde : plus lente, 2 dégâts.
     HeavyArrow,
-    /// Flèche explosive : dégâts autour du point d'impact.
+    /// Flèche explosive : un souffle repousse archers et flèches proches.
     ExplosiveArrow,
     /// Flèche de téléportation : le tireur apparaît où elle se plante.
     TeleportArrow,
@@ -48,13 +48,15 @@ pub enum Mechanic {
     BouncyArrow,
     /// Ballons à percer : ils donnent une flèche spéciale.
     Balloons,
+    /// Flèche shotgun : plusieurs flèches partent en cône.
+    ShotgunArrow,
     /// Frottement de l'air : les flèches ralentissent pendant le vol.
     AirDrag,
 }
 
 impl Mechanic {
     /// Toutes les mécaniques, dans l'ordre d'affichage du salon.
-    pub const ALL: [Mechanic; 15] = [
+    pub const ALL: [Mechanic; 16] = [
         Mechanic::Wind,
         Mechanic::WindPerTurn,
         Mechanic::LowGravity,
@@ -69,6 +71,7 @@ impl Mechanic {
         Mechanic::ExplosiveArrow,
         Mechanic::TeleportArrow,
         Mechanic::BouncyArrow,
+        Mechanic::ShotgunArrow,
         Mechanic::Balloons,
     ];
 
@@ -89,6 +92,7 @@ impl Mechanic {
             Mechanic::TeleportArrow => "teleport_arrow",
             Mechanic::BouncyArrow => "bouncy_arrow",
             Mechanic::Balloons => "balloons",
+            Mechanic::ShotgunArrow => "shotgun_arrow",
             Mechanic::AirDrag => "air_drag",
         }
     }
@@ -114,6 +118,7 @@ impl Mechanic {
             Mechanic::TeleportArrow => "Fleche teleportation",
             Mechanic::BouncyArrow => "Fleche rebondissante",
             Mechanic::Balloons => "Ballons bonus",
+            Mechanic::ShotgunArrow => "Fleche shotgun",
             Mechanic::AirDrag => "Frottement de l'air",
         }
     }
@@ -131,10 +136,11 @@ impl Mechanic {
             Mechanic::AimPreview => "Trajectoire affichee en visant",
             Mechanic::ShortPreview => "Debut de la trajectoire seulement",
             Mechanic::HeavyArrow => "Plus lente, enleve 2 PV",
-            Mechanic::ExplosiveArrow => "Degats autour de l'impact",
+            Mechanic::ExplosiveArrow => "Souffle : repousse archers et fleches",
             Mechanic::TeleportArrow => "Tu apparais ou elle se plante",
             Mechanic::BouncyArrow => "Rebondit sur sol et obstacles",
             Mechanic::Balloons => "Perce-les : fleche speciale",
+            Mechanic::ShotgunArrow => "5 fleches tirees en cone",
             Mechanic::AirDrag => "Les tirs longs ralentissent",
         }
     }
@@ -158,6 +164,7 @@ impl Mechanic {
             | Mechanic::TeleportArrow
             | Mechanic::BouncyArrow
             | Mechanic::Balloons
+            | Mechanic::ShotgunArrow
             | Mechanic::AirDrag => Level::Dev,
         }
     }
@@ -176,6 +183,7 @@ impl Mechanic {
             Mechanic::ExplosiveArrow => Some(ArrowKind::Explosive),
             Mechanic::TeleportArrow => Some(ArrowKind::Teleport),
             Mechanic::BouncyArrow => Some(ArrowKind::Bouncy),
+            Mechanic::ShotgunArrow => Some(ArrowKind::Shotgun),
             _ => None,
         }
     }
