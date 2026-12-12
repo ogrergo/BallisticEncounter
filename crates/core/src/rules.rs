@@ -48,14 +48,17 @@ pub enum Mechanic {
     BouncyArrow,
     /// Ballons à percer : ils donnent une flèche spéciale.
     Balloons,
+    /// Frottement de l'air : les flèches ralentissent pendant le vol.
+    AirDrag,
 }
 
 impl Mechanic {
     /// Toutes les mécaniques, dans l'ordre d'affichage du salon.
-    pub const ALL: [Mechanic; 14] = [
+    pub const ALL: [Mechanic; 15] = [
         Mechanic::Wind,
         Mechanic::WindPerTurn,
         Mechanic::LowGravity,
+        Mechanic::AirDrag,
         Mechanic::RockBounce,
         Mechanic::Obstacles,
         Mechanic::SuddenDeath,
@@ -86,6 +89,7 @@ impl Mechanic {
             Mechanic::TeleportArrow => "teleport_arrow",
             Mechanic::BouncyArrow => "bouncy_arrow",
             Mechanic::Balloons => "balloons",
+            Mechanic::AirDrag => "air_drag",
         }
     }
 
@@ -110,6 +114,7 @@ impl Mechanic {
             Mechanic::TeleportArrow => "Fleche teleportation",
             Mechanic::BouncyArrow => "Fleche rebondissante",
             Mechanic::Balloons => "Ballons bonus",
+            Mechanic::AirDrag => "Frottement de l'air",
         }
     }
 
@@ -130,6 +135,7 @@ impl Mechanic {
             Mechanic::TeleportArrow => "Tu apparais ou elle se plante",
             Mechanic::BouncyArrow => "Rebondit sur sol et obstacles",
             Mechanic::Balloons => "Perce-les : fleche speciale",
+            Mechanic::AirDrag => "Les tirs longs ralentissent",
         }
     }
 
@@ -151,7 +157,8 @@ impl Mechanic {
             | Mechanic::ExplosiveArrow
             | Mechanic::TeleportArrow
             | Mechanic::BouncyArrow
-            | Mechanic::Balloons => Level::Dev,
+            | Mechanic::Balloons
+            | Mechanic::AirDrag => Level::Dev,
         }
     }
 
@@ -262,6 +269,11 @@ impl Rules {
         if self.is_on(Mechanic::LowGravity) {
             cfg.gravity *= 0.5;
         }
+        if self.is_on(Mechanic::AirDrag) {
+            cfg.air_drag = AIR_DRAG;
+            // L'arc tire un peu plus fort pour garder une portée proche.
+            cfg.arrow_speed_max = AIR_DRAG_SPEED_MAX;
+        }
         if self.is_on(Mechanic::SuddenDeath) {
             cfg.archer_hp = 1;
         }
@@ -276,6 +288,13 @@ impl Rules {
 /// Assez fort pour dévier un tir de plusieurs mètres, mais une cible à 80 m
 /// reste atteignable plein vent de face à la vitesse maximale (portée ~83 m).
 const WIND_MAX: f32 = 4.2;
+/// Frottement de l'air (1/m) : une flèche à 40 m/s perd environ un quart de
+/// sa vitesse sur un tir de 100 m, et arrive plus plongeante qu'elle n'est partie.
+const AIR_DRAG: f32 = 0.003;
+/// Vitesse maximale de l'arc avec le frottement (m/s) : portée maximale
+/// ~120 m (125 m sans frottement à 35 m/s), et une cible à 80 m reste
+/// atteignable plein vent de face.
+const AIR_DRAG_SPEED_MAX: f32 = 40.0;
 /// Durée de vol montrée par l'aperçu court (s).
 const SHORT_PREVIEW: f32 = 0.6;
 /// Zones de roche par manche.

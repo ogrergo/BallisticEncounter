@@ -55,6 +55,9 @@ pub enum ClientMsg {
     Shot { shot: Shot },
     /// Demander une revanche une fois le match fini.
     Rematch,
+    /// Match fini : ramener tout le monde au salon pour changer la carte et
+    /// les mécaniques avant le match suivant. Le serveur renvoie `Room`.
+    BackToRoom,
 }
 
 /// Messages du serveur vers le client.
