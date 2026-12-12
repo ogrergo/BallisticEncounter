@@ -62,6 +62,8 @@ pub enum LobbyOutcome {
         /// Pseudos des archers, de gauche à droite.
         names: Vec<String>,
         rest: Vec<ServerMsg>,
+        /// Code du salon, pour y revenir après le match.
+        code: Option<String>,
     },
 }
 
@@ -70,6 +72,8 @@ pub struct Lobby {
     error: Option<String>,
     /// Pseudo en cours de saisie (mémorisé d'une visite à l'autre).
     name: String,
+    /// Messages déjà reçus du salon, à traiter avant les suivants.
+    pending: Vec<ServerMsg>,
 }
 
 impl Lobby {
@@ -78,6 +82,22 @@ impl Lobby {
             stage: Stage::Choose,
             error: None,
             name: clean_name(&Net::load_name()),
+            pending: Vec::new(),
+        }
+    }
+
+    /// Retour dans le salon `code` après un match, sur la même connexion.
+    /// `pending` : messages déjà reçus (le premier est l'état du salon).
+    pub fn resume(net: Net, code: Option<String>, pending: Vec<ServerMsg>) -> Self {
+        Self {
+            stage: Stage::Waiting {
+                net,
+                code,
+                room: None,
+            },
+            error: None,
+            name: clean_name(&Net::load_name()),
+            pending,
         }
     }
 
@@ -170,7 +190,9 @@ impl Lobby {
                     self.fail("Connexion au serveur perdue".into());
                     return LobbyOutcome::Continue;
                 }
-                let mut messages = net.poll().into_iter();
+                let mut received = std::mem::take(&mut self.pending);
+                received.extend(net.poll());
+                let mut messages = received.into_iter();
                 while let Some(msg) = messages.next() {
                     match msg {
                         ServerMsg::Created { code: c } => *code = Some(c),
@@ -198,12 +220,13 @@ impl Lobby {
                             map,
                             names,
                         } => {
-                            let Stage::Waiting { net, .. } =
+                            let Stage::Waiting { net, code, .. } =
                                 std::mem::replace(&mut self.stage, Stage::Choose)
                             else {
                                 unreachable!()
                             };
                             return LobbyOutcome::Start {
+                                code,
                                 net,
                                 seed,
                                 you,

@@ -449,3 +449,70 @@ async fn leaving_notifies_the_opponent() {
         }
     }
 }
+
+/// Joue un match où A tire au mieux et B jamais, jusqu'à la victoire de A.
+async fn play_until_over(a: &mut Ws, b: &mut Ws, seed: u64, cfg: &Config) {
+    let mut local = Match::new(seed, cfg);
+    for _ in 0..50 {
+        assert!(matches!(recv(a).await, ServerMsg::Prepare { .. }));
+        assert!(matches!(recv(b).await, ServerMsg::Prepare { .. }));
+        let shot: Shot = best_shot(&local.world, 0, 1, cfg).into();
+        send(a, ClientMsg::Shot { shot }).await;
+        assert_eq!(recv(b).await, ServerMsg::OpponentReady { player: 0 });
+        let _ = recv(a).await;
+        let _ = recv(b).await;
+        local.submit(0, shot.into());
+        local.resolve_turn(cfg).unwrap();
+        match local.phase {
+            Phase::Preparing => {}
+            Phase::RoundOver { .. } => local.next_round(cfg),
+            Phase::MatchOver { .. } => return,
+        }
+    }
+    panic!("le match ne s'est pas terminé");
+}
+
+/// Match fini : un joueur ramène tout le monde au salon, on change la carte
+/// et les mécaniques, puis un nouveau match part avec ces réglages.
+#[tokio::test]
+async fn back_to_room_between_matches() {
+    let url = server(300).await;
+    let (mut a, mut b, seed) = pair(&url).await;
+    // Pas de retour au salon en plein match.
+    send(&mut b, ClientMsg::BackToRoom).await;
+    play_until_over(&mut a, &mut b, seed, &Config::default()).await;
+    send(&mut b, ClientMsg::BackToRoom).await;
+    assert_eq!(recv(&mut a).await, room(&[], &[false, false], 0));
+    assert_eq!(recv(&mut b).await, room(&[], &[false, false], 1));
+    // Une revanche demandée après coup ne relance rien.
+    send(&mut a, ClientMsg::Rematch).await;
+    send(&mut a, ClientMsg::SetMap { id: "cube".into() }).await;
+    assert_eq!(recv(&mut a).await, room_on("cube", &[], &[false, false], 0));
+    assert_eq!(recv(&mut b).await, room_on("cube", &[], &[false, false], 1));
+    send(
+        &mut b,
+        ClientMsg::SetMechanic {
+            id: "air_drag".into(),
+            on: true,
+        },
+    )
+    .await;
+    let _ = recv(&mut a).await;
+    let _ = recv(&mut b).await;
+    let (_, mechanics, map) = start_on(&mut a, &mut b).await;
+    assert_eq!(
+        (mechanics, map.as_str()),
+        (vec!["air_drag".to_string()], "cube")
+    );
+}
+
+/// Match fini : si un joueur part, les autres reviennent au salon au lieu
+/// de le voir fermer.
+#[tokio::test]
+async fn leaving_after_the_match_keeps_the_room() {
+    let url = server(300).await;
+    let (mut a, mut b, seed) = pair(&url).await;
+    play_until_over(&mut a, &mut b, seed, &Config::default()).await;
+    drop(b);
+    assert_eq!(recv(&mut a).await, room(&[], &[false], 0));
+}

@@ -882,8 +882,12 @@ impl World {
                     } else {
                         0.0
                     };
+                    // Frottement de l'air, opposé à la vitesse et en v² : les
+                    // tirs rapides et longs perdent le plus de vitesse.
+                    let drag = a.vel * (-cfg.air_drag * a.vel.length());
                     // Euler semi-implicite : vitesse d'abord, puis position.
-                    let vel = a.vel + Vec2::new(wind * cfg.dt, -cfg.gravity * cfg.dt);
+                    let accel = Vec2::new(wind, -cfg.gravity) + drag;
+                    let vel = a.vel + accel * cfg.dt;
                     if a.spin == 0.0 {
                         (vel, a.pos + vel * cfg.dt)
                     } else {
