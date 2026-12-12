@@ -62,6 +62,10 @@ pub struct Config {
     /// Hauteur de la cible (m).
     pub target_height: f32,
 
+    /// Frottement de l'air : décélération de `air_drag × v²` opposée à la
+    /// vitesse d'une flèche (1/m). 0 = pas de frottement.
+    pub air_drag: f32,
+
     /// Vent le plus fort, tiré au sort à chaque manche de duel (m/s²
     /// d'accélération horizontale). 0 = pas de vent.
     pub wind_max: f32,
@@ -123,6 +127,8 @@ impl Default for Config {
             target_distance_max: 80.0,
             target_half_width: 0.4,
             target_height: 1.8,
+
+            air_drag: 0.0,
 
             wind_max: 0.0,
             aim_preview: false,

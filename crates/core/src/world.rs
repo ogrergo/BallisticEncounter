@@ -1043,9 +1043,12 @@ impl World {
                     // Le vent ne pousse que les flèches en vol : une flèche
                     // qui tombe après un choc tombe droit.
                     let acc = self.accel(a.pos, a.state == ArrowState::Flying, cfg);
+                    // Frottement de l'air, opposé à la vitesse et en v² : les
+                    // tirs rapides et longs perdent le plus de vitesse.
+                    let drag = a.vel * (-cfg.air_drag * a.vel.length());
                     // Euler semi-implicite : vitesse d'abord, puis position.
                     // (Il garde les orbites stables autour des planètes.)
-                    let vel = a.vel + acc * cfg.dt;
+                    let vel = a.vel + (acc + drag) * cfg.dt;
                     if a.spin == 0.0 {
                         (vel, a.pos + vel * cfg.dt)
                     } else {
