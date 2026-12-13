@@ -1160,13 +1160,16 @@ impl World {
 
         // 2. Collisions entre flèches qui bougent : elles rebondissent l'une
         // sur l'autre en tournoyant, et restent dangereuses.
+        // Seules les flèches qui bougent se percutent : on ne parcourt que
+        // leurs paires (dans le même ordre qu'avant), et pas les centaines de
+        // flèches plantées.
         let mut collided = vec![false; self.arrows.len()];
-        for i in 0..self.arrows.len() {
-            for j in i + 1..self.arrows.len() {
+        let moving: Vec<usize> = (0..self.arrows.len())
+            .filter(|&i| moves[i].is_some())
+            .collect();
+        for (n, &i) in moving.iter().enumerate() {
+            for &j in &moving[n + 1..] {
                 let (a, b) = (self.arrows[i], self.arrows[j]);
-                if !a.is_moving() || !b.is_moving() {
-                    continue;
-                }
                 // Encore au contact depuis le choc précédent : elles sont en
                 // train de se séparer, pas de nouveau choc.
                 if segment_distance(a.tail(cfg), a.pos, b.tail(cfg), b.pos)
@@ -1719,8 +1722,21 @@ impl World {
                 consider(t, Hit::Ground(n));
             }
         }
+        // Boîte du trajet, élargie de la longueur d'une flèche : une flèche
+        // plantée dont la pointe est hors de cette boîte ne peut pas être
+        // touchée. Ce tri rapide évite le calcul complet (et ses sinus) pour
+        // les centaines de flèches plantées loin du trajet.
+        let reach = cfg.arrow_length + 0.01;
+        let (lo, hi) = (
+            Vec2::new(p0.x.min(p1.x) - reach, p0.y.min(p1.y) - reach),
+            Vec2::new(p0.x.max(p1.x) + reach, p0.y.max(p1.y) + reach),
+        );
         for (j, other) in self.arrows.iter().enumerate() {
             if j == me || other.state != ArrowState::Stuck || other.in_archer.is_some() {
+                continue;
+            }
+            let tip = other.pos;
+            if tip.x < lo.x || tip.x > hi.x || tip.y < lo.y || tip.y > hi.y {
                 continue;
             }
             let tail = other.tail(cfg);
