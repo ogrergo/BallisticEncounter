@@ -517,27 +517,33 @@ fn ai_still_hits_with_air_drag() {
 }
 
 #[test]
-fn a_chosen_map_is_kept_for_every_round() {
+fn the_chosen_map_is_the_first_round_then_a_new_one_each_round() {
     let mut rules = Rules::default().with_map_seed(Some(1234));
     rules.set(Mechanic::Obstacles, true);
     rules.set(Mechanic::RockBounce, true);
     let cfg = rules.config();
-    // L'aperçu du salon (n'importe quelle graine de manche) est la carte du match.
+    // L'aperçu du salon (n'importe quelle graine de manche) est la carte de
+    // la première manche.
     let preview = World::duel(99, &cfg);
     assert!(!preview.obstacles.is_empty());
-    for round_seed in [1, 2, 3] {
-        let w = World::duel(round_seed, &cfg);
-        assert_eq!(w.terrain, preview.terrain);
-        assert_eq!(w.obstacles, preview.obstacles);
-        assert_eq!(w.rock_zones, preview.rock_zones);
-        let xs: Vec<f32> = w.archers.iter().map(|a| a.pos.x).collect();
-        let pxs: Vec<f32> = preview.archers.iter().map(|a| a.pos.x).collect();
-        assert_eq!(xs, pxs);
+    let mut m = Match::new(7, &cfg);
+    assert_eq!(m.world.terrain, preview.terrain);
+    assert_eq!(m.world.obstacles, preview.obstacles);
+    assert_eq!(m.world.rock_zones, preview.rock_zones);
+    // Les manches suivantes : une nouvelle carte à chaque fois, avec ses obstacles.
+    let mut terrains = vec![m.world.terrain.clone()];
+    for _ in 0..3 {
+        m.phase = Phase::RoundOver { winner: None };
+        m.next_round(&cfg);
+        assert!(!m.world.obstacles.is_empty());
+        terrains.push(m.world.terrain.clone());
+    }
+    for (i, a) in terrains.iter().enumerate() {
+        for b in &terrains[i + 1..] {
+            assert_ne!(a, b);
+        }
     }
     // Une autre graine donne une autre carte.
     let other = World::duel(99, &rules.with_map_seed(Some(1235)).config());
     assert_ne!(other.terrain, preview.terrain);
-    // Sans graine choisie, la carte change à chaque manche.
-    let free = Rules::default().config();
-    assert_ne!(World::duel(1, &free).terrain, World::duel(2, &free).terrain);
 }

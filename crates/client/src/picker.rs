@@ -1,6 +1,7 @@
-//! Réglages du salon, rangés par thème : un onglet par sélecteur (la carte,
-//! les options de jeu, les flèches spéciales). On s'y déplace à la souris ou
-//! aux flèches du clavier ; Entrée ou Espace choisit la case en surbrillance.
+//! Réglages du salon sur une seule page : la carte (type et « Nouvelle
+//! carte »), les options de jeu, puis les flèches spéciales, chacune avec son
+//! dessin. On s'y déplace à la souris ou aux flèches du clavier ; Entrée ou
+//! Espace choisit la case en surbrillance.
 //!
 //! Partagé par le salon en ligne et le salon local contre l'IA (mode
 //! développeur) : l'écran reçoit une [`Action`] et l'applique à sa façon
@@ -24,38 +25,9 @@ pub enum Action {
     Button(usize),
 }
 
-/// Les sélecteurs, dans l'ordre des onglets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tab {
-    Map,
-    Options,
-    Arrows,
-}
-
-const TABS: [Tab; 3] = [Tab::Map, Tab::Options, Tab::Arrows];
-
-impl Tab {
-    fn title(self) -> &'static str {
-        match self {
-            Tab::Map => "Carte",
-            Tab::Options => "Options de jeu",
-            Tab::Arrows => "Fleches speciales",
-        }
-    }
-
-    fn category(self) -> Option<Category> {
-        match self {
-            Tab::Map => None,
-            Tab::Options => Some(Category::Options),
-            Tab::Arrows => Some(Category::Arrows),
-        }
-    }
-}
-
 /// Une case qu'on peut viser au clavier ou cliquer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Item {
-    Tab(Tab),
     Map(MapKind),
     NewMap,
     Mechanic(Mechanic),
@@ -69,29 +41,31 @@ struct Placed {
     rect: Rect,
 }
 
-/// Largeur d'un onglet (px).
-const TAB_W: f32 = 270.0;
-const TAB_H: f32 = 46.0;
-/// Écart entre deux cases (px).
-const GAP: f32 = 12.0;
-/// Largeur d'une case d'option ou de flèche (px).
-const CARD_W: f32 = 400.0;
-/// Hauteur d'une case d'option.
-const OPTION_H: f32 = 58.0;
-/// Hauteur d'une case de flèche (avec son dessin).
-const ARROW_H: f32 = 96.0;
-/// Hauteur réservée au contenu des onglets, pour que les boutons du bas ne
-/// sautent pas d'un onglet à l'autre (px).
-const CONTENT_H: f32 = 216.0;
-/// Taille d'une puce de carte.
-const CHIP_W: f32 = 190.0;
-const CHIP_H: f32 = 52.0;
-/// Largeur des boutons du bas.
-const BUTTON_W: f32 = 300.0;
+/// Un titre de partie (« Options de jeu »…) et son ordonnée.
+struct Title {
+    text: &'static str,
+    y: f32,
+}
 
-/// Les sélecteurs du salon, avec la case en surbrillance.
+/// Écart entre deux cases (px).
+const GAP: f32 = 10.0;
+/// Hauteur réservée à un titre de partie (px).
+const TITLE_H: f32 = 24.0;
+/// Puces de carte.
+const CHIP_W: f32 = 170.0;
+const CHIP_H: f32 = 44.0;
+/// Cases d'option (la hauteur est celle de `render::toggle`).
+const OPTION_W: f32 = 400.0;
+const OPTION_H: f32 = 58.0;
+/// Cases de flèche : toutes sur une ligne.
+const ARROW_W: f32 = 196.0;
+const ARROW_H: f32 = 92.0;
+/// Boutons du bas.
+const BUTTON_W: f32 = 300.0;
+const BUTTON_H: f32 = 56.0;
+
+/// Les réglages du salon, avec la case en surbrillance.
 pub struct Picker {
-    tab: Tab,
     /// Case en surbrillance : rang de la ligne, puis de la case dans la ligne.
     row: usize,
     col: usize,
@@ -99,19 +73,14 @@ pub struct Picker {
 
 impl Picker {
     pub fn new() -> Self {
-        Self {
-            tab: Tab::Map,
-            row: 0,
-            col: 0,
-        }
+        Self { row: 0, col: 0 }
     }
 
-    /// Dessine les onglets à partir de `top` (centre des onglets), le
-    /// sélecteur ouvert, puis les `buttons` côte à côte en dessous. Renvoie
-    /// ce qui a été choisi, et l'ordonnée sous les boutons.
+    /// Dessine les réglages à partir de `top`, puis les `buttons` côte à
+    /// côte en dessous. Renvoie ce qui a été choisi, et le bas des boutons.
     pub fn draw(&mut self, rules: &Rules, top: f32, buttons: &[&str]) -> (Option<Action>, f32) {
         let mut action = None;
-        let mut rows = self.layout(rules, top, buttons);
+        let (rows, titles) = layout(rules, top, buttons);
         self.clamp(&rows);
 
         // Clavier : flèches pour se déplacer, Entrée ou Espace pour choisir.
@@ -140,22 +109,12 @@ impl Picker {
             }
         }
         self.clamp(&rows);
-        // Sur la ligne des onglets, se déplacer ouvre l'onglet.
-        if let Some(Placed {
-            item: Item::Tab(t), ..
-        }) = self.focused(&rows)
-        {
-            if t != self.tab {
-                self.tab = t;
-                rows = self.layout(rules, top, buttons);
-            }
-        }
         let activate = is_key_pressed(KeyCode::Enter)
             || is_key_pressed(KeyCode::KpEnter)
             || is_key_pressed(KeyCode::Space);
         if activate {
             if let Some(p) = self.focused(&rows) {
-                action = self.activate(p.item);
+                action = Some(p.item.action());
             }
         }
 
@@ -167,45 +126,38 @@ impl Picker {
                     if p.rect.contains(mouse) {
                         self.row = r;
                         self.col = c;
-                        action = self.activate(p.item);
+                        action = Some(p.item.action());
                     }
                 }
             }
-            // Un onglet cliqué change les cases : on les replace.
-            rows = self.layout(rules, top, buttons);
-            self.clamp(&rows);
         }
 
+        for t in &titles {
+            render::centered_text(t.text, t.y, 20.0, render::QUIET);
+        }
         let focus = self.focused(&rows).map(|p| p.item);
         for p in rows.iter().flatten() {
-            let hover = p.rect.contains(mouse);
-            self.draw_item(p, rules, buttons, hover);
+            draw_item(p, rules, buttons, p.rect.contains(mouse));
             if Some(p.item) == focus {
                 let r = p.rect;
                 draw_rectangle_lines(
-                    r.x - 5.0,
-                    r.y - 5.0,
-                    r.w + 10.0,
-                    r.h + 10.0,
+                    r.x - 4.0,
+                    r.y - 4.0,
+                    r.w + 8.0,
+                    r.h + 8.0,
                     3.0,
                     render::ACCENT,
                 );
             }
         }
-        if self.tab == Tab::Map {
-            self.draw_map_text(rules, &rows);
-        } else if !rows
-            .iter()
-            .flatten()
-            .any(|p| matches!(p.item, Item::Mechanic(_)))
-        {
-            let y = top + TAB_H / 2.0 + GAP + 50.0;
-            render::centered_text(
-                "Rien a choisir ici pour l'instant (en essai : mode developpeur)",
-                y,
-                22.0,
-                render::QUIET,
+        // Sous les cartes : ce que fait la carte choisie.
+        if let Some(chips) = rows.first() {
+            let y = chips[0].rect.bottom() + 20.0;
+            let line = format!(
+                "{}  -  nouvelle carte a chaque manche",
+                rules.map.description()
             );
+            render::centered_text(&line, y, 18.0, render::QUIET);
         }
         let bottom = rows
             .last()
@@ -223,174 +175,138 @@ impl Picker {
         let n = rows.get(self.row).map_or(0, |r| r.len());
         self.col = self.col.min(n.saturating_sub(1));
     }
+}
 
-    fn activate(&mut self, item: Item) -> Option<Action> {
-        match item {
-            Item::Tab(t) => {
-                self.tab = t;
-                None
-            }
-            Item::Map(m) => Some(Action::Map(m)),
-            Item::NewMap => Some(Action::NewMap),
-            Item::Mechanic(m) => Some(Action::Toggle(m)),
-            Item::Button(i) => Some(Action::Button(i)),
+impl Item {
+    fn action(self) -> Action {
+        match self {
+            Item::Map(m) => Action::Map(m),
+            Item::NewMap => Action::NewMap,
+            Item::Mechanic(m) => Action::Toggle(m),
+            Item::Button(i) => Action::Button(i),
         }
     }
+}
 
-    /// Les cases ligne par ligne : onglets, contenu de l'onglet ouvert, boutons.
-    fn layout(&self, rules: &Rules, top: f32, buttons: &[&str]) -> Vec<Vec<Placed>> {
-        let sw = screen_width();
-        let dev = dev::enabled();
-        let mut rows = Vec::new();
-        let tab_w = TAB_W.min((sw - 40.0) / 3.0 - GAP);
+/// Les cases ligne par ligne (cartes, options, flèches, boutons) et les
+/// titres des parties.
+fn layout(rules: &Rules, top: f32, buttons: &[&str]) -> (Vec<Vec<Placed>>, Vec<Title>) {
+    let sw = screen_width();
+    let dev = dev::enabled();
+    let mut rows = Vec::new();
+    let mut titles = Vec::new();
+
+    // Carte : un bouton par type, puis « Nouvelle carte ».
+    let mut chips: Vec<Item> = MapKind::ALL
+        .into_iter()
+        .filter(|m| m.shown(dev, rules.map))
+        .map(Item::Map)
+        .collect();
+    chips.push(Item::NewMap);
+    let chip_w = CHIP_W.min((sw - 40.0) / chips.len() as f32 - GAP);
+    let mut y = top;
+    rows.push(centered_row(chips, chip_w, CHIP_H, y + CHIP_H / 2.0));
+    // La description de la carte passe dessous.
+    y += CHIP_H + 36.0;
+
+    let shown = |category| -> Vec<Item> {
+        Mechanic::ALL
+            .into_iter()
+            .filter(|m| m.category() == category && m.shown(dev, rules))
+            .map(Item::Mechanic)
+            .collect()
+    };
+
+    // Options de jeu : sur trois colonnes au plus.
+    let options = shown(Category::Options);
+    if !options.is_empty() {
+        titles.push(Title {
+            text: "Options de jeu",
+            y: y + 16.0,
+        });
+        y += TITLE_H;
+        let cols = (((sw - 40.0 + GAP) / (OPTION_W + GAP)) as usize).clamp(1, 3);
+        let w = OPTION_W.min((sw - 40.0) / cols as f32 - GAP);
+        let left = sw / 2.0 - (cols as f32 * (w + GAP) - GAP) / 2.0;
+        for chunk in options.chunks(cols) {
+            rows.push(
+                chunk
+                    .iter()
+                    .enumerate()
+                    .map(|(c, &item)| Placed {
+                        item,
+                        rect: Rect::new(left + c as f32 * (w + GAP), y, w, OPTION_H),
+                    })
+                    .collect(),
+            );
+            y += OPTION_H + GAP;
+        }
+        y += 6.0;
+    }
+
+    // Flèches spéciales : toutes sur une ligne, avec leur dessin.
+    let arrows = shown(Category::Arrows);
+    if !arrows.is_empty() {
+        titles.push(Title {
+            text: "Fleches speciales",
+            y: y + 16.0,
+        });
+        y += TITLE_H;
+        let w = ARROW_W.min((sw - 40.0) / arrows.len() as f32 - GAP);
+        rows.push(centered_row(arrows, w, ARROW_H, y + ARROW_H / 2.0));
+        y += ARROW_H + GAP;
+    }
+
+    if !buttons.is_empty() {
+        let y = y + 14.0 + BUTTON_H / 2.0;
         rows.push(centered_row(
-            TABS.iter().map(|&t| Item::Tab(t)).collect(),
-            tab_w,
-            TAB_H,
-            top,
+            (0..buttons.len()).map(Item::Button).collect(),
+            BUTTON_W,
+            BUTTON_H,
+            y,
         ));
-        let first = top + TAB_H / 2.0 + GAP + 14.0;
-        match self.tab.category() {
-            None => {
-                let maps: Vec<Item> = MapKind::ALL
-                    .into_iter()
-                    .filter(|m| m.shown(dev, rules.map))
-                    .map(Item::Map)
-                    .collect();
-                let chip_w = CHIP_W.min((sw - 40.0) / maps.len().max(1) as f32 - GAP);
-                rows.push(centered_row(maps, chip_w, CHIP_H, first + CHIP_H / 2.0));
-                // La description de la carte passe entre les deux lignes.
-                rows.push(centered_row(
-                    vec![Item::NewMap],
-                    BUTTON_W,
-                    CHIP_H,
-                    first + CHIP_H * 1.5 + 84.0,
-                ));
-            }
-            Some(category) => {
-                let shown: Vec<Item> = Mechanic::ALL
-                    .into_iter()
-                    .filter(|m| m.category() == category && m.shown(dev, rules))
-                    .map(Item::Mechanic)
-                    .collect();
-                let h = if category == Category::Arrows {
-                    ARROW_H
-                } else {
-                    OPTION_H
-                };
-                let cols = (((sw - 40.0 + GAP) / (CARD_W + GAP)) as usize).clamp(1, 3);
-                let w = CARD_W.min((sw - 40.0) / cols as f32 - GAP);
-                for (r, chunk) in shown.chunks(cols).enumerate() {
-                    let y = first + h / 2.0 + r as f32 * (h + GAP);
-                    // Les lignes incomplètes restent alignées à gauche des colonnes.
-                    let left = sw / 2.0 - (cols as f32 * (w + GAP) - GAP) / 2.0;
-                    rows.push(
-                        chunk
-                            .iter()
-                            .enumerate()
-                            .map(|(c, &item)| Placed {
-                                item,
-                                rect: Rect::new(left + c as f32 * (w + GAP), y - h / 2.0, w, h),
-                            })
-                            .collect(),
-                    );
-                }
-            }
-        }
-        if !buttons.is_empty() {
-            let content_bottom = rows
-                .iter()
-                .flatten()
-                .map(|p| p.rect.bottom())
-                .fold(first, f32::max);
-            let y = content_bottom.max(first + CONTENT_H) + 24.0 + 28.0;
-            rows.push(centered_row(
-                (0..buttons.len()).map(Item::Button).collect(),
-                BUTTON_W,
-                56.0,
-                y,
-            ));
-        }
-        rows.retain(|r| !r.is_empty());
-        rows
     }
+    (rows, titles)
+}
 
-    fn draw_item(&self, p: &Placed, rules: &Rules, buttons: &[&str], hover: bool) {
-        let r = p.rect;
-        let dev = dev::enabled();
-        match p.item {
-            Item::Tab(t) => {
-                let open = t == self.tab;
-                let count = t
-                    .category()
-                    .map_or(0, |c| rules.enabled().filter(|m| m.category() == c).count());
-                let label = if count > 0 {
-                    format!("{} ({count})", t.title())
-                } else {
-                    t.title().to_string()
-                };
-                draw_rectangle(r.x, r.y, r.w, r.h, card_fill(hover || open));
-                if open {
-                    // Onglet ouvert : bord épais et un soulignement rouge.
-                    draw_rectangle_lines(r.x, r.y, r.w, r.h, 3.0, render::INK);
-                    draw_rectangle(r.x + 3.0, r.bottom() - 9.0, r.w - 6.0, 6.0, render::ACCENT);
-                    centered_label(&label, r, 26.0, render::INK);
-                } else {
-                    draw_rectangle_lines(r.x, r.y, r.w, r.h, 2.0, render::QUIET);
-                    centered_label(&label, r, 24.0, render::QUIET);
-                }
-            }
-            Item::Map(m) => {
-                let on = rules.map == m;
-                card(r, on, hover);
-                let name = match m.level() {
-                    Level::Dev if dev => format!("{} *", m.name()),
-                    _ => m.name().to_string(),
-                };
-                centered_label(
-                    &name,
-                    r,
-                    24.0,
-                    if on { render::ACCENT } else { render::INK },
-                );
-            }
-            Item::NewMap => {
-                card(r, false, hover);
-                centered_label("Nouvelle carte", r, 26.0, render::INK);
-            }
-            Item::Mechanic(m) => {
-                // Dans l'onglet des flèches, « Fleche » est sous-entendu.
+fn draw_item(p: &Placed, rules: &Rules, buttons: &[&str], hover: bool) {
+    let r = p.rect;
+    let dev = dev::enabled();
+    let dev_mark = |level: Level, name: String| match level {
+        Level::Dev if dev => format!("{name} *"),
+        _ => name,
+    };
+    match p.item {
+        Item::Map(m) => {
+            let on = rules.map == m;
+            card(r, on, hover);
+            let name = dev_mark(m.level(), m.name().to_string());
+            centered_label(
+                &name,
+                r,
+                21.0,
+                if on { render::ACCENT } else { render::INK },
+            );
+        }
+        Item::NewMap => {
+            card(r, false, hover);
+            centered_label("Nouvelle carte", r, 21.0, render::INK);
+        }
+        Item::Mechanic(m) => {
+            let on = rules.is_on(m);
+            if m.category() == Category::Arrows {
+                // Sous le titre « Fleches speciales », « Fleche » est sous-entendu.
                 let short = capitalized(m.name().strip_prefix("Fleche ").unwrap_or(m.name()));
-                let name = match m.level() {
-                    Level::Dev if dev => format!("{short} *"),
-                    _ => short,
-                };
-                let on = rules.is_on(m);
-                if m.category() == Category::Arrows {
-                    arrow_card(m, &name, on, r, hover);
-                } else {
-                    render::toggle(&name, m.description(), on, r.center(), r.w);
-                }
-            }
-            Item::Button(i) => {
-                card(p.rect, false, hover);
-                centered_label(buttons.get(i).copied().unwrap_or(""), r, 30.0, render::INK);
+                arrow_card(m, &dev_mark(m.level(), short), on, r, hover);
+            } else {
+                let name = dev_mark(m.level(), m.name().to_string());
+                render::toggle(&name, m.description(), on, r.center(), r.w);
             }
         }
-    }
-
-    /// Onglet Carte : la description de la carte et son numéro.
-    fn draw_map_text(&self, rules: &Rules, rows: &[Vec<Placed>]) {
-        let Some(chips) = rows.get(1) else {
-            return;
-        };
-        let y = chips[0].rect.bottom() + 30.0;
-        render::centered_text(rules.map.description(), y, 22.0, render::QUIET);
-        let line = match rules.map_seed {
-            Some(seed) => format!("Carte {seed}, la meme a chaque manche"),
-            None => "Une nouvelle carte a chaque manche".to_string(),
-        };
-        render::centered_text(&line, y + 28.0, 20.0, render::QUIET);
+        Item::Button(i) => {
+            card(r, false, hover);
+            centered_label(buttons.get(i).copied().unwrap_or(""), r, 30.0, render::INK);
+        }
     }
 }
 
@@ -460,30 +376,32 @@ fn centered_label(label: &str, r: Rect, size: f32, color: Color) {
     );
 }
 
-/// Case d'une flèche spéciale : son dessin à gauche, nom, explication et
-/// OUI / NON à droite.
+/// Case d'une flèche spéciale : son dessin en haut, le nom dessous, et
+/// une case à cocher dans le coin.
 fn arrow_card(m: Mechanic, name: &str, on: bool, r: Rect, hover: bool) {
     card(r, on, hover);
-    let icon = r.h - 16.0;
-    let ic = vec2(r.x + 12.0 + icon / 2.0 + 8.0, r.center().y);
+    let icon = (r.h - 34.0).min(r.w * 0.5);
+    let ic = vec2(r.center().x - 6.0, r.y + 6.0 + icon / 2.0);
     match m.arrow_kind() {
         Some(kind) => render::arrow_icon(kind, ic, icon),
         None => render::balloon_icon(ic, icon),
     }
-    let tx = r.x + icon + 40.0;
-    render::text(name, tx, r.center().y - 8.0, 26.0, render::INK);
+    let mut size = 21.0;
+    while size > 14.0 && render::measure(name, size).width > r.w - 12.0 {
+        size -= 1.0;
+    }
+    let mw = render::measure(name, size);
     render::text(
-        m.description(),
-        tx,
-        r.center().y + 18.0,
-        17.0,
-        render::QUIET,
+        name,
+        r.center().x - mw.width / 2.0,
+        r.bottom() - 10.0,
+        size,
+        if on { render::ACCENT } else { render::INK },
     );
-    // Case à cocher dans le coin, comme les options.
-    let size = 24.0;
-    let (bx, by) = (r.x + r.w - size - 14.0, r.y + 14.0);
-    draw_rectangle_lines(bx, by, size, size, 2.0, render::INK);
+    let b = 20.0;
+    let (bx, by) = (r.right() - b - 8.0, r.y + 8.0);
+    draw_rectangle_lines(bx, by, b, b, 2.0, render::INK);
     if on {
-        draw_rectangle(bx + 5.0, by + 5.0, size - 10.0, size - 10.0, render::ACCENT);
+        draw_rectangle(bx + 4.0, by + 4.0, b - 8.0, b - 8.0, render::ACCENT);
     }
 }

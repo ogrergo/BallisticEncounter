@@ -73,9 +73,10 @@ pub struct Config {
     /// d'aperçu. La jauge de force s'affiche toujours avec.
     pub short_preview: f32,
 
-    /// Graine de la carte choisie dans le salon : terrain, places des archers
-    /// et obstacles en viennent, la même carte à chaque manche. `None` : une
-    /// nouvelle carte à chaque manche (graine de la manche).
+    /// Graine de la carte choisie dans le salon : le terrain, les places des
+    /// archers et les obstacles de la première manche en viennent (les
+    /// manches suivantes ont chacune une nouvelle carte, voir
+    /// `Match::next_round`). `None` : carte tirée de la graine de la manche.
     pub map_seed: Option<u64>,
 
     /// Nombre d'archers dans un match (2 à 4).

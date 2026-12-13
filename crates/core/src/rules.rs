@@ -120,7 +120,7 @@ impl Mechanic {
     /// Une ligne d'explication, affichée sous le nom.
     pub fn description(self) -> &'static str {
         match self {
-            Mechanic::Wind => "Change de force et de sens a chaque tour",
+            Mechanic::Wind => "Change a chaque tour",
             Mechanic::RockBounce => "Les fleches rebondissent sur la roche",
             Mechanic::Obstacles => "Rochers, murs et arbres",
             Mechanic::SuddenDeath => "1 PV : premiere touche gagne",
@@ -140,9 +140,8 @@ impl Mechanic {
     /// Pour valider une mécanique, la passer en [`Level::Public`] ici.
     pub fn level(self) -> Level {
         match self {
-            Mechanic::Wind | Mechanic::SuddenDeath => Level::Public,
+            Mechanic::Wind | Mechanic::SuddenDeath | Mechanic::Obstacles => Level::Public,
             Mechanic::RockBounce
-            | Mechanic::Obstacles
             | Mechanic::DoubleShot
             | Mechanic::HeavyArrow
             | Mechanic::ExplosiveArrow

@@ -356,7 +356,7 @@ fn draw_room(net: &Net, code: Option<&str>, room: &RoomState, picker: &mut Picke
         (false, true) => &["Annuler"],
         (false, false) => &["Pret !"],
     };
-    let (action, bottom) = picker.draw(&room.rules, top + 84.0, buttons);
+    let (action, bottom) = picker.draw(&room.rules, top + 62.0, buttons);
     match action {
         Some(Action::Map(map)) => net.send(&ClientMsg::SetMap {
             id: map.id().to_string(),
