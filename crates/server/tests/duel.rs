@@ -506,7 +506,9 @@ async fn play_until_over(a: &mut Ws, b: &mut Ws, seed: u64, cfg: &Config) {
 /// et les mécaniques, puis un nouveau match part avec ces réglages.
 #[tokio::test]
 async fn back_to_room_between_matches() {
-    let url = server(300).await;
+    // Chrono assez long pour que A calcule son tir (`best_shot`, lent en
+    // debug sur une machine de CI chargée) avant qu'il expire.
+    let url = server(1000).await;
     let (mut a, mut b, seed) = pair(&url).await;
     // Pas de retour au salon en plein match.
     send(&mut b, ClientMsg::BackToRoom).await;
@@ -540,7 +542,9 @@ async fn back_to_room_between_matches() {
 /// de le voir fermer.
 #[tokio::test]
 async fn leaving_after_the_match_keeps_the_room() {
-    let url = server(300).await;
+    // Chrono assez long pour que A calcule son tir (`best_shot`, lent en
+    // debug sur une machine de CI chargée) avant qu'il expire.
+    let url = server(1000).await;
     let (mut a, mut b, seed) = pair(&url).await;
     play_until_over(&mut a, &mut b, seed, &played(Rules::default()).config()).await;
     drop(b);
