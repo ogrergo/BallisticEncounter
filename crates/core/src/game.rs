@@ -133,7 +133,13 @@ impl Match {
         if let Phase::RoundOver { .. } = self.phase {
             self.round += 1;
             self.turn = 0;
-            self.world = World::duel(round_seed(self.seed, self.round), cfg);
+            // La carte choisie dans le salon ne sert qu'à la première manche :
+            // ensuite, une nouvelle carte à chaque manche.
+            let fresh = Config {
+                map_seed: None,
+                ..cfg.clone()
+            };
+            self.world = World::duel(round_seed(self.seed, self.round), &fresh);
             self.shots = vec![None; self.players()];
             self.prep_ticks = 0;
             self.phase = Phase::Preparing;

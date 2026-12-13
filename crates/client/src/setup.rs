@@ -34,7 +34,7 @@ pub fn draw(rules: &mut Rules, picker: &mut Picker) -> SetupOutcome {
         34.0,
         render::INK,
     );
-    let (action, _) = picker.draw(rules, top + 60.0, &["Jouer", "Retour"]);
+    let (action, _) = picker.draw(rules, top + 30.0, &["Jouer", "Retour"]);
     match action {
         Some(Action::Map(map)) => rules.map = map,
         Some(Action::NewMap) => rules.map_seed = Some(new_map_seed()),
