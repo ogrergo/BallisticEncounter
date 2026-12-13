@@ -1,7 +1,7 @@
 use crate::bodies::{self, Body, Gravity, VOID_DEPTH};
 use crate::geom::{
-    closest_on_segment, closest_points, segment_aabb, segment_circle, segment_distance,
-    segment_segment,
+    closest_on_segment, closest_points, segment_aabb, segment_aabb_hit, segment_circle,
+    segment_distance, segment_segment,
 };
 use crate::{Aabb, Config, MapKind, Obb, Rng, Terrain, Vec2, CUBE_HEIGHT, CUBE_WALL};
 
@@ -1243,17 +1243,44 @@ impl World {
             let falling = old.state == ArrowState::Falling;
             let impact = self.first_impact(i, old.pos, new_pos, cfg);
 
-            if falling && old.spin != 0.0 {
-                // Une flèche qui tournoie peut toucher le sol par l'empennage :
-                // elle se couche alors sur le sol.
+            if falling {
+                // Une flèche qui tombe est une tige entière, pas seulement une
+                // pointe : son empennage peut toucher le sol (elle s'y couche),
+                // et son empennage ou son fût peuvent taper un obstacle (elle
+                // repart alors comme sur la pierre).
+                let angle1 = old.angle + old.spin * cfg.dt;
                 let tail0 = old.tail(cfg);
-                let tail1 =
-                    new_pos - Vec2::from_angle(old.angle + old.spin * cfg.dt) * cfg.arrow_length;
-                if let Some((tt, n)) = self.ground_hit(tail0, tail1) {
+                let tail1 = new_pos - Vec2::from_angle(angle1) * cfg.arrow_length;
+                let mut body: Option<(f32, Vec2, Vec2, bool)> = None;
+                let mut consider = |hit: (f32, Vec2, Vec2, bool)| {
+                    if body.is_none_or(|b| hit.0 < b.0) {
+                        body = Some(hit);
+                    }
+                };
+                // Un empennage parti de sous le sol en ressort sans s'y coucher.
+                if !self.underground(tail0) {
+                    if let Some((t, n)) = self.ground_hit(tail0, tail1) {
+                        consider((t, tail0.lerp(tail1, t), n, true));
+                    }
+                }
+                if let Some((t, n)) = self.tail_obstacle_hit(tail0, tail1) {
+                    consider((t, tail0.lerp(tail1, t), n, false));
+                }
+                if let Some((t, at, n)) = self.shaft_corner_hit(&old, new_pos, angle1, cfg) {
+                    consider((t, at, n, false));
+                }
+                if let Some((tt, at, n, on_ground)) = body {
                     if impact.is_none_or(|(t, _)| tt < t) {
-                        let at = tail0.lerp(tail1, tt);
-                        self.lay_flat(i, at, n, cfg);
-                        events.push(Event::HitGround { arrow: i, at });
+                        let tip = old.pos.lerp(new_pos, tt);
+                        let angle = old.angle + old.spin * cfg.dt * tt;
+                        if on_ground {
+                            self.lay_flat(i, at, n, cfg);
+                            events.push(Event::HitGround { arrow: i, at });
+                        } else if self.knock(i, vel, tip, angle, at, n, cfg) {
+                            events.push(Event::Knock { arrow: i, at });
+                        } else {
+                            events.push(Event::HitObstacle { arrow: i, at });
+                        }
                         continue;
                     }
                 }
@@ -1269,7 +1296,12 @@ impl World {
                     }
                     if let Hit::Obstacle(n, look) = hit {
                         if look.material() == Material::Stone {
-                            if self.knock(i, vel, at, n, cfg) {
+                            let angle = if falling {
+                                old.angle + old.spin * cfg.dt * t
+                            } else {
+                                vel.angle()
+                            };
+                            if self.knock(i, vel, at, angle, at, n, cfg) {
                                 events.push(Event::Knock { arrow: i, at });
                                 if old.kind == ArrowKind::Explosive {
                                     // L'explosive éclate au contact de la pierre.
@@ -1466,21 +1498,30 @@ impl World {
         contact
     }
 
-    /// La flèche `i` tape en `at` contre une pierre de normale `n` : la
-    /// pierre ne bouge pas, la flèche est une tige rigide (même modèle que
-    /// [`World::arrows_bounce_off`], avec une masse infinie en face).
-    /// L'impulsion au point de contact la renvoie, le frottement la fait
-    /// tournoyer, puis elle retombe (état `Falling`). Renvoie faux si elle
-    /// arrive trop lentement ou a déjà trop tapé : elle se pose alors contre
-    /// la pierre.
-    fn knock(&mut self, i: usize, vel: Vec2, at: Vec2, normal: Vec2, cfg: &Config) -> bool {
+    /// La flèche `i` tape contre une pierre de normale `normal`, au point
+    /// `contact` (sa pointe ou son empennage) ; à cet instant sa pointe est en
+    /// `tip` et son orientation vaut `angle`. La pierre ne bouge pas, la flèche
+    /// est une tige rigide (même modèle que [`World::arrows_bounce_off`], avec
+    /// une masse infinie en face). L'impulsion au point de contact la renvoie,
+    /// le frottement la fait tournoyer, puis elle retombe (état `Falling`).
+    /// Renvoie faux si elle arrive trop lentement ou a déjà trop tapé : elle
+    /// se pose alors contre la pierre.
+    #[allow(clippy::too_many_arguments)]
+    fn knock(
+        &mut self,
+        i: usize,
+        vel: Vec2,
+        tip: Vec2,
+        angle: f32,
+        contact: Vec2,
+        normal: Vec2,
+        cfg: &Config,
+    ) -> bool {
         let mut a = self.arrows[i];
-        // Au contact, la flèche suit sa vitesse si elle volait.
-        if a.state == ArrowState::Flying {
-            a.angle = vel.angle();
-        }
+        a.pos = tip;
+        a.angle = angle;
         a.vel = vel;
-        let r = at - a.center(cfg);
+        let r = contact - a.center(cfg);
         let rel = a.vel + r.perp() * a.spin;
         // La normale fait face à la flèche.
         let n = if rel.dot(normal) > 0.0 {
@@ -1490,7 +1531,7 @@ impl World {
         };
         let approach = -rel.dot(n);
         if a.bounces >= STONE_MAX_KNOCKS || approach < STONE_REST_SPEED {
-            self.rest_against(i, a.angle, at, n, cfg);
+            self.rest_against(i, angle, tip, contact, n, cfg);
             return false;
         }
         let m = a.mass();
@@ -1502,7 +1543,8 @@ impl World {
         let p = n * jn + t * jt;
         a.vel += p * (1.0 / m);
         a.spin = (a.spin + r.cross(p) / inertia).clamp(-MAX_SPIN, MAX_SPIN);
-        a.pos = at + n * 0.05;
+        // Toute la flèche s'écarte un peu de la pierre.
+        a.pos = tip + n * 0.05;
         a.state = ArrowState::Falling;
         a.bounces += 1;
         // Après le choc, elle peut toucher son propre tireur.
@@ -1512,9 +1554,17 @@ impl World {
     }
 
     /// Pose la flèche `i`, à bout de course, contre une pierre de normale `n`
-    /// touchée en `at` : couchée dessus si c'est le dessus, sinon appuyée
-    /// contre la paroi, pointe contre la pierre.
-    fn rest_against(&mut self, i: usize, angle: f32, at: Vec2, n: Vec2, cfg: &Config) {
+    /// touchée en `contact` (sa pointe étant en `tip`) : couchée dessus si
+    /// c'est le dessus, sinon appuyée contre la paroi.
+    fn rest_against(
+        &mut self,
+        i: usize,
+        angle: f32,
+        tip: Vec2,
+        contact: Vec2,
+        n: Vec2,
+        cfg: &Config,
+    ) {
         let arrow = &mut self.arrows[i];
         if n.y > 0.5 {
             let dir = Vec2::from_angle(angle);
@@ -1523,15 +1573,74 @@ impl World {
             } else {
                 -n.perp()
             };
-            arrow.pos = at + n * 0.03 + along * (cfg.arrow_length * 0.5);
+            arrow.pos = contact + n * 0.03 + along * (cfg.arrow_length * 0.5);
             arrow.angle = along.angle();
         } else {
-            arrow.pos = at + n * 0.03;
+            arrow.pos = tip + n * 0.03;
             arrow.angle = angle;
         }
         arrow.vel = Vec2::ZERO;
         arrow.spin = 0.0;
         arrow.state = ArrowState::Stuck;
+    }
+
+    /// Premier obstacle touché par l'empennage d'une flèche qui tombe, sur le
+    /// trajet [p0, p1] : instant (entre 0 et 1), normale et aspect. Un
+    /// empennage qui part de l'intérieur d'un obstacle n'y tape pas : il en
+    /// sort.
+    fn tail_obstacle_hit(&self, p0: Vec2, p1: Vec2) -> Option<(f32, Vec2)> {
+        self.obstacles
+            .iter()
+            .filter(|o| !o.aabb.contains(p0))
+            .filter_map(|o| segment_aabb_hit(p0, p1, &o.aabb))
+            .reduce(|x, y| if y.0 < x.0 { y } else { x })
+    }
+
+    /// Premier coin d'obstacle qui traverse le fût d'une flèche qui tombe,
+    /// entre sa pose actuelle et sa pose suivante (pointe en `tip1`,
+    /// orientation `angle1`) : instant (entre 0 et 1), point de contact et
+    /// normale (perpendiculaire au fût, du coin vers la flèche). Sans ce
+    /// test, une flèche couchée qui tombe sur l'arête d'un rocher la
+    /// traverserait, car ni sa pointe ni son empennage ne la touchent.
+    fn shaft_corner_hit(
+        &self,
+        old: &Arrow,
+        tip1: Vec2,
+        angle1: f32,
+        cfg: &Config,
+    ) -> Option<(f32, Vec2, Vec2)> {
+        let len = cfg.arrow_length;
+        let (d0, d1) = (Vec2::from_angle(old.angle), Vec2::from_angle(angle1));
+        let (tail0, tail1) = (old.pos - d0 * len, tip1 - d1 * len);
+        let mut best: Option<(f32, Vec2, Vec2)> = None;
+        for o in &self.obstacles {
+            let b = o.aabb;
+            for c in [
+                b.min,
+                b.max,
+                Vec2::new(b.min.x, b.max.y),
+                Vec2::new(b.max.x, b.min.y),
+            ] {
+                let (s0, s1) = (d0.cross(c - tail0), d1.cross(c - tail1));
+                if s0 == 0.0 || s0 * s1 > 0.0 {
+                    continue;
+                }
+                let t = s0 / (s0 - s1);
+                // Pose de la flèche à cet instant : le coin doit être sur le
+                // fût, pas au-delà des bouts (testés à part).
+                let d = Vec2::from_angle(old.angle + old.spin * cfg.dt * t);
+                let tail = old.pos.lerp(tip1, t) - d * len;
+                let along = (c - tail).dot(d);
+                if along <= 0.0 || along >= len || d.cross(c - tail).abs() > 0.05 {
+                    continue;
+                }
+                if best.is_none_or(|(bt, ..)| t < bt) {
+                    let n = if s0 > 0.0 { -d.perp() } else { d.perp() };
+                    best = Some((t, c, n));
+                }
+            }
+        }
+        best
     }
 
     /// Premier point (entre 0 et 1) où le segment [p0, p1] croise le sol ou
@@ -1542,6 +1651,15 @@ impl World {
             .filter_map(|(a, b)| segment_segment(p0, p1, a, b).map(|t| (t, ground_normal(a, b))))
             .chain(self.bodies.iter().filter_map(|b| b.hit(p0, p1)))
             .reduce(|x, y| if y.0 < x.0 { y } else { x })
+    }
+
+    /// Vrai si `p` est sous le sol ou dans un corps solide.
+    fn underground(&self, p: Vec2) -> bool {
+        if self.bodies.is_empty() {
+            p.y < self.terrain.height_at(p.x)
+        } else {
+            self.bodies.iter().any(|b| b.contains(p))
+        }
     }
 
     /// Couche la flèche `i` sur le sol, à plat, là où se trouve son milieu.
@@ -1763,8 +1881,8 @@ impl World {
             }
         }
         for o in &self.obstacles {
-            if let Some(t) = segment_aabb(p0, p1, &o.aabb) {
-                consider(t, Hit::Obstacle(o.aabb.normal_at(p0.lerp(p1, t)), o.look));
+            if let Some((t, n)) = segment_aabb_hit(p0, p1, &o.aabb) {
+                consider(t, Hit::Obstacle(n, o.look));
             }
         }
         let arrow = &self.arrows[me];

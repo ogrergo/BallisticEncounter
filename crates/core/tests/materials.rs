@@ -102,3 +102,96 @@ fn arrow_plants_in_wood() {
     assert_eq!(a.state, ArrowState::Stuck);
     assert!((a.pos.x - 25.0).abs() < 0.2, "{a:?}");
 }
+
+/// Le fût de la flèche est-il dans la pierre (au-delà de 5 cm du bord) ?
+fn shaft_in_stone(a: &ballistic_core::Arrow, stone: &Aabb, cfg: &Config) -> bool {
+    let inner = Aabb {
+        min: stone.min + Vec2::new(0.05, 0.05),
+        max: stone.max - Vec2::new(0.05, 0.05),
+    };
+    let tail = a.tail(cfg);
+    (0..=10).any(|k| inner.contains(tail.lerp(a.pos, k as f32 / 10.0)))
+}
+
+/// Tirs en cloche sur le dessus d'un rocher bas : la flèche tape de la
+/// pointe, bascule, tape de l'empennage et repart. Tout son fût reste hors
+/// de la pierre : avant, seule la pointe touchait, et le reste de la flèche
+/// passait à travers le rocher en tournoyant.
+#[test]
+fn lobbed_arrow_never_goes_through_a_rock() {
+    let cfg = Config::default();
+    let stone = Aabb {
+        min: Vec2::new(25.0, -0.3),
+        max: Vec2::new(28.0, 1.5),
+    };
+    let mut lobs = 0;
+    for ai in 0..20 {
+        for pi in 0..20 {
+            let mut w = World::duel_on(0, Terrain::flat(&cfg, 0.0), 10.0, 40.0, &cfg);
+            w.obstacles.push(Obstacle {
+                aabb: stone,
+                look: ObstacleLook::Rock,
+            });
+            let shot = Shot {
+                angle: 0.9 + ai as f32 * 0.03,
+                power: 0.18 + pi as f32 * 0.01,
+            };
+            w.launch(0, shot, &cfg);
+            let mut knocks = 0;
+            for _ in 0..60 * 20 {
+                let events = w.step(&cfg);
+                knocks += events
+                    .iter()
+                    .filter(|e| matches!(e, Event::Knock { .. }))
+                    .count();
+                let a = w.arrows[0];
+                assert!(
+                    a.state == ArrowState::Gone || !shaft_in_stone(&a, &stone, &cfg),
+                    "{shot:?} : fût dans la pierre {a:?}"
+                );
+                if w.is_idle() {
+                    break;
+                }
+            }
+            if knocks > 0 {
+                lobs += 1;
+            }
+        }
+    }
+    assert!(lobs > 20, "trop peu de tirs sur le rocher : {lobs}");
+}
+
+/// Une flèche qui tombe à plat sur l'arête d'un rocher tape dessus par le
+/// milieu de son fût, au lieu de la traverser.
+#[test]
+fn flat_falling_arrow_hits_rock_edge_with_its_shaft() {
+    let cfg = Config::default();
+    let mut w = duel_with(ObstacleLook::Rock, &cfg);
+    // Pointe à droite de l'arête (25, 5), empennage à gauche : ni l'une ni
+    // l'autre ne touche le dessus du rocher.
+    w.arrows.push(ballistic_core::Arrow {
+        pos: Vec2::new(25.5, 6.0),
+        vel: Vec2::new(0.0, -6.0),
+        angle: 0.0,
+        state: ArrowState::Falling,
+        owner: 0,
+        armed: true,
+        in_archer: None,
+        kind: ballistic_core::ArrowKind::Normal,
+        bounces: 0,
+        spin: 0.0,
+        age: 0,
+    });
+    let mut knocked = false;
+    for _ in 0..60 * 5 {
+        let events = w.step(&cfg);
+        knocked |= events.iter().any(|e| matches!(e, Event::Knock { .. }));
+        if w.is_idle() {
+            break;
+        }
+    }
+    assert!(knocked, "la flèche doit taper l'arête");
+    let a = w.arrows[0];
+    let stone = w.obstacles[0].aabb;
+    assert!(!shaft_in_stone(&a, &stone, &cfg), "{a:?}");
+}

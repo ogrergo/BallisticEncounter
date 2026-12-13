@@ -321,6 +321,44 @@ pub fn segment_aabb(p0: Vec2, p1: Vec2, b: &Aabb) -> Option<f32> {
     Some(t_min)
 }
 
+/// Comme [`segment_aabb`], avec la normale de la face par laquelle le
+/// segment entre dans la boîte. Sur un coin, c'est la face réellement
+/// traversée, pas la plus proche du point (qui peut être l'autre).
+pub fn segment_aabb_hit(p0: Vec2, p1: Vec2, b: &Aabb) -> Option<(f32, Vec2)> {
+    let d = p1 - p0;
+    let mut t_min = 0.0_f32;
+    let mut t_max = 1.0_f32;
+    let mut normal = None;
+    for (p, dir, lo, hi, axis) in [
+        (p0.x, d.x, b.min.x, b.max.x, Vec2::new(1.0, 0.0)),
+        (p0.y, d.y, b.min.y, b.max.y, Vec2::new(0.0, 1.0)),
+    ] {
+        if dir == 0.0 {
+            if p < lo || p > hi {
+                return None;
+            }
+        } else {
+            let (t0, t1) = ((lo - p) / dir, (hi - p) / dir);
+            // Le segment entre par la face basse s'il avance vers le haut.
+            let (enter, exit, n) = if dir > 0.0 {
+                (t0, t1, -axis)
+            } else {
+                (t1, t0, axis)
+            };
+            if enter > t_min {
+                t_min = enter;
+                normal = Some(n);
+            }
+            t_max = t_max.min(exit);
+            if t_min > t_max {
+                return None;
+            }
+        }
+    }
+    let n = normal.unwrap_or_else(|| b.normal_at(p0));
+    Some((t_min, n))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
