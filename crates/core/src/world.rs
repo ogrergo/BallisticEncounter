@@ -1080,8 +1080,9 @@ impl World {
         }
         let mut events = Vec::new();
         let mut step = 0u32;
-        // Garde-fou : une flèche finit toujours au sol ou hors map bien avant.
-        while !self.is_idle() && step < 60 * 60 {
+        // Garde-fou : une flèche finit toujours au sol, hors map ou au bout
+        // de `max_flight` (60 s) bien avant.
+        while !self.is_idle() && step < 60 * 90 {
             step += 1;
             events.extend(self.step(cfg).into_iter().map(|e| (step, e)));
         }

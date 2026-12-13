@@ -10,7 +10,11 @@ pub struct Flight {
     prev: Vec<Arrow>,
     /// Trajet de chaque flèche tirée pendant ce tour.
     pub trails: Vec<(usize, Vec<V>)>,
-    /// Temps de simulation en retard sur l'affichage (s).
+    /// Temps d'affichage depuis le tir (s).
+    shown: f32,
+    /// Pas simulés depuis le tir.
+    ticks: u32,
+    /// Temps simulé à montrer, en avance sur `ticks` (s) : sert à interpoler.
     accumulator: f32,
 }
 
@@ -21,6 +25,8 @@ impl Flight {
             world,
             prev,
             trails: Vec::new(),
+            shown: 0.0,
+            ticks: 0,
             accumulator: 0.0,
         }
     }
@@ -34,6 +40,12 @@ impl Flight {
         for i in known..self.world.arrows.len() {
             self.trails.push((i, vec![self.world.arrows[i].pos]));
         }
+        self.restart_clock();
+    }
+
+    fn restart_clock(&mut self) {
+        self.shown = 0.0;
+        self.ticks = 0;
         self.accumulator = 0.0;
     }
 
@@ -44,10 +56,14 @@ impl Flight {
     /// Avance la simulation du temps écoulé. Renvoie les événements survenus.
     pub fn update(&mut self, frame_dt: f32, cfg: &Config) -> Vec<Event> {
         let mut events = Vec::new();
-        // Pas fixe : la simulation ne dépend pas du nombre d'images par seconde.
-        self.accumulator += (frame_dt * timing::FLIGHT_TIME_SCALE).min(0.25);
+        // Pas fixe : la simulation ne dépend pas du nombre d'images par
+        // seconde. La lecture accélère sur les longs vols (voir `timing`).
+        self.shown += frame_dt.min(0.25);
+        let target = timing::flight_sim_at(self.shown);
+        self.accumulator = target - self.ticks as f32 * cfg.dt;
         while self.accumulator >= cfg.dt && !self.world.is_idle() {
             self.accumulator -= cfg.dt;
+            self.ticks += 1;
             self.prev.clone_from(&self.world.arrows);
             let known = self.world.arrows.len();
             events.extend(self.world.step(cfg));
@@ -64,7 +80,7 @@ impl Flight {
         }
         if self.world.is_idle() {
             self.prev.clone_from(&self.world.arrows);
-            self.accumulator = 0.0;
+            self.restart_clock();
         }
         events
     }
@@ -108,7 +124,7 @@ impl Flight {
     pub fn sync(&mut self, world: World) {
         self.prev = world.arrows.clone();
         self.world = world;
-        self.accumulator = 0.0;
+        self.restart_clock();
     }
 
     /// Repart d'un monde vierge de trace (nouvelle carte ou flèches retirées).

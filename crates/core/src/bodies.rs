@@ -54,8 +54,9 @@ pub const VOID_DEPTH: f32 = 10_000.0;
 const PLANET_SURFACE_G: f32 = 2.5;
 /// Durée de vol au plus sur les planètes et le monde carré (s) : garde-fou
 /// pour qu'une flèche en orbite stable, qui reste à l'écran, n'empêche pas le
-/// tour de finir. Bien plus long que la plupart des orbites.
-pub const MAX_FLIGHT: f32 = 30.0;
+/// tour de finir. Les clients accélèrent la lecture après 10 s de vol
+/// (`timing::FAST_AFTER`), donc une minute de vol s'affiche en moins de 15 s.
+pub const MAX_FLIGHT: f32 = 60.0;
 /// Âge (s) à partir duquel une flèche sortie de la vue est perdue : avant,
 /// elle a le temps de revenir (tir en cloche, orbite large).
 pub const OLD_FLIGHT: f32 = 6.0;
