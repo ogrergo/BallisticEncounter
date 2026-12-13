@@ -9,7 +9,7 @@ fn cfg_for(map: MapKind, players: usize) -> Config {
 }
 
 fn run(world: &mut World, cfg: &Config) {
-    for _ in 0..60 * 30 {
+    for _ in 0..60 * 40 {
         if world.is_idle() {
             return;
         }
@@ -167,11 +167,12 @@ fn the_ai_can_hit_on_the_new_maps() {
 }
 
 #[test]
-fn arrows_can_orbit_a_planet_but_get_lost_in_the_end() {
+fn arrows_orbit_as_long_as_they_stay_in_view() {
     let cfg = cfg_for(MapKind::Planets, 2);
     let mut longest = 0;
     for seed in 0..10 {
         let w = World::duel(seed, &cfg);
+        let (view, max) = (w.view.expect("vue"), w.max_flight.expect("garde-fou"));
         for a in 0..36 {
             for p in 0..=10 {
                 let mut w = w.clone();
@@ -181,12 +182,19 @@ fn arrows_can_orbit_a_planet_but_get_lost_in_the_end() {
                 };
                 w.fire(0, shot, &cfg);
                 run(&mut w, &cfg);
-                longest = longest.max(w.arrows[0].age);
+                let arrow = &w.arrows[0];
+                longest = longest.max(arrow.age);
+                // Une flèche perdue avant le garde-fou était hors de la vue.
+                if arrow.state == ArrowState::Gone && arrow.age < max {
+                    assert!(arrow.age >= w.old_flight || !w.bounds.unwrap().contains(arrow.pos));
+                    assert!(!view.contains(arrow.pos), "seed {seed} tir {a} {p}");
+                }
             }
         }
     }
-    // Certaines flèches tournent jusqu'à la durée de vol maximale.
-    assert_eq!(Some(longest), World::duel(0, &cfg).max_flight);
+    // Certaines flèches restent en vue plus longtemps que l'ancienne limite
+    // de 12 s.
+    assert!(longest as f32 * cfg.dt > 12.0, "{longest}");
 }
 
 #[test]

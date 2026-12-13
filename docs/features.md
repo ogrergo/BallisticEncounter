@@ -92,7 +92,7 @@ bords de l'écran (voir « Cartes : comment ça marche » plus bas).
 | Montagne | Option du salon (développeur) | ✅ Implémenté | S | Une haute montagne entre chaque paire d'archers voisins : il faut tirer en cloche. |
 | Cube (boîte fermée) | Option du salon (développeur) | ✅ Implémenté | S | Sol plat, deux murs et un plafond à 22 m : les flèches y rebondissent (4 rebonds au plus), on ne peut plus tirer en cloche très haut. |
 | Monde carré | Option du salon (développeur) | ✅ Implémenté | L | Les archers sont sur les faces d'un gros carré de 40 m, la gravité tire vers la face la plus proche (vers le coin au-delà d'un coin) : on tire « par-dessus le coin ». En duel, même face ou faces voisines (d'une face à l'opposée, aucune flèche ne fait le tour). |
-| Carte « planètes » | Option du salon (développeur) | ✅ Implémenté | L | Chaque archer sur sa planète, plus de petites planètes entre eux ; chaque planète attire les flèches (en 1/r²). Une flèche lente retombe ou se met en orbite, une rapide s'échappe en se courbant ; au bout de 12 s de vol, elle est perdue. |
+| Carte « planètes » | Option du salon (développeur) | ✅ Implémenté | L | Chaque archer sur sa planète, plus de petites planètes entre eux ; chaque planète attire les flèches (en 1/r²). Une flèche lente retombe ou se met en orbite, une rapide s'échappe en se courbant. Une flèche reste tant qu'elle est en vue (vue de la carte élargie de 16 m) ; elle n'est perdue que si elle en sort après 6 s de vol, ou au bout de 30 s (garde-fou pour les orbites stables). |
 | Terrain torique (sans bord) | À décider | 💡 Idée | M | Une flèche qui sort à droite réapparaît à gauche (et inversement), comme si le terrain était infini. |
 | Plateformes | À décider | 💡 Idée | M | Plateformes en l'air que les flèches ne peuvent pas traverser ; les archers peuvent être posés dessus. |
 | Canyon | À décider | 💡 Idée | S | Deux falaises séparées par un gouffre : une flèche trop courte tombe dans le vide. |
@@ -191,7 +191,7 @@ contre l'IA a aussi les flèches.
 | Collines | Collines au hasard à chaque manche (carte par défaut). |
 | Montagne | Une montagne entre chaque paire d'archers voisins. |
 | Cube | Sol plat, murs et plafond : les flèches y rebondissent. |
-| Planètes | Archers sur des planètes qui attirent les flèches (orbites possibles, 12 s de vol au plus). |
+| Planètes | Archers sur des planètes qui attirent les flèches (orbites possibles ; une flèche reste tant qu'elle est en vue, 30 s de vol au plus). |
 | Monde carré | Archers sur les faces d'un carré, gravité vers la face la plus proche. |
 | Îles flottantes | Archers sur des îlots en l'air, rien dessous. |
 
@@ -203,6 +203,13 @@ gravité dépend de la position (`Gravity`). Le vent, la roche et les obstacles
 n'y existent pas ; les ballons flottent entre les corps ; la flèche de
 téléportation pose l'archer debout sur le corps touché. L'IA y essaie tout le
 tour, pas seulement vers l'adversaire.
+
+Sur les planètes et le monde carré, une flèche n'a pas de durée de vie fixe :
+elle reste tant qu'elle est dans la vue élargie de la carte (corps et archers,
+plus 16 m). Elle n'est perdue que si elle sort de cette vue après 6 s de vol
+(avant, elle a le temps de revenir), ou si elle sort de la zone de jeu. Un
+garde-fou de 30 s de vol termine le tour quand une flèche tourne sur une
+orbite stable sans jamais sortir de la vue.
 
 Pour en ajouter une :
 

@@ -340,8 +340,8 @@ pub struct Arrow {
     /// Vitesse de rotation (rad/s, sens trigonométrique) d'une flèche qui
     /// tournoie après un choc. Nulle en vol : la flèche suit sa vitesse.
     pub spin: f32,
-    /// Pas de simulation depuis le tir (durée de vol au plus, voir
-    /// `World::max_flight`).
+    /// Pas de simulation depuis le tir (voir `World::max_flight` et
+    /// `World::view`).
     pub age: u32,
 }
 
@@ -496,7 +496,13 @@ pub struct World {
     /// Hors de cette zone, une flèche est perdue (cartes de corps solides ;
     /// sinon, les bouts du terrain et `cfg.kill_y`).
     pub bounds: Option<Aabb>,
-    /// Durée de vol au plus (pas) : une flèche en orbite finit par se perdre.
+    /// Vue élargie de la carte : une flèche qui vole depuis `old_flight` pas
+    /// ou plus est perdue dès qu'elle en sort. Dedans, elle reste.
+    pub view: Option<Aabb>,
+    /// Âge (pas) à partir duquel une flèche hors de `view` est perdue.
+    pub old_flight: u32,
+    /// Durée de vol au plus (pas) : garde-fou pour qu'une orbite stable
+    /// n'empêche pas le tour de finir.
     pub max_flight: Option<u32>,
 }
 
@@ -585,6 +591,8 @@ impl World {
         world.bodies = layout.bodies;
         world.gravity = layout.gravity;
         world.bounds = Some(layout.bounds);
+        world.view = layout.view;
+        world.old_flight = libm::roundf(bodies::OLD_FLIGHT / cfg.dt) as u32;
         world.max_flight = layout.max_flight.map(|s| libm::roundf(s / cfg.dt) as u32);
         world.face_each_other();
         world.decorate(cfg);
@@ -649,6 +657,8 @@ impl World {
             bodies: Vec::new(),
             gravity: Gravity::Down,
             bounds: None,
+            view: None,
+            old_flight: 0,
             max_flight: None,
         }
     }
@@ -1313,6 +1323,7 @@ impl World {
                     let owner_box = self.archers[old.owner].hitbox(cfg);
                     let max_flight = self.max_flight;
                     let bounds = self.bounds;
+                    let (view, old_flight) = (self.view, self.old_flight);
                     let arrow = &mut self.arrows[i];
                     arrow.pos = new_pos;
                     arrow.vel = vel;
@@ -1334,7 +1345,11 @@ impl World {
                                 || new_pos.y < cfg.kill_y
                         }
                     };
-                    let lost = max_flight.is_some_and(|m| arrow.age >= m);
+                    // Une vieille flèche sortie de la vue ne reviendra pas
+                    // à temps ; une flèche encore visible reste.
+                    let stray =
+                        arrow.age >= old_flight && view.is_some_and(|v| !v.contains(new_pos));
+                    let lost = stray || max_flight.is_some_and(|m| arrow.age >= m);
                     if outside || lost {
                         arrow.state = ArrowState::Gone;
                         events.push(Event::OutOfBounds { arrow: i });

@@ -52,9 +52,16 @@ pub const VOID_DEPTH: f32 = 10_000.0;
 /// que la Terre : une flèche lente retombe ou se met en orbite, une flèche
 /// rapide s'échappe en se courbant vers les autres planètes.
 const PLANET_SURFACE_G: f32 = 2.5;
-/// Durée de vol au plus sur les planètes et le monde carré (s) : une flèche
-/// en orbite finit par se perdre.
-pub const MAX_FLIGHT: f32 = 12.0;
+/// Durée de vol au plus sur les planètes et le monde carré (s) : garde-fou
+/// pour qu'une flèche en orbite stable, qui reste à l'écran, n'empêche pas le
+/// tour de finir. Bien plus long que la plupart des orbites.
+pub const MAX_FLIGHT: f32 = 30.0;
+/// Âge (s) à partir duquel une flèche sortie de la vue est perdue : avant,
+/// elle a le temps de revenir (tir en cloche, orbite large).
+pub const OLD_FLIGHT: f32 = 6.0;
+/// Marge autour des corps et des archers pour la vue de la carte (m), un peu
+/// plus large que ce que montre l'écran.
+const VIEW_MARGIN: f32 = 16.0;
 /// Demi-côté du monde carré à deux joueurs (m).
 const SQUARE_HALF: f32 = 20.0;
 /// Pas plus près d'un coin du carré (m), le long de la face.
@@ -198,14 +205,17 @@ impl Gravity {
 }
 
 /// Carte d'une manche sur des corps solides : les corps, la gravité, la
-/// place de chaque archer (pieds, direction de la tête) et la zone hors de
-/// laquelle une flèche est perdue.
+/// place de chaque archer (pieds, direction de la tête), la zone hors de
+/// laquelle une flèche est perdue et la vue (zone à l'écran, élargie).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layout {
     pub bodies: Vec<Body>,
     pub gravity: Gravity,
     pub spots: Vec<(Vec2, Vec2)>,
     pub bounds: Aabb,
+    /// Vue de la carte, élargie : une vieille flèche (`OLD_FLIGHT`) qui en
+    /// sort est perdue. `None` : seule `bounds` compte.
+    pub view: Option<Aabb>,
     pub max_flight: Option<f32>,
 }
 
@@ -225,6 +235,18 @@ fn grow(b: Aabb, margin: f32) -> Aabb {
         min: b.min - Vec2::new(margin, margin),
         max: b.max + Vec2::new(margin, margin),
     }
+}
+
+/// Vue élargie : les corps et les archers, plus `VIEW_MARGIN`.
+fn view(bodies: &[Body], spots: &[(Vec2, Vec2)]) -> Aabb {
+    let b = spots.iter().fold(union(bodies), |b, &(p, up)| {
+        let head = p + up * 4.0;
+        Aabb {
+            min: Vec2::new(b.min.x.min(head.x), b.min.y.min(head.y)),
+            max: Vec2::new(b.max.x.max(head.x), b.max.y.max(head.y)),
+        }
+    });
+    grow(b, VIEW_MARGIN)
 }
 
 fn union(bodies: &[Body]) -> Aabb {
@@ -299,6 +321,7 @@ fn planets(rng: &mut Rng, cfg: &Config) -> Layout {
     }
     let bounds = grow(union(&bodies), 50.0);
     Layout {
+        view: Some(view(&bodies, &spots)),
         bodies,
         gravity: Gravity::Planets,
         spots,
@@ -367,6 +390,7 @@ fn square(rng: &mut Rng, cfg: &Config) -> Layout {
     }];
     Layout {
         bounds: grow(union(&bodies), 70.0),
+        view: Some(view(&bodies, &spots)),
         bodies,
         gravity: Gravity::Square { center, half },
         spots,
@@ -426,6 +450,7 @@ fn islands(rng: &mut Rng, cfg: &Config) -> Layout {
         gravity: Gravity::Down,
         spots,
         bounds,
+        view: None,
         max_flight: None,
     }
 }
