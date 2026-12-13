@@ -361,8 +361,10 @@ async fn three_players_play_together() {
 /// même résultat, identique à celui d'un `Match` local avec la même graine.
 #[tokio::test]
 async fn full_match_matches_local_simulation() {
-    // B ne tire jamais : chaque tour part à la fin du chrono.
-    let url = server(300).await;
+    // B ne tire jamais : chaque tour part à la fin du chrono. Le chrono
+    // laisse à A le temps de calculer son tir (`best_shot`, lent en debug
+    // sur une machine de CI chargée) avant qu'il expire.
+    let url = server(1000).await;
     let (mut a, mut b, seed) = pair(&url).await;
     let cfg = Config::default();
     let mut local = Match::new(seed, &cfg);
