@@ -22,8 +22,6 @@ pub enum Level {
 pub enum Mechanic {
     /// Un vent horizontal, tiré au sort à chaque manche, pousse les flèches.
     Wind,
-    /// Gravité réduite : tirs plus tendus et plus longs.
-    LowGravity,
     /// Un seul point de vie : la première touche gagne la manche.
     SuddenDeath,
     /// La trajectoire prévue s'affiche pendant la visée.
@@ -59,10 +57,9 @@ pub enum Mechanic {
 
 impl Mechanic {
     /// Toutes les mécaniques, dans l'ordre d'affichage du salon.
-    pub const ALL: [Mechanic; 17] = [
+    pub const ALL: [Mechanic; 16] = [
         Mechanic::Wind,
         Mechanic::WindPerTurn,
-        Mechanic::LowGravity,
         Mechanic::AirDrag,
         Mechanic::RockBounce,
         Mechanic::Obstacles,
@@ -83,7 +80,6 @@ impl Mechanic {
     pub fn id(self) -> &'static str {
         match self {
             Mechanic::Wind => "wind",
-            Mechanic::LowGravity => "low_gravity",
             Mechanic::SuddenDeath => "sudden_death",
             Mechanic::AimPreview => "aim_preview",
             Mechanic::ShortPreview => "short_preview",
@@ -110,7 +106,6 @@ impl Mechanic {
     pub fn name(self) -> &'static str {
         match self {
             Mechanic::Wind => "Vent",
-            Mechanic::LowGravity => "Gravite faible",
             Mechanic::SuddenDeath => "Mort subite",
             Mechanic::AimPreview => "Apercu de trajectoire",
             Mechanic::ShortPreview => "Apercu court",
@@ -134,7 +129,6 @@ impl Mechanic {
         match self {
             Mechanic::Wind => "Un vent different a chaque manche",
             Mechanic::WindPerTurn => "Le vent change a chaque tour",
-            Mechanic::LowGravity => "Gravite divisee par deux",
             Mechanic::RockBounce => "Les fleches rebondissent sur la roche",
             Mechanic::Obstacles => "Rochers, murs et arbres",
             Mechanic::SuddenDeath => "1 PV : premiere touche gagnante",
@@ -157,10 +151,7 @@ impl Mechanic {
     /// Pour valider une mécanique, la passer en [`Level::Public`] ici.
     pub fn level(self) -> Level {
         match self {
-            Mechanic::Wind
-            | Mechanic::LowGravity
-            | Mechanic::SuddenDeath
-            | Mechanic::AimPreview => Level::Public,
+            Mechanic::Wind | Mechanic::SuddenDeath | Mechanic::AimPreview => Level::Public,
             Mechanic::WindPerTurn
             | Mechanic::ShortPreview
             | Mechanic::RockBounce
@@ -282,9 +273,6 @@ impl Rules {
             cfg.balloons = BALLOONS;
         }
         cfg.arsenal = self.enabled().filter_map(Mechanic::arrow_kind).collect();
-        if self.is_on(Mechanic::LowGravity) {
-            cfg.gravity *= 0.5;
-        }
         if self.is_on(Mechanic::AirDrag) {
             cfg.air_drag = AIR_DRAG;
             // L'arc tire un peu plus fort pour garder une portée proche.
@@ -344,6 +332,8 @@ mod tests {
         assert_eq!(Rules::default().config(), Config::default());
         // Ancienne case, désormais toujours active : ignorée.
         assert_eq!(Rules::from_ids(&["arrow_physics"]), Rules::default());
+        // Case retirée (gravité faible) : ignorée.
+        assert_eq!(Rules::from_ids(&["low_gravity"]), Rules::default());
         let mut rules = Rules::default();
         rules.set(Mechanic::SuddenDeath, true);
         assert_eq!(rules.config().archer_hp, 1);

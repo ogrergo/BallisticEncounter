@@ -8,8 +8,10 @@ Le tableau interactif (artifact « Fonctionnalités Ballistic Encounter ») fait
 foi ; son bouton Markdown donne les tableaux ci-dessous pour remettre ce
 fichier à jour.
 
-- **Où** : *Par défaut dans le jeu* (toujours actif), *Option du salon* (case
-  OUI / NON dans le salon en ligne) ou *À décider*.
+- **Où** : *Par défaut dans le jeu* (toujours actif), *Option du salon (tout le
+  monde)* (case OUI / NON dans le salon en ligne), *Option du salon
+  (développeur)* (case en essai, visible seulement en mode développeur `?dev`)
+  ou *À décider*.
 - **Avancement** : 💡 Idée, 📌 À implémenter, 🔨 En cours, ✅ Implémenté, ❌ Écarté.
 - **Taille** : S = quelques heures, M = une ou deux soirées, L = gros chantier.
 
@@ -19,24 +21,26 @@ fichier à jour.
 | --- | --- | --- | --- | --- |
 | Gravité, tirs simultanés, flèches qui se percutent | Par défaut dans le jeu | ✅ Implémenté |  | Cœur du jeu. |
 | Flèches plantées = obstacles pendant la manche | Par défaut dans le jeu | ✅ Implémenté |  |  |
-| Vent par manche | Option du salon | ✅ Implémenté | S | Tiré au sort à chaque manche, affiché en haut à droite. |
-| Gravité faible | Option du salon | 💡 Idée | S | Gravité divisée par deux. |
-| Vent qui change à chaque tour | Option du salon | ✅ Implémenté | S | Case « Vent tournant » : le vent est tiré à nouveau à chaque tour (active le vent). |
-| Frottement de l'air | Option du salon | ✅ Implémenté | S | Les tirs longs perdent de la vitesse. En essai (mode développeur). |
-| Rebond sur la roche | Option du salon | ✅ Implémenté | M | Case « Roche » : 3 zones grises par manche, les flèches y rebondissent (4 rebonds au plus). |
-| Gravité inversée en milieu de carte | Option du salon | 💡 Idée | M | Bande verticale où les flèches remontent. |
+| Vent par manche | Option du salon (tout le monde) | ✅ Implémenté | S | Case « Vent » : tiré au sort à chaque manche, affiché en haut à droite. |
+| Gravité faible | À décider | ❌ Écarté | S | Gravité divisée par deux. Case retirée du salon (PR 41). |
+| Vent qui change à chaque tour | Option du salon (développeur) | ✅ Implémenté | S | Case « Vent tournant » : le vent est tiré à nouveau à chaque tour (active le vent). |
+| Frottement de l'air | Option du salon (développeur) | ✅ Implémenté | S | Case « Frottement de l'air » : freinage en v², une flèche perd environ un quart de sa vitesse sur un long tir et retombe plus raide. L'arc tire à 40 m/s au lieu de 35 pour garder la portée. PR 35. |
+| Rebond sur la roche | Option du salon (développeur) | ✅ Implémenté | M | Case « Roche » : 3 zones grises par manche, les flèches y rebondissent (4 rebonds au plus). |
+| Gravité inversée en milieu de carte | Option du salon (développeur) | 💡 Idée | M | Bande verticale où les flèches remontent. |
+| Chocs physiques entre flèches | Par défaut dans le jeu | ✅ Implémenté | M | Deux flèches qui se percutent rebondissent selon l'angle et le point d'impact, tournoient, puis se plantent ou se couchent. Une flèche déviée blesse encore. Plus de case dans le salon. |
+| Matières des obstacles (rochers durs) | Par défaut dans le jeu | ✅ Implémenté | M | Rochers et murs en pierre : la flèche tape dessus comme sur une autre flèche au lieu de s'y planter. Troncs et feuillage en bois : la flèche s'y plante. L'explosive éclate sur la pierre. PR 39. |
 
 ## Règles du match
 
 | Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
 | 3 PV, chrono 15 s, 3 manches gagnantes, double KO = nulle | Par défaut dans le jeu | ✅ Implémenté |  |  |
-| Mort subite (1 PV) | Option du salon | ✅ Implémenté | S | La première touche gagne la manche. |
-| Chrono éclair (5 s) | Option du salon | 💡 Idée | S | Demande de passer la durée au serveur par salon. |
-| Bonus tête (2 dégâts) | Option du salon | 💡 Idée | S | Écarté au jalon 1, à retester en option. |
-| Deux flèches par tour | Option du salon | ✅ Implémenté | M | Case « Deux flèches » : la seconde part 0,3 s après, avec le même réglage. |
-| Flèches plantées retirées à chaque tour | Option du salon | 💡 Idée | S | Pas d'obstacles qui s'accumulent. |
-| Match en 1 manche / en 5 manches | Option du salon | 💡 Idée | S | Plutôt un réglage qu'une case. |
+| Mort subite (1 PV) | Option du salon (tout le monde) | ✅ Implémenté | S | La première touche gagne la manche. |
+| Chrono éclair (5 s) | Option du salon (développeur) | 💡 Idée | S | Demande de passer la durée au serveur par salon. |
+| Bonus tête (2 dégâts) | Option du salon (développeur) | 💡 Idée | S | Écarté au jalon 1, à retester en option. |
+| Deux flèches par tour | Option du salon (développeur) | ✅ Implémenté | M | Case « Deux flèches » : la seconde part 0,3 s après, avec le même réglage. |
+| Flèches plantées retirées à chaque tour | Option du salon (développeur) | 💡 Idée | S | Pas d'obstacles qui s'accumulent. |
+| Match en 1 manche / en 5 manches | Option du salon (développeur) | 💡 Idée | S | Plutôt un réglage qu'une case. |
 
 ## Visée et aides
 
@@ -44,38 +48,37 @@ fichier à jour.
 | --- | --- | --- | --- | --- |
 | Visée glisser-relâcher, courbure de l'arc = charge | Par défaut dans le jeu | ✅ Implémenté |  |  |
 | Trace du dernier tir | Par défaut dans le jeu | ✅ Implémenté |  |  |
-| Aperçu de trajectoire | Option du salon | ✅ Implémenté | S | Écarté par défaut au jalon 1, gardé en option pour s'entraîner. |
-| Aperçu limité (début de la courbe seulement) | Option du salon | ✅ Implémenté | S | Case « Aperçu court » : les 0,6 premières secondes du vol. L'aperçu complet l'emporte si les deux sont cochés. |
-| Jauge de force et repère du tir précédent | Option du salon | 🚧 En cours | S | Case « Jauge de force » : pendant la visée, une barre sous l'archer donne la force en %, avec un repère noir (et sa valeur) à la force du dernier tir parti, pour refaire un tir en cloche. En essai (mode développeur). |
+| Aperçu de trajectoire | Option du salon (tout le monde) | ✅ Implémenté | S | Écarté par défaut au jalon 1, gardé en option pour s'entraîner. |
+| Aperçu limité (début de la courbe seulement) | Option du salon (développeur) | ✅ Implémenté | S | Case « Aperçu court » : les 0,6 premières secondes du vol. L'aperçu complet l'emporte si les deux sont cochés. |
+| Jauge de force et repère du tir précédent | Option du salon (développeur) | ✅ Implémenté | S | Case « Jauge de force » : pendant la visée, barre de force en % sous l'archer, avec un repère (et sa valeur) à la force du dernier tir parti, pour refaire un tir en cloche. PR 40. |
 | Voir la flèche adverse en vol de l'autre côté | Par défaut dans le jeu | 💡 Idée | S | Caméra qui suit les deux flèches. |
 
 ## Flèches spéciales
 
 | Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
-| Flèche lourde (plus lente, 2 dégâts) | Option du salon | ✅ Implémenté | M | Case « Flèche lourde » : vitesse × 0,75, enlève 2 PV. |
-| Flèche fantôme (ne percute pas les autres flèches) | Option du salon | ❌ Écarté | S |  |
-| Bouclier : tirer pour parer au lieu d'attaquer | Option du salon | ❌ Écarté | M | Joue avec la collision des flèches. |
-| Flèche de téléportation | Option du salon | ✅ Implémenté |  | Case « Flèche téléportation » : l'archer apparaît là où elle se plante, à la fin du tour. |
-| Flèche rebondissante | Option du salon | ✅ Implémenté |  | Case « Flèche rebondissante » : rebondit sur le sol, les obstacles et les flèches plantées en gardant 95 % de sa vitesse (12 rebonds au plus). |
-| Mode flèche absolue | Option du salon | ✅ Implémenté |  | Cocher des flèches spéciales sans les ballons : toutes les flèches d'une manche ont le même pouvoir, tiré parmi celles cochées (une seule cochée = toujours elle). |
-| Bonus à tirer (petits ballons) | Option du salon | ✅ Implémenté |  | Case « Ballons bonus » : 2 ballons qui repoussent à chaque tour ; en percer un donne une flèche spéciale pour le tir suivant, tirée parmi les flèches cochées (toutes si aucune). |
-| Flèche shotgun | Option du salon | ✅ Implémenté | M | Case « Flèche shotgun » (mode dev) : 5 flèches en cône de 0,2 rad (11°), 1 PV chacune ; les flèches d'une gerbe ne se percutent pas entre elles. |
-| Flèche explosive à souffle | Option du salon | ✅ Implémenté | M | Remplace le dégât de zone. Souffle de 5 m : archers repoussés jusqu'à 8 m (le tireur aussi), flèches en vol déviées, flèches plantées arrachées. Pas de dégâts de zone ; une touche directe enlève 1 PV. |
-| Revoir ou écarter la flèche lourde | Option du salon | 💡 Idée | S | Avis de Louis : les flèches lentes sont nulles, pas très intéressantes. Gardée dans le jeu pour l'instant. |
+| Flèche lourde (plus lente, 2 dégâts) | Option du salon (développeur) | ✅ Implémenté | M | Case « Flèche lourde » : vitesse × 0,75, enlève 2 PV. |
+| Flèche explosive (dégâts de zone) | Option du salon (développeur) | ❌ Écarté | M | Remplacée par la flèche explosive à souffle (PR 34). |
+| Flèche fantôme (ne percute pas les autres flèches) | Option du salon (tout le monde) | ❌ Écarté | S |  |
+| Bouclier : tirer pour parer au lieu d'attaquer | Option du salon (tout le monde) | 💡 Idée | M | Joue avec la collision des flèches. |
+| Flèche de téléportation | Option du salon (développeur) | ✅ Implémenté |  | Case « Flèche téléportation » : l'archer apparaît là où elle se plante, à la fin du tour. |
+| Flèche rebondissante | Option du salon (développeur) | ✅ Implémenté |  | Case « Flèche rebondissante » : rebondit sur le sol, les obstacles et les flèches plantées en gardant 95 % de sa vitesse (12 rebonds au plus). |
+| Mode flèche absolue | Option du salon (développeur) | ✅ Implémenté |  | Cocher des flèches spéciales sans les ballons : toutes les flèches d'une manche ont le même pouvoir, tiré parmi celles cochées (une seule cochée = toujours elle). |
+| Bonus à tirer (petits ballons) | Option du salon (développeur) | ✅ Implémenté |  | Case « Ballons bonus » : 2 ballons qui repoussent à chaque tour ; en percer un donne une flèche spéciale pour le tir suivant, tirée parmi les flèches cochées (toutes si aucune). |
+| Flèche shotgun | Option du salon (développeur) | ✅ Implémenté | M | Case « Flèche shotgun » (mode dev) : 5 flèches en cône de 0,2 rad (11°), 1 PV chacune ; les flèches d'une gerbe ne se percutent pas entre elles. |
+| Flèche explosive à souffle | Option du salon (développeur) | ✅ Implémenté | M | Remplace le dégât de zone. Souffle de 5 m : archers repoussés jusqu'à 8 m (le tireur aussi), flèches en vol déviées, flèches plantées arrachées. Pas de dégâts de zone ; une touche directe enlève 1 PV. |
+| Revoir ou écarter la flèche lourde | Option du salon (développeur) | 💡 Idée | S | Avis de Louis : les flèches lentes sont nulles, pas très intéressantes. Gardée dans le jeu pour l'instant. |
 
 ## Déplacement et carte
 
 | Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
 | Positions et collines aléatoires à chaque manche | Par défaut dans le jeu | ✅ Implémenté |  |  |
-| Se déplacer / se baisser | Option du salon | 💡 Idée | M | Petit pas à gauche ou à droite pendant la préparation. |
-| Obstacles sur la carte (rochers, murs, arbres) | Option du salon | ✅ Implémenté | M | Case « Obstacles » : 2 obstacles (rocher, mur ou arbre) entre les archers à chaque manche. |
-| Archers en hauteur (tours, falaises) | Option du salon | 💡 Idée | M |  |
-| Terrain destructible | Option du salon | 💡 Idée | L |  |
-| Portails de téléportation | Option du salon | 💡 Idée | M | Une flèche qui traverse un portail ressort par le portail jumeau, avec le même angle et la même vitesse. |
-| Terrain torique (sans bord) | Option du salon | 💡 Idée | M | Une flèche qui sort à droite réapparaît à gauche (et inversement), comme si le terrain était infini. |
-| Plateformes | Option du salon | 💡 Idée | M | Plateformes en l'air que les flèches ne peuvent pas traverser. |
+| Se déplacer / se baisser | Option du salon (développeur) | 💡 Idée | M | Petit pas à gauche ou à droite pendant la préparation. |
+| Obstacles sur la carte (rochers, murs, arbres) | Option du salon (développeur) | ✅ Implémenté | M | Case « Obstacles » : 2 obstacles (rocher, mur ou arbre) entre les archers à chaque manche. |
+| Archers en hauteur (tours, falaises) | Option du salon (développeur) | 💡 Idée | M |  |
+| Terrain destructible | Option du salon (développeur) | 💡 Idée | L |  |
+| Portails de téléportation | Option du salon (développeur) | 💡 Idée | M | Une flèche qui traverse un portail ressort par le portail jumeau, avec le même angle et la même vitesse. |
 
 ## Cartes
 
@@ -105,9 +108,11 @@ bords de l'écran (voir « Cartes : comment ça marche » plus bas).
 | Mécaniques à cocher dans le salon | Par défaut dans le jeu | ✅ Implémenté |  | Synchronisées entre les joueurs. |
 | Changer les mécaniques entre deux revanches | Par défaut dans le jeu | ✅ Implémenté | S | Bouton « Réglages » en fin de match : tout le monde revient au salon. |
 | Matchmaking automatique | Par défaut dans le jeu | 💡 Idée | M |  |
-| Pseudo / compte | Par défaut dans le jeu | 💡 Idée | M |  |
+| Pseudo | Par défaut dans le jeu | ✅ Implémenté | S | Champ sur l'écran Duel en ligne, gardé dans le navigateur ; affiché au-dessus des archers et dans le score. PR 21. |
+| Compte joueur | Par défaut dans le jeu | 💡 Idée | M | Se connecter pour garder son pseudo et ses résultats. |
 | 3-4 joueurs | Par défaut dans le jeu | ✅ Implémenté | L | Salon de 2 à 4 joueurs : le match part quand tous sont prêts, carte élargie au-delà de deux, chacun pour soi. Un départ en plein match ferme le salon. |
-| Spectateurs | Par défaut dans le jeu | 💡 Idée | M |  |
+| Spectateurs | Par défaut dans le jeu | 💡 Idée | M | Début : à 3-4 joueurs, un joueur éliminé regarde la fin de la manche (PR 24). |
+| Une couleur par archer | Par défaut dans le jeu | ✅ Implémenté | S | Chaque joueur a sa couleur : stickman, pseudo et score. PR 30. |
 | Couleur choisie par chaque joueur | Par défaut dans le jeu | 💡 Idée | S | Dans le salon, chacun choisit sa couleur pour se personnaliser. |
 
 ## Plateformes et présentation
@@ -119,6 +124,8 @@ bords de l'écran (voir « Cartes : comment ça marche » plus bas).
 | Mobile (visée au doigt) | Par défaut dans le jeu | 💡 Idée | M |  |
 | Visuel amélioré (décor, animations) | Par défaut dans le jeu | 💡 Idée | M |  |
 | Sons | Par défaut dans le jeu | 💡 Idée | S |  |
+| Mode développeur | Par défaut dans le jeu | ✅ Implémenté | S | Adresse avec `?dev` : montre les cases et cartes en essai ; « Contre l'IA » ouvre alors un salon local. PR 27. |
+| Numéro de version | Par défaut dans le jeu | ✅ Implémenté | S | Discret, en bas à droite de l'écran. PR 19. |
 | Traduction anglaise (choix de langue) | Par défaut dans le jeu | 💡 Idée | M | Jeu en français et en anglais : textes par langue (locale), choix par un petit drapeau. |
 | Mode à deux sur le même écran | À décider | ❌ Écarté |  | Décision : chaque joueur a son écran et sa souris. |
 
@@ -137,7 +144,6 @@ qui part après la fin du match ramène aussi les autres au salon.
 | --- | --- |
 | Vent | Un vent tiré au sort à chaque manche pousse les flèches. |
 | Vent tournant | Le vent change à chaque tour (active le vent). |
-| Gravité faible | Gravité divisée par deux. |
 | Frottement de l'air | Freinage en v² (0,003 /m) : une flèche perd environ un quart de sa vitesse sur un long tir et retombe plus raide. L'arc tire à 40 m/s au lieu de 35 pour garder ~120 m de portée. |
 | Roche | 3 zones de roche grises par manche : les flèches y rebondissent. |
 | Obstacles | 2 obstacles (rocher, mur ou arbre) entre les archers. |
