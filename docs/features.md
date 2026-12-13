@@ -21,9 +21,9 @@ fichier à jour.
 | --- | --- | --- | --- | --- |
 | Gravité, tirs simultanés, flèches qui se percutent | Par défaut dans le jeu | ✅ Implémenté |  | Cœur du jeu. |
 | Flèches plantées = obstacles pendant la manche | Par défaut dans le jeu | ✅ Implémenté |  |  |
-| Vent par manche | Option du salon (tout le monde) | ✅ Implémenté | S | Case « Vent » : tiré au sort à chaque manche, affiché en haut à droite. |
+| Vent par manche | Option du salon (tout le monde) | ❌ Écarté | S | Remplacé par le vent qui change à chaque tour : plus de vent fixe pour toute la manche (choix de Louis). |
 | Gravité faible | À décider | ❌ Écarté | S | Gravité divisée par deux. Case retirée du salon (PR 41). |
-| Vent qui change à chaque tour | Option du salon (développeur) | ✅ Implémenté | S | Case « Vent tournant » : le vent est tiré à nouveau à chaque tour (active le vent). |
+| Vent qui change à chaque tour | Option du salon (tout le monde) | ✅ Implémenté | S | Case « Vent » (onglet Options de jeu) : quand il est activé, le vent change de force et de sens à chaque tour. Il n'y a plus de vent fixe ni de case « Vent tournant ». |
 | Frottement de l'air | Option du salon (développeur) | ✅ Implémenté | S | Case « Frottement de l'air » : freinage en v², une flèche perd environ un quart de sa vitesse sur un long tir et retombe plus raide. L'arc tire à 40 m/s au lieu de 35 pour garder la portée. PR 35. |
 | Rebond sur la roche | Option du salon (développeur) | ✅ Implémenté | M | Case « Roche » : 3 zones grises par manche, les flèches y rebondissent (4 rebonds au plus). |
 | Gravité inversée en milieu de carte | Option du salon (développeur) | 💡 Idée | M | Bande verticale où les flèches remontent. |
@@ -48,9 +48,9 @@ fichier à jour.
 | --- | --- | --- | --- | --- |
 | Visée glisser-relâcher, courbure de l'arc = charge | Par défaut dans le jeu | ✅ Implémenté |  |  |
 | Trace du dernier tir | Par défaut dans le jeu | ✅ Implémenté |  |  |
-| Aperçu de trajectoire | Option du salon (tout le monde) | ✅ Implémenté | S | Écarté par défaut au jalon 1, gardé en option pour s'entraîner. |
-| Aperçu limité (début de la courbe seulement) | Option du salon (développeur) | ✅ Implémenté | S | Case « Aperçu court » : les 0,6 premières secondes du vol. L'aperçu complet l'emporte si les deux sont cochés. |
-| Jauge de force et repère du tir précédent | Option du salon (développeur) | ✅ Implémenté | S | Case « Jauge de force » : pendant la visée, barre de force en % sous l'archer, avec un repère (et sa valeur) à la force du dernier tir parti, pour refaire un tir en cloche. PR 40. |
+| Aperçu de trajectoire (complet) | À décider | ❌ Écarté | S | Retiré : seul l'aperçu court reste (choix de Louis). |
+| Aperçu limité (début de la courbe seulement) | Par défaut dans le jeu | ✅ Implémenté | S | Toujours affiché en duel : les 0,6 premières secondes du vol. Plus de case dans le salon. |
+| Jauge de force et repère du tir précédent | Par défaut dans le jeu | ✅ Implémenté | S | Toujours affichée en duel : pendant la visée, barre de force en % sous l'archer, avec un repère (et sa valeur) à la force du dernier tir parti, pour refaire un tir en cloche. PR 40, puis par défaut. Plus de case dans le salon. |
 | Voir la flèche adverse en vol de l'autre côté | Par défaut dans le jeu | 💡 Idée | S | Caméra qui suit les deux flèches. |
 
 ## Flèches spéciales
@@ -73,22 +73,23 @@ fichier à jour.
 
 | Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
-| Positions et collines aléatoires à chaque manche | Par défaut dans le jeu | ✅ Implémenté |  |  |
+| Positions et collines aléatoires à chaque manche | Par défaut dans le jeu | ✅ Implémenté |  | En ligne, la carte est désormais choisie dans le salon et gardée pour tout le match (voir « Choisir sa carte »). Contre l'IA hors mode développeur, toujours une nouvelle carte à chaque manche. |
 | Se déplacer / se baisser | Option du salon (développeur) | 💡 Idée | M | Petit pas à gauche ou à droite pendant la préparation. |
-| Obstacles sur la carte (rochers, murs, arbres) | Option du salon (développeur) | ✅ Implémenté | M | Case « Obstacles » : 2 obstacles (rocher, mur ou arbre) entre les archers à chaque manche. |
+| Obstacles sur la carte (rochers, murs, arbres) | Option du salon (développeur) | ✅ Implémenté | M | Case « Obstacles » : 2 obstacles (rocher, mur ou arbre) entre les archers. Ils font partie de la carte : visibles dans l'aperçu du salon, et « Nouvelle carte » en tire d'autres. |
 | Archers en hauteur (tours, falaises) | Option du salon (développeur) | 💡 Idée | M |  |
 | Terrain destructible | Option du salon (développeur) | 💡 Idée | L |  |
 | Portails de téléportation | Option du salon (développeur) | 💡 Idée | M | Une flèche qui traverse un portail ressort par le portail jumeau, avec le même angle et la même vitesse. |
 
 ## Cartes
 
-Le type de carte se choisit dans le salon, avec les grosses flèches sur les
-bords de l'écran (voir « Cartes : comment ça marche » plus bas).
+Le type de carte se choisit dans l'onglet « Carte » du salon (voir « Cartes :
+comment ça marche » plus bas).
 
 | Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
-| Choisir la carte dans le salon | Par défaut dans le jeu | ✅ Implémenté | M | La carte choisie est le fond du salon, avec les archers déjà dessus ; deux grosses flèches gauche / droite (ou ← / →) pour en changer, avec un glissement. Synchronisé par le serveur. |
-| Collines | Par défaut dans le jeu | ✅ Implémenté |  | La carte d'origine : collines tirées au sort à chaque manche. Carte par défaut. |
+| Choisir la carte dans le salon | Par défaut dans le jeu | ✅ Implémenté | M | Onglet « Carte » : un bouton par type de carte ; la carte choisie est le fond du salon, avec les archers, la roche et les obstacles déjà dessus, et glisse quand elle change. Synchronisé par le serveur. |
+| Choisir sa carte (nouvelle graine) | Par défaut dans le jeu | ✅ Implémenté | S | Bouton « Nouvelle carte » dans l'onglet Carte : tire une autre carte du même type (collines, places des archers, obstacles, roche) jusqu'à en trouver une qui plaît. Le match se joue sur cette carte à chaque manche ; le vent, les ballons et le pouvoir des flèches changent toujours. |
+| Collines | Par défaut dans le jeu | ✅ Implémenté |  | La carte d'origine : des collines douces. Carte par défaut. |
 | Montagne | Option du salon (développeur) | ✅ Implémenté | S | Une haute montagne entre chaque paire d'archers voisins : il faut tirer en cloche. |
 | Cube (boîte fermée) | Option du salon (développeur) | ✅ Implémenté | S | Sol plat, deux murs et un plafond à 22 m : les flèches y rebondissent (4 rebonds au plus), on ne peut plus tirer en cloche très haut. |
 | Monde carré | Option du salon (développeur) | ✅ Implémenté | L | Les archers sont sur les faces d'un gros carré de 40 m, la gravité tire vers la face la plus proche (vers le coin au-delà d'un coin) : on tire « par-dessus le coin ». En duel, même face ou faces voisines (d'une face à l'opposée, aucune flèche ne fait le tour). |
@@ -106,6 +107,7 @@ bords de l'écran (voir « Cartes : comment ça marche » plus bas).
 | --- | --- | --- | --- | --- |
 | Salons par code, revanche | Par défaut dans le jeu | ✅ Implémenté |  | Serveur Render. |
 | Mécaniques à cocher dans le salon | Par défaut dans le jeu | ✅ Implémenté |  | Synchronisées entre les joueurs. |
+| Salon rangé par thèmes | Par défaut dans le jeu | ✅ Implémenté | M | Trois onglets : Carte, Options de jeu, Flèches spéciales (avec un dessin de chaque flèche). Souris ou clavier : flèches pour se déplacer, Entrée ou Espace pour choisir. Même écran pour le salon local contre l'IA (mode développeur). |
 | Changer les mécaniques entre deux revanches | Par défaut dans le jeu | ✅ Implémenté | S | Bouton « Réglages » en fin de match : tout le monde revient au salon. |
 | Matchmaking automatique | Par défaut dans le jeu | 💡 Idée | M |  |
 | Pseudo | Par défaut dans le jeu | ✅ Implémenté | S | Champ sur l'écran Duel en ligne, gardé dans le navigateur ; affiché au-dessus des archers et dans le score. PR 21. |
@@ -132,7 +134,11 @@ bords de l'écran (voir « Cartes : comment ça marche » plus bas).
 ## Mécaniques activables : comment ça marche
 
 Dans le duel en ligne, après avoir créé ou rejoint un salon (2 à 4 joueurs),
-chaque mécanique est une case OUI / NON. Tout le monde peut cliquer ; le
+les réglages sont rangés en trois onglets : **Carte** (type de carte et
+« Nouvelle carte »), **Options de jeu** et **Flèches spéciales** (chaque case
+montre un dessin de la flèche). On clique, ou on se déplace aux flèches du
+clavier (sur la ligne des onglets, ← / → change d'onglet) et on choisit avec
+Entrée ou Espace. Chaque mécanique est une case OUI / NON. Tout le monde peut cliquer ; le
 serveur garde l'état et le renvoie à tous, donc chacun voit la même chose.
 Changer une case annule les « prêt » : le match part quand tous les joueurs
 présents ont validé les mêmes règles. La revanche garde les mécaniques ; en
@@ -142,22 +148,23 @@ qui part après la fin du match ramène aussi les autres au salon.
 
 | Case | Effet |
 | --- | --- |
-| Vent | Un vent tiré au sort à chaque manche pousse les flèches. |
-| Vent tournant | Le vent change à chaque tour (active le vent). |
+| Vent | Un vent pousse les flèches ; il change de force et de sens à chaque tour. |
 | Frottement de l'air | Freinage en v² (0,003 /m) : une flèche perd environ un quart de sa vitesse sur un long tir et retombe plus raide. L'arc tire à 40 m/s au lieu de 35 pour garder ~120 m de portée. |
 | Roche | 3 zones de roche grises par manche : les flèches y rebondissent. |
 | Obstacles | 2 obstacles (rocher, mur ou arbre) entre les archers. |
 | Mort subite | 1 PV : la première touche gagne la manche. |
 | Deux flèches | Une seconde flèche part 0,3 s après la première, même réglage. |
-| Aperçu de trajectoire | Toute la trajectoire s'affiche pendant la visée. |
-| Aperçu court | Seulement les 0,6 premières secondes de la trajectoire. |
-| Jauge de force | Barre de force en % sous son archer pendant la visée, avec un repère à la force de son tir précédent (gardé d'une manche à l'autre). N'aide que l'affichage : la visée reste à la souris. |
 | Flèche lourde | Vitesse × 0,75, enlève 2 PV. |
 | Flèche explosive | Souffle de 5 m sans dégâts : repousse les archers (jusqu'à 8 m, tireur compris), dévie les flèches en vol, arrache les flèches plantées. Touche directe : 1 PV. |
 | Flèche shotgun | 5 flèches en cône (0,2 rad), 1 PV chacune. |
 | Flèche téléportation | Le tireur apparaît là où elle se plante (pas dans un archer), à la fin du tour. |
 | Flèche rebondissante | Rebondit sur le sol, les obstacles et les flèches plantées en perdant très peu de vitesse (12 fois au plus). |
 | Ballons bonus | 2 ballons en l'air, qui repoussent à chaque tour : en percer un donne une flèche spéciale au tir suivant. |
+
+Toujours actifs, sans case : l'aperçu court (0,6 s de trajectoire) et la jauge
+de force avec le repère du tir précédent. Les anciennes cases « Aperçu de
+trajectoire », « Aperçu court », « Jauge de force » et « Vent tournant » sont
+retirées (un ancien « vent tournant » devient le vent).
 
 **Flèches spéciales** : les cases « Flèche … » forment l'arsenal du
 match. Sans les ballons, c'est le mode *flèche absolue* : toutes les flèches
@@ -175,12 +182,21 @@ libère juste sa place).
 ## Cartes : comment ça marche
 
 Dans le salon, la carte choisie est dessinée en fond, avec les archers des
-joueurs présents (les places libres en gris clair). Le nom de la carte est
-sous le code du salon. Les grosses flèches sur les bords (ou les touches ← et
-→) passent à la carte précédente ou suivante : l'ancienne glisse de côté
-pendant que la nouvelle arrive. Tout le monde peut changer de carte, le
-serveur renvoie le choix à tous et annule les « prêt », comme pour les
-mécaniques. La revanche garde la carte (« Réglages » permet d'en changer).
+joueurs présents (les places libres en gris clair), et ce que les cases y
+ajoutent : roche, obstacles, ballons. Dans l'onglet « Carte », un bouton par
+type de carte ; l'ancienne glisse de côté pendant que la nouvelle arrive.
+« Nouvelle carte » tire une autre carte du même type (nouvelle graine, gardée
+par le serveur) : c'est exactement la carte du match, à chaque manche
+(terrain, places des archers, roche, obstacles). Le vent, les ballons et le
+pouvoir des flèches changent toujours d'une manche à l'autre. Tout le monde
+peut changer de carte, le serveur renvoie le choix à tous et annule les
+« prêt », comme pour les mécaniques. La revanche garde la carte (« Réglages »
+permet d'en changer).
+
+Les obstacles (case « Obstacles », en essai) : 2 par carte, chacun un rocher,
+un mur de briques ou un arbre tiré au sort, posé entre les archers à plus de
+6 m d'eux et à 3 m l'un de l'autre. Pierre (rocher, mur) : la flèche rebondit
+dessus ; bois (tronc, feuillage) : elle s'y plante.
 
 Les cartes en essai (niveau développeur) ne défilent qu'en mode développeur
 (`?dev`), comme les mécaniques en essai. En mode développeur, le salon local
@@ -188,7 +204,7 @@ contre l'IA a aussi les flèches.
 
 | Carte | Effet |
 | --- | --- |
-| Collines | Collines au hasard à chaque manche (carte par défaut). |
+| Collines | Des collines douces (carte par défaut). |
 | Montagne | Une montagne entre chaque paire d'archers voisins. |
 | Cube | Sol plat, murs et plafond : les flèches y rebondissent. |
 | Planètes | Archers sur des planètes qui attirent les flèches (orbites possibles ; une flèche reste tant qu'elle est en vue, 60 s de vol au plus, animation accélérée après 10 s). |

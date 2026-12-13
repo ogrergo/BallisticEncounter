@@ -10,6 +10,7 @@ mod duel;
 mod flight;
 mod lobby;
 mod net;
+mod picker;
 mod render;
 mod setup;
 mod training;
@@ -49,6 +50,7 @@ enum Screen {
     /// partie contre l'IA.
     AiSetup {
         backdrop: Backdrop,
+        picker: picker::Picker,
     },
     Training(Box<Training>),
     Duel(Box<Duel>),
@@ -113,8 +115,14 @@ impl App {
                 } else if render::button("Contre l'IA", c + vec2(0.0, 76.0), 320.0) {
                     if dev::enabled() {
                         let mut backdrop = Self::take_backdrop(backdrop);
-                        backdrop.show(self.ai_rules.map, 2);
-                        self.screen = Screen::AiSetup { backdrop };
+                        self.ai_rules
+                            .map_seed
+                            .get_or_insert_with(setup::new_map_seed);
+                        backdrop.show(&self.ai_rules, 2);
+                        self.screen = Screen::AiSetup {
+                            backdrop,
+                            picker: picker::Picker::new(),
+                        };
                     } else {
                         let seed = self.seed();
                         self.screen =
@@ -125,11 +133,11 @@ impl App {
                     self.screen = Screen::Training(Box::new(Training::new(seed, view)));
                 }
             }
-            Screen::AiSetup { backdrop } => {
+            Screen::AiSetup { backdrop, picker } => {
                 backdrop.draw(dt);
                 let view = backdrop.view();
-                let outcome = setup::draw(&mut self.ai_rules);
-                backdrop.show(self.ai_rules.map, 2);
+                let outcome = setup::draw(&mut self.ai_rules, picker);
+                backdrop.show(&self.ai_rules, 2);
                 match outcome {
                     SetupOutcome::Continue => {}
                     SetupOutcome::Back => self.go_to_menu(Some(view)),
@@ -153,8 +161,8 @@ impl App {
                 if let LobbyOutcome::Continue = outcome {
                     outcome = lobby.draw();
                 }
-                if let Some((map, players)) = lobby.shown_map() {
-                    backdrop.show(map, players);
+                if let Some((rules, players)) = lobby.shown_map() {
+                    backdrop.show(&rules, players);
                 }
                 let view = backdrop.view();
                 match outcome {
@@ -200,8 +208,11 @@ impl App {
                     Outcome::Settings => {
                         self.ai_rules = rules;
                         let mut backdrop = Backdrop::random(self.seed(), Some(view));
-                        backdrop.show(rules.map, 2);
-                        self.screen = Screen::AiSetup { backdrop };
+                        backdrop.show(&rules, 2);
+                        self.screen = Screen::AiSetup {
+                            backdrop,
+                            picker: picker::Picker::new(),
+                        };
                     }
                 }
             }

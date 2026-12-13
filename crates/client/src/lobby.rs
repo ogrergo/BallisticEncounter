@@ -2,11 +2,10 @@
 //! rejoindre un avec son code, puis choisir ensemble la carte et les
 //! mécaniques du match.
 
-use crate::backdrop::map_picker;
-use crate::dev;
 use crate::net::{Net, NetState};
+use crate::picker::{Action, Picker};
 use crate::render;
-use ballistic_core::{Level, MapKind, Mechanic, Rules, MAX_PLAYERS};
+use ballistic_core::{MapKind, Rules, MAX_PLAYERS};
 use ballistic_proto::{clean_name, name_char_ok, ClientMsg, ServerMsg, NAME_MAX};
 use macroquad::prelude::*;
 
@@ -32,8 +31,10 @@ enum Stage {
 
 /// Réglages d'un salon, depuis les identifiants reçus du serveur (une carte
 /// inconnue donne la carte par défaut).
-pub fn rules_of(mechanics: &[String], map: &str) -> Rules {
-    Rules::from_ids(mechanics).with_map(MapKind::from_id(map).unwrap_or_default())
+pub fn rules_of(mechanics: &[String], map: &str, map_seed: Option<u64>) -> Rules {
+    Rules::from_ids(mechanics)
+        .with_map(MapKind::from_id(map).unwrap_or_default())
+        .with_map_seed(map_seed)
 }
 
 /// État du salon, tel que le serveur l'envoie.
@@ -74,6 +75,8 @@ pub struct Lobby {
     name: String,
     /// Messages déjà reçus du salon, à traiter avant les suivants.
     pending: Vec<ServerMsg>,
+    /// Sélecteurs du salon (onglet ouvert, case en surbrillance).
+    picker: Picker,
 }
 
 impl Lobby {
@@ -83,6 +86,7 @@ impl Lobby {
             error: None,
             name: clean_name(&Net::load_name()),
             pending: Vec::new(),
+            picker: Picker::new(),
         }
     }
 
@@ -98,6 +102,7 @@ impl Lobby {
             error: None,
             name: clean_name(&Net::load_name()),
             pending,
+            picker: Picker::new(),
         }
     }
 
@@ -203,9 +208,10 @@ impl Lobby {
                             you,
                             map,
                             names,
+                            map_seed,
                         } => {
                             *room = Some(RoomState {
-                                rules: rules_of(&mechanics, &map),
+                                rules: rules_of(&mechanics, &map, map_seed),
                                 players,
                                 ready,
                                 you,
@@ -219,6 +225,7 @@ impl Lobby {
                             players,
                             map,
                             names,
+                            map_seed,
                         } => {
                             let Stage::Waiting { net, code, .. } =
                                 std::mem::replace(&mut self.stage, Stage::Choose)
@@ -231,7 +238,7 @@ impl Lobby {
                                 seed,
                                 you,
                                 players,
-                                rules: rules_of(&mechanics, &map),
+                                rules: rules_of(&mechanics, &map, map_seed),
                                 names,
                                 rest: messages.collect(),
                             };
@@ -248,12 +255,13 @@ impl Lobby {
         LobbyOutcome::Continue
     }
 
-    /// Carte et nombre de joueurs du salon, pour le décor (dans un salon seulement).
-    pub fn shown_map(&self) -> Option<(MapKind, usize)> {
+    /// Réglages et nombre de joueurs du salon, pour le décor (dans un salon
+    /// seulement) : la carte choisie, avec ses obstacles.
+    pub fn shown_map(&self) -> Option<(Rules, usize)> {
         match &self.stage {
             Stage::Waiting {
                 room: Some(room), ..
-            } => Some((room.rules.map, room.players as usize)),
+            } => Some((room.rules, room.players as usize)),
             _ => None,
         }
     }
@@ -309,7 +317,7 @@ impl Lobby {
                 net,
                 code,
                 room: Some(room),
-            } => draw_room(net, code.as_deref(), room),
+            } => draw_room(net, code.as_deref(), room, &mut self.picker),
             Stage::Waiting { room: None, .. } => {
                 render::centered_text("Connexion au salon...", c.y, 28.0, render::QUIET);
             }
@@ -318,12 +326,12 @@ impl Lobby {
     }
 }
 
-/// Le salon : code à partager, carte, mécaniques à cocher, bouton « prêt ».
+/// Le salon : code à partager, joueurs, les sélecteurs (carte, options,
+/// flèches spéciales) et le bouton « prêt ».
 ///
-/// Les clics partent au serveur, qui renvoie le nouvel état à tous les
+/// Les choix partent au serveur, qui renvoie le nouvel état à tous les
 /// joueurs : l'affichage suit toujours ce que le serveur a retenu.
-fn draw_room(net: &Net, code: Option<&str>, room: &RoomState) {
-    let cx = screen_width() / 2.0;
+fn draw_room(net: &Net, code: Option<&str>, room: &RoomState, picker: &mut Picker) {
     let h = screen_height();
     let alone = room.players < 2;
     let top = h * 0.07;
@@ -340,43 +348,37 @@ fn draw_room(net: &Net, code: Option<&str>, room: &RoomState) {
         }
         None => render::centered_text(&format!("Dans le salon ({who})"), top, 28.0, render::QUIET),
     }
-
     draw_players(room, top + 36.0);
-    let map = room.rules.map;
-    let choices = map.cycle(1, dev::enabled()) != map;
-    if let Some(step) = map_picker(map, top + 80.0, choices) {
-        net.send(&ClientMsg::SetMap {
-            id: map.cycle(step, dev::enabled()).id().to_string(),
-        });
-    }
 
-    let title = if dev::enabled() {
-        "Mecaniques du match (tout le monde peut changer) - mode developpeur, * = en essai :"
-    } else {
-        "Mecaniques du match (tout le monde peut changer) :"
+    let mine = room.ready.get(room.you).copied().unwrap_or(false);
+    let buttons: &[&str] = match (alone, mine) {
+        (true, _) => &[],
+        (false, true) => &["Annuler"],
+        (false, false) => &["Pret !"],
     };
-    render::centered_text(title, top + 142.0, 22.0, render::QUIET);
-    let (clicked, y) = mechanic_toggles(&room.rules, top + 186.0);
-    if let Some(m) = clicked {
-        net.send(&ClientMsg::SetMechanic {
+    let (action, bottom) = picker.draw(&room.rules, top + 84.0, buttons);
+    match action {
+        Some(Action::Map(map)) => net.send(&ClientMsg::SetMap {
+            id: map.id().to_string(),
+        }),
+        Some(Action::NewMap) => net.send(&ClientMsg::NewMap),
+        Some(Action::Toggle(m)) => net.send(&ClientMsg::SetMechanic {
             id: m.id().to_string(),
             on: !room.rules.is_on(m),
-        });
+        }),
+        Some(Action::Button(_)) => net.send(&ClientMsg::Ready { ready: !mine }),
+        None => {}
     }
 
+    let y = bottom + 30.0;
     if alone {
         render::centered_text(
             "En attente d'autres joueurs (2 a 4)...",
-            y + 10.0,
+            y,
             24.0,
             render::QUIET,
         );
     } else {
-        let mine = room.ready.get(room.you).copied().unwrap_or(false);
-        let label = if mine { "Annuler" } else { "Pret !" };
-        if render::button(label, vec2(cx, y + 10.0), 320.0) {
-            net.send(&ClientMsg::Ready { ready: !mine });
-        }
         let n = room.ready.len();
         let others_ready = room
             .ready
@@ -399,9 +401,9 @@ fn draw_room(net: &Net, code: Option<&str>, room: &RoomState) {
                 n
             )
         };
-        render::centered_text(&status, y + 56.0, 22.0, render::QUIET);
+        render::centered_text(&status, y, 22.0, render::QUIET);
     }
-    hint("Changer la carte ou une mecanique annule les \"pret\".    Echap : quitter le salon");
+    hint("Fleches : se deplacer    Entree : choisir    Un changement annule les \"pret\"    Echap : quitter");
 }
 
 /// Champ du pseudo : cadre avec le texte tapé et un curseur qui clignote.
@@ -469,47 +471,6 @@ fn draw_players(room: &RoomState, y: f32) {
         render::text(label, x, y, size, *color);
         x += w + gap;
     }
-}
-
-/// Les cases des mécaniques, en colonnes autant que la largeur le permet, à
-/// partir de `first` (centre de la première ligne). Renvoie la mécanique
-/// cliquée et le bas des cases.
-///
-/// Sans le mode développeur, seules les mécaniques validées sont proposées,
-/// plus celles déjà cochées par quelqu'un qui l'a (voir [`Mechanic::shown`]).
-pub fn mechanic_toggles(rules: &Rules, first: f32) -> (Option<Mechanic>, f32) {
-    let dev = dev::enabled();
-    let shown: Vec<Mechanic> = Mechanic::ALL
-        .into_iter()
-        .filter(|m| m.shown(dev, rules))
-        .collect();
-    let cx = screen_width() / 2.0;
-    let cols = if screen_width() >= 1260.0 {
-        3
-    } else if screen_width() >= 840.0 {
-        2
-    } else {
-        1
-    }
-    .min(shown.len().max(1));
-    let width = ((screen_width() - 40.0) / cols as f32 - 12.0).min(400.0);
-    let rows = shown.len().div_ceil(cols);
-    let mut clicked = None;
-    for (i, &m) in shown.iter().enumerate() {
-        let (col, row) = (i / rows, i % rows);
-        let x = cx + (col as f32 - (cols as f32 - 1.0) / 2.0) * (width + 12.0);
-        // En mode développeur, les mécaniques en essai sont marquées d'une étoile.
-        let name = match m.level() {
-            Level::Dev if dev => format!("{} *", m.name()),
-            _ => m.name().to_string(),
-        };
-        let on = rules.is_on(m);
-        let at = vec2(x, first + row as f32 * 64.0);
-        if render::toggle(&name, m.description(), on, at, width) {
-            clicked = Some(m);
-        }
-    }
-    (clicked, first + rows as f32 * 64.0 + 4.0)
 }
 
 fn hint(text: &str) {

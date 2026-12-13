@@ -37,7 +37,32 @@ async fn send(ws: &mut Ws, msg: ClientMsg) {
     ws.send(Message::text(msg.to_json())).await.unwrap();
 }
 
+/// Message suivant, graine de carte effacée (tirée au hasard par le
+/// serveur) : on vérifie seulement qu'elle est là.
 async fn recv(ws: &mut Ws) -> ServerMsg {
+    let mut msg = recv_raw(ws).await;
+    if let ServerMsg::Start { map_seed, .. } = &msg {
+        LAST_MAP_SEED.with(|s| s.set(*map_seed));
+    }
+    if let ServerMsg::Room { map_seed, .. } | ServerMsg::Start { map_seed, .. } = &mut msg {
+        assert!(map_seed.is_some(), "graine de carte attendue");
+        *map_seed = None;
+    }
+    msg
+}
+
+thread_local! {
+    /// Graine de carte du dernier `Start` reçu par ce test (un fil par test).
+    static LAST_MAP_SEED: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Les réglages `rules` avec la carte du dernier match lancé, pour rejouer
+/// le match en local.
+fn played(rules: Rules) -> Rules {
+    rules.with_map_seed(LAST_MAP_SEED.with(|s| s.get()))
+}
+
+async fn recv_raw(ws: &mut Ws) -> ServerMsg {
     loop {
         let frame = tokio::time::timeout(Duration::from_secs(5), ws.next())
             .await
@@ -62,6 +87,7 @@ fn room_on(map: &str, mechanics: &[&str], ready: &[bool], you: usize) -> ServerM
         you,
         map: map.into(),
         names: (1..=ready.len()).map(|i| format!("Joueur {i}")).collect(),
+        map_seed: None,
     }
 }
 
@@ -110,6 +136,7 @@ async fn start_on(a: &mut Ws, b: &mut Ws) -> (u64, Vec<String>, String) {
         players: 2,
         map,
         names,
+        map_seed: None,
     } = recv(a).await
     else {
         panic!("Start attendu pour A")
@@ -123,6 +150,7 @@ async fn start_on(a: &mut Ws, b: &mut Ws) -> (u64, Vec<String>, String) {
             players: 2,
             map: map.clone(),
             names,
+            map_seed: None,
         }
     );
     (seed, mechanics, map)
@@ -219,7 +247,7 @@ async fn mechanics_are_shared_in_the_room() {
     assert_eq!(mechanics, vec!["sudden_death"]);
 
     // Mort subite : le premier tir au but gagne la manche.
-    let cfg = ballistic_core::Rules::from_ids(&mechanics).config();
+    let cfg = played(Rules::from_ids(&mechanics)).config();
     let local = Match::new(seed, &cfg);
     assert!(matches!(recv(&mut a).await, ServerMsg::Prepare { .. }));
     let _ = recv(&mut b).await;
@@ -254,7 +282,7 @@ async fn the_map_is_shared_in_the_room() {
 
     let (seed, mechanics, map) = start_on(&mut a, &mut b).await;
     assert_eq!(map, "cube");
-    let rules = ballistic_core::Rules::from_ids(&mechanics)
+    let rules = played(Rules::from_ids(&mechanics))
         .with_map(ballistic_core::MapKind::from_id(&map).unwrap());
     let local = Match::new(seed, &rules.config());
     assert_eq!(local.world.terrain.points[0].y, rules.config().ground_base);
@@ -342,7 +370,7 @@ async fn three_players_play_together() {
         seed = s;
         assert!(matches!(recv(w).await, ServerMsg::Prepare { .. }));
     }
-    let cfg = Rules::default().config_for(3);
+    let cfg = played(Rules::default()).config_for(3);
     let local = Match::new(seed, &cfg);
     assert_eq!(local.players(), 3);
     let shot: Shot = best_shot(&local.world, 1, 2, &cfg).into();
@@ -366,7 +394,7 @@ async fn full_match_matches_local_simulation() {
     // sur une machine de CI chargée) avant qu'il expire.
     let url = server(1000).await;
     let (mut a, mut b, seed) = pair(&url).await;
-    let cfg = Config::default();
+    let cfg = played(Rules::default()).config();
     let mut local = Match::new(seed, &cfg);
     for _ in 0..50 {
         let prep = recv(&mut a).await;
@@ -482,7 +510,7 @@ async fn back_to_room_between_matches() {
     let (mut a, mut b, seed) = pair(&url).await;
     // Pas de retour au salon en plein match.
     send(&mut b, ClientMsg::BackToRoom).await;
-    play_until_over(&mut a, &mut b, seed, &Config::default()).await;
+    play_until_over(&mut a, &mut b, seed, &played(Rules::default()).config()).await;
     send(&mut b, ClientMsg::BackToRoom).await;
     assert_eq!(recv(&mut a).await, room(&[], &[false, false], 0));
     assert_eq!(recv(&mut b).await, room(&[], &[false, false], 1));
@@ -514,7 +542,43 @@ async fn back_to_room_between_matches() {
 async fn leaving_after_the_match_keeps_the_room() {
     let url = server(300).await;
     let (mut a, mut b, seed) = pair(&url).await;
-    play_until_over(&mut a, &mut b, seed, &Config::default()).await;
+    play_until_over(&mut a, &mut b, seed, &played(Rules::default()).config()).await;
     drop(b);
     assert_eq!(recv(&mut a).await, room(&[], &[false], 0));
+}
+
+/// « Nouvelle carte » tire une autre graine, la même pour tous, annule les
+/// « prêt », et la graine du salon part dans le `Start`.
+#[tokio::test]
+async fn a_new_map_seed_is_shared_and_used_by_the_match() {
+    let url = server(2000).await;
+    let (mut a, mut b) = join(&url).await;
+    send(&mut a, ClientMsg::Ready { ready: true }).await;
+    let _ = recv(&mut a).await;
+    let _ = recv(&mut b).await;
+    send(&mut b, ClientMsg::NewMap).await;
+    let (
+        ServerMsg::Room {
+            map_seed: sa,
+            ready,
+            ..
+        },
+        ServerMsg::Room { map_seed: sb, .. },
+    ) = (recv_raw(&mut a).await, recv_raw(&mut b).await)
+    else {
+        panic!("Room attendu")
+    };
+    assert_eq!(sa, sb);
+    assert!(sa.is_some_and(|s| s <= u64::from(u32::MAX)));
+    assert_eq!(ready, vec![false, false]);
+    send(&mut a, ClientMsg::Ready { ready: true }).await;
+    let _ = recv(&mut a).await;
+    let _ = recv(&mut b).await;
+    send(&mut b, ClientMsg::Ready { ready: true }).await;
+    let _ = recv(&mut a).await;
+    let _ = recv(&mut b).await;
+    let ServerMsg::Start { map_seed, .. } = recv_raw(&mut a).await else {
+        panic!("Start attendu")
+    };
+    assert_eq!(map_seed, sa);
 }

@@ -73,7 +73,7 @@ impl MapKind {
     /// Une ligne d'explication, sous le nom.
     pub fn description(self) -> &'static str {
         match self {
-            MapKind::Hills => "Collines au hasard a chaque manche",
+            MapKind::Hills => "Des collines douces, comme a l'origine",
             MapKind::Mountain => "Une montagne entre les archers : tire en cloche",
             MapKind::Cube => "Murs et plafond : les fleches y rebondissent",
             MapKind::Planets => "Chaque planete attire les fleches, parfois en orbite",

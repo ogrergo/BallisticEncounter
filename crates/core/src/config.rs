@@ -66,19 +66,17 @@ pub struct Config {
     /// vitesse d'une flèche (1/m). 0 = pas de frottement.
     pub air_drag: f32,
 
-    /// Vent le plus fort, tiré au sort à chaque manche de duel (m/s²
+    /// Vent le plus fort, tiré au sort à chaque tour d'un match (m/s²
     /// d'accélération horizontale). 0 = pas de vent.
     pub wind_max: f32,
-    /// Affiche la trajectoire prévue pendant la visée.
-    pub aim_preview: bool,
-    /// Aperçu limité : durée de vol montrée pendant la visée (s), 0 = pas d'aperçu
-    /// limité. `aim_preview` (aperçu complet) l'emporte.
+    /// Aperçu court : durée de vol montrée pendant la visée (s), 0 = pas
+    /// d'aperçu. La jauge de force s'affiche toujours avec.
     pub short_preview: f32,
-    /// Affiche une jauge de force chiffrée pendant la visée, avec une marque
-    /// à la force du tir précédent (aide à refaire le même tir en cloche).
-    pub power_gauge: bool,
-    /// Le vent est tiré à nouveau à chaque tour (sinon une fois par manche).
-    pub wind_per_turn: bool,
+
+    /// Graine de la carte choisie dans le salon : terrain, places des archers
+    /// et obstacles en viennent, la même carte à chaque manche. `None` : une
+    /// nouvelle carte à chaque manche (graine de la manche).
+    pub map_seed: Option<u64>,
 
     /// Nombre d'archers dans un match (2 à 4).
     pub players: usize,
@@ -134,10 +132,9 @@ impl Default for Config {
             air_drag: 0.0,
 
             wind_max: 0.0,
-            aim_preview: false,
-            short_preview: 0.0,
-            power_gauge: false,
-            wind_per_turn: false,
+            short_preview: 0.6,
+
+            map_seed: None,
 
             players: 2,
             arrows_per_turn: 1,

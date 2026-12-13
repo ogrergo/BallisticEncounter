@@ -653,6 +653,7 @@ impl Duel {
                 players,
                 map,
                 names,
+                map_seed,
             },
         )) = online.inbox.pop_front()
         else {
@@ -660,7 +661,7 @@ impl Duel {
         };
         let online = self.take_online()?;
         let rest: Vec<ServerMsg> = online.inbox.into_iter().map(|(_, m)| m).collect();
-        let rules = crate::lobby::rules_of(&mechanics, &map);
+        let rules = crate::lobby::rules_of(&mechanics, &map, map_seed);
         *self = Self::online(
             online.net,
             seed,
@@ -730,15 +731,11 @@ impl Duel {
         for &(at, age) in &self.explosions {
             render::explosion(at, EXPLOSION_RADIUS, age / EXPLOSION_TIME, px);
         }
-        let preview = self.cfg.aim_preview || self.cfg.short_preview > 0.0;
-        if preview && self.phase == Phase::Aiming {
+        if self.cfg.short_preview > 0.0 && self.phase == Phase::Aiming {
             if let Some(shot) = self.aim.current().filter(|s| s.power > 0.0) {
-                let mut path = world.predict(self.me, shot, &self.cfg);
-                if !self.cfg.aim_preview {
-                    // Aperçu court : le début de la courbe seulement.
-                    let steps = (self.cfg.short_preview / self.cfg.dt) as usize + 1;
-                    path.truncate(steps);
-                }
+                // Aperçu court : le début de la courbe seulement.
+                let steps = (self.cfg.short_preview / self.cfg.dt) as usize;
+                let path = world.predict_steps(self.me, shot, &self.cfg, steps);
                 render::preview(&path, px);
             }
         }
@@ -791,14 +788,13 @@ impl Duel {
                 .collect()
         };
         // Jauge de force sous nos pieds, pendant la visée.
-        let gauge = (self.cfg.power_gauge && self.phase == Phase::Aiming && !self.hidden(self.me))
-            .then(|| {
-                let a = &world.archers[self.me];
-                let feet = a.pos + self.slide_offset(self.me);
-                let at = self.view.camera().world_to_screen(vec2(feet.x, feet.y));
-                let power = self.aim.current().map_or(0.0, |s| s.power);
-                (vec2(at.x, at.y + 34.0), power)
-            });
+        let gauge = (self.phase == Phase::Aiming && !self.hidden(self.me)).then(|| {
+            let a = &world.archers[self.me];
+            let feet = a.pos + self.slide_offset(self.me);
+            let at = self.view.camera().world_to_screen(vec2(feet.x, feet.y));
+            let power = self.aim.current().map_or(0.0, |s| s.power);
+            (vec2(at.x, at.y + 34.0), power)
+        });
         set_default_camera();
         if let Some((at, power)) = gauge {
             render::power_gauge(at, power, self.prev_power, render::player_color(self.me));

@@ -268,30 +268,135 @@ pub fn arrows(arrows: &[Arrow], cfg: &Config, px: f32) {
 /// Flèche de la queue à la pointe ; le trait garde au moins 2 pixels de large.
 /// L'empennage prend la couleur du pouvoir de la flèche.
 fn draw_arrow(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32) {
+    draw_arrow_scaled(tail, tip, kind, px, 1.0);
+}
+
+/// Comme `draw_arrow`, avec les détails (pointe, empennage, épaisseurs)
+/// multipliés par `k` : sert à dessiner une flèche en grand, à l'écran.
+fn draw_arrow_scaled(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32, k: f32) {
     let shaft = if kind == ArrowKind::Heavy {
         ARROW_SHAFT * 1.8
     } else {
         ARROW_SHAFT
-    };
+    } * k;
     draw_line(tail.x, tail.y, tip.x, tip.y, shaft.max(px * 2.5), INK);
     let dir = (tip - tail).normalize_or_zero();
     let side = vec2(-dir.y, dir.x);
-    let base = tip - dir * 0.28;
-    draw_triangle(tip, base + side * 0.12, base - side * 0.12, INK);
+    let base = tip - dir * (0.28 * k);
+    draw_triangle(tip, base + side * (0.12 * k), base - side * (0.12 * k), INK);
     // Empennage.
-    let f = tail + dir * 0.22;
+    let f = tail + dir * (0.22 * k);
     let color = kind_color(kind);
     let fletch = if kind == ArrowKind::Normal {
-        LINE
+        LINE * k
     } else {
-        (LINE * 2.0).max(px * 2.5)
+        (LINE * 2.0 * k).max(px * 2.5)
     };
     for s in [1.0, -1.0] {
-        let end = f + side * (0.14 * s);
+        let end = f + side * (0.14 * s * k);
         draw_line(tail.x, tail.y, end.x, end.y, fletch, color);
     }
     if kind == ArrowKind::Explosive {
-        draw_circle(base.x, base.y, 0.12_f32.max(px * 3.0), color);
+        draw_circle(base.x, base.y, (0.12 * k).max(px * 3.0), color);
+    }
+}
+
+/// Petit dessin d'une flèche spéciale, en coordonnées écran, centré sur
+/// `center` dans une case d'environ `size` × `size` pixels : la flèche telle
+/// qu'elle apparaît en jeu, plus ce qu'elle fait (rebond, gerbe, souffle…).
+pub fn arrow_icon(kind: ArrowKind, center: Vec2, size: f32) {
+    let len = size * 0.8;
+    // Pixels par mètre : la flèche de 1,1 m fait `len` pixels.
+    let k = len / 1.1 * 0.75;
+    let color = kind_color(kind);
+    let flat = |c: Vec2, angle: f32, len: f32| {
+        let d = vec2(angle.cos(), -angle.sin()) * (len / 2.0);
+        (c - d, c + d)
+    };
+    match kind {
+        ArrowKind::Shotgun => {
+            // Une gerbe de cinq flèches en éventail.
+            let from = center - vec2(size * 0.42, 0.0);
+            for i in 0..5 {
+                let a = (i as f32 - 2.0) * 0.22;
+                let d = vec2(a.cos(), -a.sin());
+                let tail = from + d * (size * 0.12);
+                let tip = from + d * (size * 0.84);
+                draw_arrow_scaled(tail, tip, kind, 1.0, k * 0.6);
+            }
+        }
+        ArrowKind::Bouncy => {
+            // Elle tombe, touche le sol et repart.
+            let ground = center.y + size * 0.32;
+            draw_line(
+                center.x - size * 0.5,
+                ground,
+                center.x + size * 0.5,
+                ground,
+                3.0,
+                GROUND,
+            );
+            let hit = vec2(center.x - size * 0.05, ground - 2.0);
+            dotted(center + vec2(-size * 0.5, -size * 0.3), hit, color);
+            let (tail, tip) = (
+                hit + vec2(size * 0.06, -size * 0.06),
+                hit + vec2(size * 0.45, -size * 0.55),
+            );
+            draw_arrow_scaled(tail, tip, kind, 1.0, k * 0.8);
+        }
+        ArrowKind::Explosive => {
+            let (tail, tip) = flat(center - vec2(size * 0.12, 0.0), 0.0, len * 0.75);
+            draw_arrow_scaled(tail, tip, kind, 1.0, k);
+            // Le souffle autour de la pointe.
+            for (r, w) in [(size * 0.16, 3.0), (size * 0.26, 2.0)] {
+                draw_circle_lines(tip.x + size * 0.05, tip.y, r, w, color);
+            }
+        }
+        ArrowKind::Teleport => {
+            let (tail, tip) = flat(center - vec2(size * 0.15, size * 0.05), 0.0, len * 0.7);
+            dotted(tip, tip + vec2(size * 0.22, size * 0.0), color);
+            // L'archer réapparaît au bout.
+            let feet = vec2(center.x + size * 0.38, center.y + size * 0.3);
+            let h = size * 0.5;
+            let hip = feet - vec2(0.0, h * 0.5);
+            let neck = feet - vec2(0.0, h * 0.8);
+            for (a, b) in [
+                (hip, feet - vec2(h * 0.12, 0.0)),
+                (hip, feet + vec2(h * 0.12, 0.0)),
+                (hip, neck),
+            ] {
+                draw_line(a.x, a.y, b.x, b.y, 3.0, color);
+            }
+            draw_circle_lines(neck.x, neck.y - h * 0.1, h * 0.1, 3.0, color);
+            draw_arrow_scaled(tail, tip, kind, 1.0, k * 0.9);
+        }
+        ArrowKind::Heavy | ArrowKind::Normal => {
+            let (tail, tip) = flat(center, 0.0, len);
+            draw_arrow_scaled(tail, tip, kind, 1.0, k * 1.2);
+        }
+    }
+}
+
+/// Ballon bonus en coordonnées écran, avec une flèche qui file vers lui.
+pub fn balloon_icon(center: Vec2, size: f32) {
+    let r = size * 0.2;
+    let c = center + vec2(size * 0.22, -size * 0.1);
+    draw_line(c.x, c.y + r, c.x - 4.0, c.y + r + size * 0.28, 2.0, QUIET);
+    draw_circle(c.x, c.y, r, BALLOON);
+    draw_circle_lines(c.x, c.y, r, 2.5, INK);
+    draw_circle(c.x - r * 0.3, c.y - r * 0.3, r * 0.2, WHITE);
+    let k = size / 1.1 * 0.5;
+    let tail = center + vec2(-size * 0.5, size * 0.2);
+    let tip = center + vec2(-size * 0.05, size * 0.0);
+    draw_arrow_scaled(tail, tip, ArrowKind::Normal, 1.0, k);
+}
+
+/// Pointillés de `a` à `b`, en coordonnées écran.
+fn dotted(a: Vec2, b: Vec2, color: Color) {
+    let n = (a.distance(b) / 9.0).max(1.0) as usize;
+    for i in 0..=n {
+        let p = a.lerp(b, i as f32 / n as f32);
+        draw_circle(p.x, p.y, 2.0, color);
     }
 }
 

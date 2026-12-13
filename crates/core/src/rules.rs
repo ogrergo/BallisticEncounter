@@ -17,19 +17,22 @@ pub enum Level {
     Dev,
 }
 
+/// Sélecteur du salon où une mécanique est rangée.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Category {
+    /// Options générales du match (vent, obstacles, mort subite…).
+    Options,
+    /// Flèches spéciales, et la façon de les obtenir (ballons).
+    Arrows,
+}
+
 /// Une mécanique qu'on peut activer ou non.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mechanic {
-    /// Un vent horizontal, tiré au sort à chaque manche, pousse les flèches.
+    /// Un vent horizontal pousse les flèches ; il change à chaque tour.
     Wind,
     /// Un seul point de vie : la première touche gagne la manche.
     SuddenDeath,
-    /// La trajectoire prévue s'affiche pendant la visée.
-    AimPreview,
-    /// Seul le début de la trajectoire s'affiche pendant la visée.
-    ShortPreview,
-    /// Le vent change à chaque tour (active le vent).
-    WindPerTurn,
     /// Des zones de roche renvoient les flèches au lieu de les planter.
     RockBounce,
     /// Rochers, murs et arbres entre les archers.
@@ -50,24 +53,17 @@ pub enum Mechanic {
     ShotgunArrow,
     /// Frottement de l'air : les flèches ralentissent pendant le vol.
     AirDrag,
-    /// Jauge de force chiffrée pendant la visée, avec une marque à la force
-    /// du tir précédent.
-    PowerGauge,
 }
 
 impl Mechanic {
     /// Toutes les mécaniques, dans l'ordre d'affichage du salon.
-    pub const ALL: [Mechanic; 16] = [
+    pub const ALL: [Mechanic; 12] = [
         Mechanic::Wind,
-        Mechanic::WindPerTurn,
         Mechanic::AirDrag,
         Mechanic::RockBounce,
         Mechanic::Obstacles,
         Mechanic::SuddenDeath,
         Mechanic::DoubleShot,
-        Mechanic::AimPreview,
-        Mechanic::ShortPreview,
-        Mechanic::PowerGauge,
         Mechanic::HeavyArrow,
         Mechanic::ExplosiveArrow,
         Mechanic::TeleportArrow,
@@ -81,9 +77,6 @@ impl Mechanic {
         match self {
             Mechanic::Wind => "wind",
             Mechanic::SuddenDeath => "sudden_death",
-            Mechanic::AimPreview => "aim_preview",
-            Mechanic::ShortPreview => "short_preview",
-            Mechanic::WindPerTurn => "wind_per_turn",
             Mechanic::RockBounce => "rock_bounce",
             Mechanic::Obstacles => "obstacles",
             Mechanic::DoubleShot => "double_shot",
@@ -94,11 +87,15 @@ impl Mechanic {
             Mechanic::Balloons => "balloons",
             Mechanic::ShotgunArrow => "shotgun_arrow",
             Mechanic::AirDrag => "air_drag",
-            Mechanic::PowerGauge => "power_gauge",
         }
     }
 
+    /// Depuis un identifiant. L'ancien « vent tournant » est devenu le vent ;
+    /// les cases retirées (aperçus, jauge, gravité faible…) donnent `None`.
     pub fn from_id(id: &str) -> Option<Self> {
+        if id == "wind_per_turn" {
+            return Some(Mechanic::Wind);
+        }
         Self::ALL.into_iter().find(|m| m.id() == id)
     }
 
@@ -107,9 +104,6 @@ impl Mechanic {
         match self {
             Mechanic::Wind => "Vent",
             Mechanic::SuddenDeath => "Mort subite",
-            Mechanic::AimPreview => "Apercu de trajectoire",
-            Mechanic::ShortPreview => "Apercu court",
-            Mechanic::WindPerTurn => "Vent tournant",
             Mechanic::RockBounce => "Roche",
             Mechanic::Obstacles => "Obstacles",
             Mechanic::DoubleShot => "Deux fleches",
@@ -120,29 +114,24 @@ impl Mechanic {
             Mechanic::Balloons => "Ballons bonus",
             Mechanic::ShotgunArrow => "Fleche shotgun",
             Mechanic::AirDrag => "Frottement de l'air",
-            Mechanic::PowerGauge => "Jauge de force",
         }
     }
 
     /// Une ligne d'explication, affichée sous le nom.
     pub fn description(self) -> &'static str {
         match self {
-            Mechanic::Wind => "Un vent different a chaque manche",
-            Mechanic::WindPerTurn => "Le vent change a chaque tour",
+            Mechanic::Wind => "Change de force et de sens a chaque tour",
             Mechanic::RockBounce => "Les fleches rebondissent sur la roche",
             Mechanic::Obstacles => "Rochers, murs et arbres",
-            Mechanic::SuddenDeath => "1 PV : premiere touche gagnante",
+            Mechanic::SuddenDeath => "1 PV : premiere touche gagne",
             Mechanic::DoubleShot => "Une 2e fleche part 0,3 s apres",
-            Mechanic::AimPreview => "Trajectoire affichee en visant",
-            Mechanic::ShortPreview => "Debut de la trajectoire seulement",
             Mechanic::HeavyArrow => "Plus lente, enleve 2 PV",
-            Mechanic::ExplosiveArrow => "Souffle : repousse archers et fleches",
+            Mechanic::ExplosiveArrow => "Souffle qui repousse tout",
             Mechanic::TeleportArrow => "Tu apparais ou elle se plante",
             Mechanic::BouncyArrow => "Rebondit sur sol et obstacles",
             Mechanic::Balloons => "Perce-les : fleche speciale",
             Mechanic::ShotgunArrow => "5 fleches tirees en cone",
             Mechanic::AirDrag => "Les tirs longs ralentissent",
-            Mechanic::PowerGauge => "Force en % + repere du tir d'avant",
         }
     }
 
@@ -151,10 +140,8 @@ impl Mechanic {
     /// Pour valider une mécanique, la passer en [`Level::Public`] ici.
     pub fn level(self) -> Level {
         match self {
-            Mechanic::Wind | Mechanic::SuddenDeath | Mechanic::AimPreview => Level::Public,
-            Mechanic::WindPerTurn
-            | Mechanic::ShortPreview
-            | Mechanic::RockBounce
+            Mechanic::Wind | Mechanic::SuddenDeath => Level::Public,
+            Mechanic::RockBounce
             | Mechanic::Obstacles
             | Mechanic::DoubleShot
             | Mechanic::HeavyArrow
@@ -163,8 +150,25 @@ impl Mechanic {
             | Mechanic::BouncyArrow
             | Mechanic::Balloons
             | Mechanic::ShotgunArrow
-            | Mechanic::AirDrag
-            | Mechanic::PowerGauge => Level::Dev,
+            | Mechanic::AirDrag => Level::Dev,
+        }
+    }
+
+    /// Sélecteur du salon où la mécanique est rangée.
+    pub fn category(self) -> Category {
+        match self {
+            Mechanic::HeavyArrow
+            | Mechanic::ExplosiveArrow
+            | Mechanic::TeleportArrow
+            | Mechanic::BouncyArrow
+            | Mechanic::ShotgunArrow
+            | Mechanic::Balloons => Category::Arrows,
+            Mechanic::Wind
+            | Mechanic::SuddenDeath
+            | Mechanic::RockBounce
+            | Mechanic::Obstacles
+            | Mechanic::DoubleShot
+            | Mechanic::AirDrag => Category::Options,
         }
     }
 
@@ -198,12 +202,20 @@ pub struct Rules {
     bits: u32,
     /// Type de carte choisi dans le salon.
     pub map: MapKind,
+    /// Graine de la carte choisie dans le salon (voir [`Config::map_seed`]).
+    pub map_seed: Option<u64>,
 }
 
 impl Rules {
     /// Les mêmes réglages sur la carte `map`.
     pub fn with_map(mut self, map: MapKind) -> Self {
         self.map = map;
+        self
+    }
+
+    /// Les mêmes réglages avec la graine de carte `seed`.
+    pub fn with_map_seed(mut self, seed: Option<u64>) -> Self {
+        self.map_seed = seed;
         self
     }
 
@@ -251,14 +263,9 @@ impl Rules {
     pub fn config_for(&self, players: usize) -> Config {
         let mut cfg = Config::default().with_players(players);
         cfg.map = self.map;
-        if self.is_on(Mechanic::Wind) || self.is_on(Mechanic::WindPerTurn) {
+        cfg.map_seed = self.map_seed;
+        if self.is_on(Mechanic::Wind) {
             cfg.wind_max = WIND_MAX;
-        }
-        if self.is_on(Mechanic::ShortPreview) {
-            cfg.short_preview = SHORT_PREVIEW;
-        }
-        if self.is_on(Mechanic::WindPerTurn) {
-            cfg.wind_per_turn = true;
         }
         if self.is_on(Mechanic::RockBounce) {
             cfg.rock_zones = ROCK_ZONES;
@@ -281,12 +288,6 @@ impl Rules {
         if self.is_on(Mechanic::SuddenDeath) {
             cfg.archer_hp = 1;
         }
-        if self.is_on(Mechanic::AimPreview) {
-            cfg.aim_preview = true;
-        }
-        if self.is_on(Mechanic::PowerGauge) {
-            cfg.power_gauge = true;
-        }
         cfg
     }
 }
@@ -302,8 +303,6 @@ const AIR_DRAG: f32 = 0.003;
 /// ~120 m (125 m sans frottement à 35 m/s), et une cible à 80 m reste
 /// atteignable plein vent de face.
 const AIR_DRAG_SPEED_MAX: f32 = 40.0;
-/// Durée de vol montrée par l'aperçu court (s).
-const SHORT_PREVIEW: f32 = 0.6;
 /// Zones de roche par manche.
 const ROCK_ZONES: u32 = 3;
 /// Obstacles par manche.
@@ -332,8 +331,12 @@ mod tests {
         assert_eq!(Rules::default().config(), Config::default());
         // Ancienne case, désormais toujours active : ignorée.
         assert_eq!(Rules::from_ids(&["arrow_physics"]), Rules::default());
-        // Case retirée (gravité faible) : ignorée.
-        assert_eq!(Rules::from_ids(&["low_gravity"]), Rules::default());
+        // Cases retirées (gravité faible, aperçus, jauge) : ignorées.
+        for id in ["low_gravity", "aim_preview", "short_preview", "power_gauge"] {
+            assert_eq!(Rules::from_ids(&[id]), Rules::default(), "{id}");
+        }
+        // L'ancien vent tournant est le vent.
+        assert_eq!(Rules::from_ids(&["wind_per_turn"]).ids(), vec!["wind"]);
         let mut rules = Rules::default();
         rules.set(Mechanic::SuddenDeath, true);
         assert_eq!(rules.config().archer_hp, 1);
@@ -377,5 +380,15 @@ mod tests {
         let rules = Rules::default().with_map(MapKind::Cube);
         assert_eq!(rules.config().map, MapKind::Cube);
         assert_eq!(Rules::default().config().map, MapKind::Hills);
+        let seeded = Rules::default().with_map_seed(Some(42));
+        assert_eq!(seeded.config().map_seed, Some(42));
+    }
+
+    #[test]
+    fn arrows_and_balloons_are_in_the_arrow_picker() {
+        for m in Mechanic::ALL {
+            let arrow = m.arrow_kind().is_some() || m == Mechanic::Balloons;
+            assert_eq!(m.category() == Category::Arrows, arrow, "{m:?}");
+        }
     }
 }
