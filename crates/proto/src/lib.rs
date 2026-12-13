@@ -179,6 +179,12 @@ impl ServerMsg {
 pub mod timing {
     /// Vitesse de lecture du vol des flèches côté client (1 = temps réel).
     pub const FLIGHT_TIME_SCALE: f32 = 1.3;
+    /// Temps de vol simulé (s) après lequel la lecture accélère : une flèche
+    /// en orbite ne fait pas attendre une minute.
+    pub const FAST_AFTER: f32 = 10.0;
+    /// Gain de vitesse de lecture par seconde de vol simulée au-delà de
+    /// `FAST_AFTER` : ×1 à 10 s, ×4 à 20 s, ×16 à 60 s (fois `FLIGHT_TIME_SCALE`).
+    pub const FAST_RAMP: f32 = 0.3;
     /// Pause de résumé après un tour (s).
     pub const RECAP: f32 = 2.0;
     /// Bandeau de fin de manche (s).
@@ -191,15 +197,50 @@ pub mod timing {
     /// Durée d'affichage d'un tour de `ticks` pas de simulation (s), avant le
     /// tour suivant. `round_over` ajoute le bandeau et l'intro de la manche suivante.
     pub fn turn_display(ticks: u32, dt: f32, round_over: bool) -> f32 {
-        let flight = ticks as f32 * dt / FLIGHT_TIME_SCALE;
+        let flight = flight_display(ticks as f32 * dt);
         let extra = if round_over { BANNER + INTRO } else { RECAP };
         flight + extra
+    }
+
+    /// Durée d'affichage (s) de `sim` secondes de vol simulé : lecture à
+    /// vitesse constante jusqu'à `FAST_AFTER`, puis de plus en plus vite.
+    pub fn flight_display(sim: f32) -> f32 {
+        let slow = sim.min(FAST_AFTER);
+        let fast = (sim - FAST_AFTER).max(0.0);
+        (slow + (FAST_RAMP * fast).ln_1p() / FAST_RAMP) / FLIGHT_TIME_SCALE
+    }
+
+    /// Inverse de `flight_display` : temps de vol simulé (s) à montrer après
+    /// `shown` secondes d'affichage.
+    pub fn flight_sim_at(shown: f32) -> f32 {
+        let t = shown * FLIGHT_TIME_SCALE;
+        if t <= FAST_AFTER {
+            t
+        } else {
+            FAST_AFTER + (FAST_RAMP * (t - FAST_AFTER)).exp_m1() / FAST_RAMP
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_flights_play_faster() {
+        use timing::*;
+        // Temps réel (fois l'échelle) jusqu'à 10 s, puis accéléré.
+        assert!((flight_display(8.0) - 8.0 / FLIGHT_TIME_SCALE).abs() < 1e-4);
+        for sim in [0.0, 5.0, 10.0, 12.0, 30.0, 60.0] {
+            assert!(
+                (flight_sim_at(flight_display(sim)) - sim).abs() < 1e-2,
+                "{sim}"
+            );
+        }
+        // Une minute de vol s'affiche en moins de 15 s.
+        assert!(flight_display(60.0) < 15.0);
+        assert!(flight_display(20.0) - flight_display(10.0) < 10.0 / FLIGHT_TIME_SCALE / 2.0);
+    }
 
     #[test]
     fn messages_round_trip_as_tagged_json() {

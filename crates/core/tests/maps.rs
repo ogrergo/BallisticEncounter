@@ -9,7 +9,7 @@ fn cfg_for(map: MapKind, players: usize) -> Config {
 }
 
 fn run(world: &mut World, cfg: &Config) {
-    for _ in 0..60 * 40 {
+    for _ in 0..60 * 70 {
         if world.is_idle() {
             return;
         }

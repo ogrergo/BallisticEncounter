@@ -92,7 +92,7 @@ bords de l'écran (voir « Cartes : comment ça marche » plus bas).
 | Montagne | Option du salon (développeur) | ✅ Implémenté | S | Une haute montagne entre chaque paire d'archers voisins : il faut tirer en cloche. |
 | Cube (boîte fermée) | Option du salon (développeur) | ✅ Implémenté | S | Sol plat, deux murs et un plafond à 22 m : les flèches y rebondissent (4 rebonds au plus), on ne peut plus tirer en cloche très haut. |
 | Monde carré | Option du salon (développeur) | ✅ Implémenté | L | Les archers sont sur les faces d'un gros carré de 40 m, la gravité tire vers la face la plus proche (vers le coin au-delà d'un coin) : on tire « par-dessus le coin ». En duel, même face ou faces voisines (d'une face à l'opposée, aucune flèche ne fait le tour). |
-| Carte « planètes » | Option du salon (développeur) | ✅ Implémenté | L | Chaque archer sur sa planète, plus de petites planètes entre eux ; chaque planète attire les flèches (en 1/r²). Une flèche lente retombe ou se met en orbite, une rapide s'échappe en se courbant. Une flèche reste tant qu'elle est en vue (vue de la carte élargie de 16 m) ; elle n'est perdue que si elle en sort après 6 s de vol, ou au bout de 30 s (garde-fou pour les orbites stables). |
+| Carte « planètes » | Option du salon (développeur) | ✅ Implémenté | L | Chaque archer sur sa planète, plus de petites planètes entre eux ; chaque planète attire les flèches (en 1/r²). Une flèche lente retombe ou se met en orbite, une rapide s'échappe en se courbant. Une flèche reste tant qu'elle est en vue (vue de la carte élargie de 16 m) ; elle n'est perdue que si elle en sort après 6 s de vol, ou au bout de 60 s (garde-fou pour les orbites stables). Après 10 s de vol, l'animation accélère de plus en plus : une minute de vol s'affiche en moins de 15 s. |
 | Terrain torique (sans bord) | À décider | 💡 Idée | M | Une flèche qui sort à droite réapparaît à gauche (et inversement), comme si le terrain était infini. |
 | Plateformes | À décider | 💡 Idée | M | Plateformes en l'air que les flèches ne peuvent pas traverser ; les archers peuvent être posés dessus. |
 | Canyon | À décider | 💡 Idée | S | Deux falaises séparées par un gouffre : une flèche trop courte tombe dans le vide. |
@@ -191,7 +191,7 @@ contre l'IA a aussi les flèches.
 | Collines | Collines au hasard à chaque manche (carte par défaut). |
 | Montagne | Une montagne entre chaque paire d'archers voisins. |
 | Cube | Sol plat, murs et plafond : les flèches y rebondissent. |
-| Planètes | Archers sur des planètes qui attirent les flèches (orbites possibles ; une flèche reste tant qu'elle est en vue, 30 s de vol au plus). |
+| Planètes | Archers sur des planètes qui attirent les flèches (orbites possibles ; une flèche reste tant qu'elle est en vue, 60 s de vol au plus, animation accélérée après 10 s). |
 | Monde carré | Archers sur les faces d'un carré, gravité vers la face la plus proche. |
 | Îles flottantes | Archers sur des îlots en l'air, rien dessous. |
 
@@ -208,8 +208,12 @@ Sur les planètes et le monde carré, une flèche n'a pas de durée de vie fixe 
 elle reste tant qu'elle est dans la vue élargie de la carte (corps et archers,
 plus 16 m). Elle n'est perdue que si elle sort de cette vue après 6 s de vol
 (avant, elle a le temps de revenir), ou si elle sort de la zone de jeu. Un
-garde-fou de 30 s de vol termine le tour quand une flèche tourne sur une
-orbite stable sans jamais sortir de la vue.
+garde-fou de 60 s de vol termine le tour quand une flèche tourne sur une
+orbite stable sans jamais sortir de la vue. Pour ne pas faire attendre, les
+clients lisent le vol à vitesse normale pendant 10 s de vol simulé, puis de
+plus en plus vite (+0,3× par seconde simulée : ×4 à 20 s, ×16 à 60 s). Une
+minute de vol s'affiche en moins de 15 s ; le serveur attend la même durée
+(`timing::flight_display`).
 
 Pour en ajouter une :
 
