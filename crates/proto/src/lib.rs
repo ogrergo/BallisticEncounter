@@ -49,6 +49,9 @@ pub enum ClientMsg {
     /// Dans le salon, avant le match : choisir la carte (identifiant de
     /// `ballistic_core::MapKind`). Remet « prêt » à zéro.
     SetMap { id: String },
+    /// Dans le salon, avant le match : tirer une nouvelle carte (nouvelle
+    /// graine, même type). Remet « prêt » à zéro.
+    NewMap,
     /// Dans le salon : prêt (ou plus) à lancer le match avec ces mécaniques.
     Ready { ready: bool },
     /// Tir du joueur pour le tour en cours (remplace le précédent).
@@ -83,6 +86,9 @@ pub enum ServerMsg {
         /// Pseudos, dans le même ordre que `ready`.
         #[serde(default)]
         names: Vec<String>,
+        /// Graine de la carte choisie (même carte à chaque manche).
+        #[serde(default)]
+        map_seed: Option<u64>,
     },
     /// Un match commence. `you` : ton archer, de gauche à droite (0 = le plus à gauche).
     /// `mechanics` : les mécaniques activées pour ce match ; `players` : le nombre d'archers.
@@ -99,6 +105,10 @@ pub enum ServerMsg {
         /// Pseudos des archers, de gauche à droite.
         #[serde(default)]
         names: Vec<String>,
+        /// Graine de la carte choisie dans le salon (`None` : une nouvelle
+        /// carte à chaque manche).
+        #[serde(default)]
+        map_seed: Option<u64>,
     },
     /// Début d'un tour : il reste `ms` millisecondes pour tirer.
     Prepare { round: u32, turn: u32, ms: u32 },

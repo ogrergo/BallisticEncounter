@@ -144,7 +144,7 @@ impl Room {
             game: None,
             stage: Stage::Waiting,
             rematch: Vec::new(),
-            rules: Rules::default(),
+            rules: Rules::default().with_map_seed(Some(new_map_seed())),
             names: Default::default(),
             ready: [false; MAX_PLAYERS],
             deadline,
@@ -224,6 +224,7 @@ impl Room {
                     you,
                     map: self.rules.map.id().to_string(),
                     names: names.clone(),
+                    map_seed: self.rules.map_seed,
                 },
             );
         }
@@ -269,6 +270,11 @@ impl Room {
                             self.ready = [false; MAX_PLAYERS];
                         }
                     }
+                    self.send_room();
+                }
+                (Stage::Waiting, ClientMsg::NewMap) => {
+                    self.rules.map_seed = Some(new_map_seed());
+                    self.ready = [false; MAX_PLAYERS];
                     self.send_room();
                 }
                 (Stage::Waiting, ClientMsg::SetName { name }) => {
@@ -387,6 +393,7 @@ impl Room {
                     players: n,
                     map: self.rules.map.id().to_string(),
                     names: names.clone(),
+                    map_seed: self.rules.map_seed,
                 },
             );
         }
@@ -468,4 +475,10 @@ impl Room {
             }
         }
     }
+}
+
+/// Graine d'une nouvelle carte de salon. Gardée sous 2^32 pour rester un
+/// entier exact en JSON, même lu par du JavaScript.
+fn new_map_seed() -> u64 {
+    u64::from(rand::rng().random::<u32>())
 }

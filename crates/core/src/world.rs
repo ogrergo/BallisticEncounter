@@ -534,11 +534,16 @@ impl World {
 
     /// Manche d'un match : `cfg.players` archers (un de chaque côté à 40-80 m
     /// l'un de l'autre pour un duel), plus ce que les mécaniques ajoutent.
+    ///
+    /// La carte (terrain, places, obstacles, roche) vient de `cfg.map_seed`
+    /// quand le salon en a choisi une, sinon de `seed` ; le reste (vent,
+    /// ballons, pouvoir des flèches) vient toujours de `seed`.
     pub fn duel(seed: u64, cfg: &Config) -> Self {
-        if let Some(layout) = bodies::layout(seed, cfg) {
-            return Self::on_bodies(seed, layout, cfg);
+        let map_seed = cfg.map_seed.unwrap_or(seed);
+        if let Some(layout) = bodies::layout(map_seed, cfg) {
+            return Self::on_bodies(seed, map_seed, layout, cfg);
         }
-        let mut rng = Rng::new(seed);
+        let mut rng = Rng::new(map_seed);
         let mut terrain = Terrain::generate(&mut rng, cfg);
         let xs = if cfg.players <= 2 {
             let (left_x, right_x) = place_pair(&mut rng, cfg);
@@ -547,7 +552,7 @@ impl World {
             place_many(&mut rng, cfg.players, cfg)
         };
         if cfg.map == MapKind::Mountain {
-            raise_mountains(&mut terrain, &xs, seed);
+            raise_mountains(&mut terrain, &xs, map_seed);
         }
         let mut world = if cfg.players <= 2 {
             Self::duel_on(seed, terrain, xs[0], xs[1], cfg)
@@ -568,13 +573,13 @@ impl World {
         if cfg.map == MapKind::Cube {
             world.obstacles.extend(cube_walls(cfg));
         }
-        world.decorate(cfg);
+        world.decorate(map_seed, cfg);
         world
     }
 
     /// Manche sur une carte de corps solides : chaque archer à sa place, le
     /// terrain très loin dessous.
-    fn on_bodies(seed: u64, layout: bodies::Layout, cfg: &Config) -> Self {
+    fn on_bodies(seed: u64, map_seed: u64, layout: bodies::Layout, cfg: &Config) -> Self {
         let terrain = Terrain::flat(cfg, cfg.ground_base - VOID_DEPTH);
         let archers = layout
             .spots
@@ -595,7 +600,7 @@ impl World {
         world.old_flight = libm::roundf(bodies::OLD_FLIGHT / cfg.dt) as u32;
         world.max_flight = layout.max_flight.map(|s| libm::roundf(s / cfg.dt) as u32);
         world.face_each_other();
-        world.decorate(cfg);
+        world.decorate(map_seed, cfg);
         world
     }
 
@@ -665,15 +670,17 @@ impl World {
 
     /// Ajoute ce que les mécaniques demandent : vent, roche, obstacles,
     /// ballons, pouvoir des flèches. Chaque tirage a sa propre graine : le
-    /// terrain et les positions restent ceux de la graine de la manche.
-    pub fn decorate(&mut self, cfg: &Config) {
+    /// terrain et les positions restent ceux de la graine de la carte. La
+    /// roche et les obstacles font partie de la carte (`map_seed`), le reste
+    /// change à chaque manche (graine du monde).
+    pub fn decorate(&mut self, map_seed: u64, cfg: &Config) {
         // Pas de vent ni de roche ou d'obstacles sans sol ni gravité vers le bas.
         let down = self.gravity == Gravity::Down;
         let ground = self.bodies.is_empty();
         if cfg.wind_max > 0.0 && down {
             self.wind = draw_wind(&mut Rng::new(self.seed ^ 0x57_1D_57_1D), cfg.wind_max);
         }
-        let mut rng = Rng::new(self.seed ^ 0x0B57_AC1E);
+        let mut rng = Rng::new(map_seed ^ 0x0B57_AC1E);
         for _ in 0..if ground { cfg.rock_zones } else { 0 } {
             let width = rng.range(6.0, 12.0);
             let x = rng.range(0.0, cfg.map_width - width);
@@ -681,6 +688,11 @@ impl World {
         }
         if ground {
             self.place_obstacles(&mut rng, cfg);
+        }
+        if map_seed != self.seed {
+            // Carte choisie : les ballons et le pouvoir des flèches changent
+            // quand même d'une manche à l'autre.
+            rng = Rng::new(self.seed ^ 0xDEC0_8A7E);
         }
         for _ in 0..cfg.balloons {
             self.spawn_balloon(&mut rng);
@@ -691,11 +703,11 @@ impl World {
         }
     }
 
-    /// Début du tour `turn` (après le premier) : nouveau vent si demandé, et
+    /// Début du tour `turn` (après le premier) : nouveau vent s'il y en a, et
     /// les ballons percés repoussent.
     pub fn new_turn(&mut self, turn: u32, cfg: &Config) {
         let salt = u64::from(turn).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        if cfg.wind_per_turn && cfg.wind_max > 0.0 && self.gravity == Gravity::Down {
+        if cfg.wind_max > 0.0 && self.gravity == Gravity::Down {
             self.wind = draw_wind(
                 &mut Rng::new(self.seed ^ 0x57_1D_57_1D ^ salt),
                 cfg.wind_max,
@@ -1096,12 +1108,18 @@ impl World {
     /// Trajet prévu d'un tir de `owner`, de l'arc jusqu'au premier impact,
     /// sur une copie du monde (pour l'aperçu de trajectoire).
     pub fn predict(&self, owner: usize, shot: Shot, cfg: &Config) -> Vec<Vec2> {
+        self.predict_steps(owner, shot, cfg, 60 * 20)
+    }
+
+    /// Comme [`World::predict`], limité à `steps` pas (aperçu court : bien
+    /// moins cher à calculer à chaque image).
+    pub fn predict_steps(&self, owner: usize, shot: Shot, cfg: &Config, steps: usize) -> Vec<Vec2> {
         let mut sim = self.clone();
         sim.arrows.retain(|a| a.state == ArrowState::Stuck);
         sim.volleys.clear();
         let i = sim.fire(owner, shot, cfg);
         let mut points = vec![sim.arrows[i].pos];
-        for _ in 0..60 * 20 {
+        for _ in 0..steps {
             sim.step(cfg);
             points.push(sim.arrows[i].pos);
             if !sim.arrows[i].is_moving() {

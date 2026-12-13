@@ -119,6 +119,7 @@ async fn connection(socket: WebSocket, state: AppState) {
                 | ClientMsg::BackToRoom
                 | ClientMsg::SetMechanic { .. }
                 | ClientMsg::SetMap { .. }
+                | ClientMsg::NewMap
                 | ClientMsg::SetName { .. }
                 | ClientMsg::Ready { .. }),
             ) => {

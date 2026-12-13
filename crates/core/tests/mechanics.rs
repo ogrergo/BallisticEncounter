@@ -287,9 +287,9 @@ fn popped_balloon_gives_a_special_arrow() {
 }
 
 #[test]
-fn wind_changes_every_turn_when_asked() {
+fn wind_always_changes_every_turn() {
     let mut rules = Rules::default();
-    rules.set(Mechanic::WindPerTurn, true);
+    rules.set(Mechanic::Wind, true);
     let cfg = rules.config();
     let mut m = Match::new(3, &cfg);
     let mut winds = vec![m.world.wind];
@@ -514,4 +514,30 @@ fn ai_still_hits_with_air_drag() {
             .any(|e| matches!(e, Event::HitArcher { archer: 1, .. })),
         "{events:?}"
     );
+}
+
+#[test]
+fn a_chosen_map_is_kept_for_every_round() {
+    let mut rules = Rules::default().with_map_seed(Some(1234));
+    rules.set(Mechanic::Obstacles, true);
+    rules.set(Mechanic::RockBounce, true);
+    let cfg = rules.config();
+    // L'aperçu du salon (n'importe quelle graine de manche) est la carte du match.
+    let preview = World::duel(99, &cfg);
+    assert!(!preview.obstacles.is_empty());
+    for round_seed in [1, 2, 3] {
+        let w = World::duel(round_seed, &cfg);
+        assert_eq!(w.terrain, preview.terrain);
+        assert_eq!(w.obstacles, preview.obstacles);
+        assert_eq!(w.rock_zones, preview.rock_zones);
+        let xs: Vec<f32> = w.archers.iter().map(|a| a.pos.x).collect();
+        let pxs: Vec<f32> = preview.archers.iter().map(|a| a.pos.x).collect();
+        assert_eq!(xs, pxs);
+    }
+    // Une autre graine donne une autre carte.
+    let other = World::duel(99, &rules.with_map_seed(Some(1235)).config());
+    assert_ne!(other.terrain, preview.terrain);
+    // Sans graine choisie, la carte change à chaque manche.
+    let free = Rules::default().config();
+    assert_ne!(World::duel(1, &free).terrain, World::duel(2, &free).terrain);
 }
