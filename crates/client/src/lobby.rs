@@ -2,6 +2,7 @@
 //! rejoindre un avec son code, puis choisir ensemble la carte et les
 //! mécaniques du match.
 
+use crate::mobile;
 use crate::net::{Net, NetState};
 use crate::picker::{Action, Picker};
 use crate::render;
@@ -80,6 +81,8 @@ pub struct Lobby {
     /// Message affiché quelques secondes dans le salon (pourquoi on y est
     /// revenu), avec l'heure de fin.
     notice: Option<(String, f64)>,
+    /// Au doigt : le champ du pseudo a été touché, le clavier virtuel sort.
+    editing_name: bool,
 }
 
 /// Durée d'affichage d'un message dans le salon (s).
@@ -94,6 +97,7 @@ impl Lobby {
             pending: Vec::new(),
             picker: Picker::new(),
             notice: None,
+            editing_name: false,
         }
     }
 
@@ -117,6 +121,7 @@ impl Lobby {
             pending,
             picker: Picker::new(),
             notice: notice.map(|n| (n, get_time() + NOTICE_TIME)),
+            editing_name: false,
         }
     }
 
@@ -144,7 +149,9 @@ impl Lobby {
     }
 
     pub fn update(&mut self) -> LobbyOutcome {
-        if is_key_pressed(KeyCode::Escape) {
+        let back = matches!(self.stage, Stage::Typing { .. } | Stage::Waiting { .. })
+            && mobile::back_pressed();
+        if is_key_pressed(KeyCode::Escape) || back {
             return match self.stage {
                 Stage::Choose => LobbyOutcome::Back,
                 _ => {
@@ -155,6 +162,15 @@ impl Lobby {
         }
         match &mut self.stage {
             Stage::Choose => {
+                // Au doigt, toucher le champ fait sortir le clavier ;
+                // toucher ailleurs le range.
+                if is_mouse_button_pressed(MouseButton::Left) {
+                    self.editing_name =
+                        name_rect(self.layout_center()).contains(mouse_position().into());
+                }
+                if self.editing_name {
+                    mobile::want_text();
+                }
                 while let Some(c) = get_char_pressed() {
                     if name_char_ok(c) && self.name.chars().count() < NAME_MAX {
                         self.name.push(c);
@@ -165,6 +181,7 @@ impl Lobby {
                 }
             }
             Stage::Typing { code } => {
+                mobile::want_text();
                 while let Some(c) = get_char_pressed() {
                     if c.is_ascii_alphabetic() && code.len() < CODE_LEN {
                         code.push(c.to_ascii_uppercase());
@@ -282,15 +299,33 @@ impl Lobby {
 
     /// Dessine l'écran (par-dessus le décor : celui du menu, puis la carte
     /// du salon).
+    /// Centre de la colonne de boutons. Quand le clavier virtuel cache le
+    /// bas de l'écran, tout remonte au-dessus de lui.
+    fn layout_center(&self) -> Vec2 {
+        let visible = mobile::visible_height();
+        let y = if keyboard_up() {
+            visible * 0.55
+        } else {
+            screen_height() * 0.42
+        };
+        vec2(screen_width() / 2.0, y)
+    }
+
     pub fn draw(&mut self) -> LobbyOutcome {
-        let c = vec2(screen_width() / 2.0, screen_height() * 0.42);
-        // Dans le salon, le titre laisse la place à la carte et aux cases.
+        let c = self.layout_center();
+        // Dans le salon, le titre laisse la place à la carte et aux cases ;
+        // le clavier virtuel ne lui laisse pas de place non plus.
         let in_room = matches!(self.stage, Stage::Waiting { room: Some(_), .. });
-        if !in_room {
+        if !in_room && !keyboard_up() {
             render::centered_text("Duel en ligne", screen_height() * 0.22, 56.0, render::INK);
         }
         if let Some(error) = &self.error {
-            render::centered_text(error, screen_height() * 0.3, 24.0, render::ACCENT);
+            let y = if keyboard_up() {
+                36.0
+            } else {
+                screen_height() * 0.3
+            };
+            render::centered_text(error, y, 24.0, render::ACCENT);
         }
         match &self.stage {
             Stage::Choose => {
@@ -307,7 +342,10 @@ impl Lobby {
                 } else if render::button("Retour", c + vec2(0.0, 228.0), 320.0) {
                     return LobbyOutcome::Back;
                 }
-                hint("Tape ton pseudo au clavier    Echap : retour");
+                hint(mobile::pick(
+                    "Touche le champ pour changer de pseudo",
+                    "Tape ton pseudo au clavier    Echap : retour",
+                ));
             }
             Stage::Typing { code } => {
                 render::centered_text("Tape le code du salon :", c.y - 40.0, 28.0, render::QUIET);
@@ -322,7 +360,8 @@ impl Lobby {
                         self.connect(ClientMsg::Join { code });
                     }
                 }
-                hint("Entree : rejoindre    Echap : retour");
+                hint(mobile::pick("", "Entree : rejoindre    Echap : retour"));
+                mobile::draw_back("Retour");
             }
             Stage::Connecting { .. } => {
                 render::centered_text("Connexion au serveur...", c.y, 28.0, render::QUIET);
@@ -434,7 +473,22 @@ fn draw_room(
         };
         render::centered_text(&status, y, 22.0, render::QUIET);
     }
-    hint("Fleches : se deplacer    Entree : choisir    Un changement annule les \"pret\"    Echap : quitter");
+    hint(mobile::pick(
+        "Un changement annule les \"pret\"",
+        "Fleches : se deplacer    Entree : choisir    Un changement annule les \"pret\"    Echap : quitter",
+    ));
+    mobile::draw_back("Quitter");
+}
+
+/// Le clavier virtuel cache-t-il une partie de l'écran ?
+fn keyboard_up() -> bool {
+    mobile::visible_height() < screen_height() * 0.9
+}
+
+/// Cadre du champ du pseudo, pour le centre de la colonne `c`.
+fn name_rect(c: Vec2) -> Rect {
+    let (w, h) = (320.0, 52.0);
+    Rect::new(c.x - w / 2.0, c.y - 10.0 - h / 2.0, w, h)
 }
 
 /// Champ du pseudo : cadre avec le texte tapé et un curseur qui clignote.

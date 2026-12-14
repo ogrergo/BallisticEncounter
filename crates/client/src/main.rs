@@ -9,6 +9,7 @@ mod dev;
 mod duel;
 mod flight;
 mod lobby;
+mod mobile;
 mod net;
 mod picker;
 mod render;
@@ -232,7 +233,9 @@ async fn main() {
     render::load_font();
     let mut app = App::new(seed);
     loop {
+        mobile::begin_frame();
         app.frame();
+        mobile::end_frame();
         set_default_camera();
         render::version();
         next_frame().await;

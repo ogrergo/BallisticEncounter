@@ -44,7 +44,10 @@ pub fn draw(rules: &mut Rules, picker: &mut Picker) -> SetupOutcome {
         None => {}
     }
     render::text(
-        "Fleches : se deplacer    Entree : choisir    Echap : retour",
+        crate::mobile::pick(
+            "",
+            "Fleches : se deplacer    Entree : choisir    Echap : retour",
+        ),
         20.0,
         h - 18.0,
         21.0,

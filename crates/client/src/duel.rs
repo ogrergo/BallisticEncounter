@@ -8,6 +8,7 @@
 use crate::aim::Aim;
 use crate::dev;
 use crate::flight::Flight;
+use crate::mobile;
 use crate::net::{Net, NetState};
 use crate::render;
 use crate::view::View;
@@ -323,8 +324,10 @@ impl Duel {
     }
 
     pub fn update(&mut self, frame_dt: f32) -> Outcome {
-        // Échap pendant un glisser annule seulement la visée.
-        if is_key_pressed(KeyCode::Escape) && !self.aim.dragging() {
+        // Échap (ou le bouton « Menu » au doigt) ; Échap pendant un glisser
+        // annule seulement la visée.
+        let back = is_key_pressed(KeyCode::Escape) || (self.shows_back() && mobile::back_pressed());
+        if back && !self.aim.dragging() {
             if matches!(self.phase, Phase::Gone { .. }) {
                 return Outcome::BackToMenu;
             }
@@ -926,7 +929,10 @@ impl Duel {
         }
         self.draw_mechanics();
         if self.phase == Phase::Aiming && !spectating {
-            hint("Clic + glisser vers l'arriere pour viser, relacher pour tirer.   Echap : pause");
+            hint(mobile::pick(
+                "Pose le doigt et glisse vers l'arriere pour viser, leve-le pour tirer.",
+                "Clic + glisser vers l'arriere pour viser, relacher pour tirer.   Echap : pause",
+            ));
         }
         if self.phase == Phase::WaitTurn && !spectating {
             render::centered_text(
@@ -960,7 +966,14 @@ impl Duel {
             }
         }
         if let Phase::Recap { .. } = self.phase {
-            hint("Clic : continuer");
+            hint(mobile::pick(
+                "Touche l'ecran pour continuer",
+                "Clic : continuer",
+            ));
+        }
+
+        if self.shows_back() {
+            mobile::draw_back("Menu");
         }
 
         if self.menu {
@@ -1062,7 +1075,7 @@ impl Duel {
         let note = if online {
             "La partie continue pendant ce temps"
         } else {
-            "Echap : reprendre"
+            mobile::pick("", "Echap : reprendre")
         };
         render::centered_text(note, top + 90.0, 20.0, render::QUIET);
         let mut y = top + 140.0;
@@ -1102,6 +1115,13 @@ impl Duel {
             );
         }
         Outcome::Continue
+    }
+
+    /// Au doigt, le bouton « Menu » du coin, qui ouvre le menu pause (la
+    /// fin de match et la déconnexion ont déjà leurs boutons, le menu ouvert
+    /// a « Reprendre »).
+    fn shows_back(&self) -> bool {
+        !self.menu && !matches!(self.phase, Phase::Over | Phase::Gone { .. })
     }
 
     /// Barre de chrono qui se vide.

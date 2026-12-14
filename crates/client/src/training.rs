@@ -69,7 +69,9 @@ impl Training {
 
     /// Avance d'une image. Renvoie vrai si le joueur veut revenir au menu.
     pub fn update(&mut self, frame_dt: f32) -> bool {
-        if is_key_pressed(KeyCode::Escape) && !self.aim.dragging() {
+        if (is_key_pressed(KeyCode::Escape) || crate::mobile::back_pressed())
+            && !self.aim.dragging()
+        {
             return true;
         }
         if is_key_pressed(KeyCode::N) {
@@ -162,20 +164,31 @@ impl Training {
             world.hits, self.shots
         );
         render::text(&text, 20.0, 34.0, 28.0, render::INK);
-        render::text(
-            "Clic + glisser vers l'arriere pour viser, relacher pour tirer.",
-            20.0,
-            screen_height() - 44.0,
-            21.0,
-            render::QUIET,
-        );
-        render::text(
-            "N : nouvelle carte   R : retirer les fleches   D : debug   Echap : menu",
-            20.0,
-            screen_height() - 18.0,
-            21.0,
-            render::QUIET,
-        );
+        if crate::mobile::touch() {
+            render::text(
+                "Pose le doigt et glisse vers l'arriere pour viser, leve-le pour tirer.",
+                20.0,
+                screen_height() - 18.0,
+                21.0,
+                render::QUIET,
+            );
+        } else {
+            render::text(
+                "Clic + glisser vers l'arriere pour viser, relacher pour tirer.",
+                20.0,
+                screen_height() - 44.0,
+                21.0,
+                render::QUIET,
+            );
+            render::text(
+                "N : nouvelle carte   R : retirer les fleches   D : debug   Echap : menu",
+                20.0,
+                screen_height() - 18.0,
+                21.0,
+                render::QUIET,
+            );
+        }
+        crate::mobile::draw_back("Menu");
         if let Phase::Result { hit: true, .. } = self.phase {
             render::centered_text("Touche !", screen_height() * 0.3, 48.0, render::ACCENT);
         }
