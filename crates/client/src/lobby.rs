@@ -77,7 +77,13 @@ pub struct Lobby {
     pending: Vec<ServerMsg>,
     /// Sélecteurs du salon (onglet ouvert, case en surbrillance).
     picker: Picker,
+    /// Message affiché quelques secondes dans le salon (pourquoi on y est
+    /// revenu), avec l'heure de fin.
+    notice: Option<(String, f64)>,
 }
+
+/// Durée d'affichage d'un message dans le salon (s).
+const NOTICE_TIME: f64 = 6.0;
 
 impl Lobby {
     pub fn new() -> Self {
@@ -87,12 +93,19 @@ impl Lobby {
             name: clean_name(&Net::load_name()),
             pending: Vec::new(),
             picker: Picker::new(),
+            notice: None,
         }
     }
 
-    /// Retour dans le salon `code` après un match, sur la même connexion.
-    /// `pending` : messages déjà reçus (le premier est l'état du salon).
-    pub fn resume(net: Net, code: Option<String>, pending: Vec<ServerMsg>) -> Self {
+    /// Retour dans le salon `code` pendant ou après un match, sur la même
+    /// connexion. `pending` : messages déjà reçus (le premier est l'état du
+    /// salon) ; `notice` : pourquoi on revient (un joueur est parti…).
+    pub fn resume(
+        net: Net,
+        code: Option<String>,
+        pending: Vec<ServerMsg>,
+        notice: Option<String>,
+    ) -> Self {
         Self {
             stage: Stage::Waiting {
                 net,
@@ -103,6 +116,7 @@ impl Lobby {
             name: clean_name(&Net::load_name()),
             pending,
             picker: Picker::new(),
+            notice: notice.map(|n| (n, get_time() + NOTICE_TIME)),
         }
     }
 
@@ -317,7 +331,14 @@ impl Lobby {
                 net,
                 code,
                 room: Some(room),
-            } => draw_room(net, code.as_deref(), room, &mut self.picker),
+            } => {
+                let notice = self
+                    .notice
+                    .as_ref()
+                    .filter(|(_, until)| get_time() < *until)
+                    .map(|(n, _)| n.as_str());
+                draw_room(net, code.as_deref(), room, &mut self.picker, notice);
+            }
             Stage::Waiting { room: None, .. } => {
                 render::centered_text("Connexion au salon...", c.y, 28.0, render::QUIET);
             }
@@ -331,7 +352,13 @@ impl Lobby {
 ///
 /// Les choix partent au serveur, qui renvoie le nouvel état à tous les
 /// joueurs : l'affichage suit toujours ce que le serveur a retenu.
-fn draw_room(net: &Net, code: Option<&str>, room: &RoomState, picker: &mut Picker) {
+fn draw_room(
+    net: &Net,
+    code: Option<&str>,
+    room: &RoomState,
+    picker: &mut Picker,
+    notice: Option<&str>,
+) {
     let h = screen_height();
     let alone = room.players < 2;
     let top = h * 0.07;
@@ -370,7 +397,11 @@ fn draw_room(net: &Net, code: Option<&str>, room: &RoomState, picker: &mut Picke
         None => {}
     }
 
-    let y = bottom + 30.0;
+    let mut y = bottom + 30.0;
+    if let Some(notice) = notice {
+        render::centered_text(notice, y, 24.0, render::ACCENT);
+        y += 30.0;
+    }
     if alone {
         render::centered_text(
             "En attente d'autres joueurs (2 a 4)...",

@@ -199,9 +199,14 @@ impl App {
                         let seed = self.seed();
                         self.screen = Screen::Duel(Box::new(Duel::vs_ai(seed, rules, view)));
                     }
-                    Outcome::BackToRoom { net, code, rest } => {
+                    Outcome::BackToRoom {
+                        net,
+                        code,
+                        rest,
+                        notice,
+                    } => {
                         self.screen = Screen::Online {
-                            lobby: Box::new(Lobby::resume(net, code, rest)),
+                            lobby: Box::new(Lobby::resume(net, code, rest, notice)),
                             backdrop: Backdrop::random(self.seed(), Some(view)),
                         };
                     }
