@@ -8,6 +8,7 @@
 use crate::aim::Aim;
 use crate::dev;
 use crate::flight::Flight;
+use crate::mobile;
 use crate::net::{Net, NetState};
 use crate::render;
 use crate::view::View;
@@ -314,7 +315,8 @@ impl Duel {
     }
 
     pub fn update(&mut self, frame_dt: f32) -> Outcome {
-        if is_key_pressed(KeyCode::Escape) && !self.aim.dragging() {
+        let back = is_key_pressed(KeyCode::Escape) || (self.shows_back() && mobile::back_pressed());
+        if back && !self.aim.dragging() {
             return Outcome::BackToMenu;
         }
         for f in &mut self.flash {
@@ -881,7 +883,10 @@ impl Duel {
         }
         self.draw_mechanics();
         if self.phase == Phase::Aiming && !spectating {
-            hint("Clic + glisser vers l'arriere pour viser, relacher pour tirer.   Echap : menu");
+            hint(mobile::pick(
+                "Pose le doigt et glisse vers l'arriere pour viser, leve-le pour tirer.",
+                "Clic + glisser vers l'arriere pour viser, relacher pour tirer.   Echap : menu",
+            ));
         }
         if self.phase == Phase::WaitTurn && !spectating {
             render::centered_text(
@@ -915,7 +920,14 @@ impl Duel {
             }
         }
         if let Phase::Recap { .. } = self.phase {
-            hint("Clic : continuer");
+            hint(mobile::pick(
+                "Touche l'ecran pour continuer",
+                "Clic : continuer",
+            ));
+        }
+
+        if self.shows_back() {
+            mobile::draw_back("Menu");
         }
 
         match (self.phase, self.game.phase) {
@@ -992,6 +1004,12 @@ impl Duel {
             _ => {}
         }
         Outcome::Continue
+    }
+
+    /// Au doigt, le bouton « Menu » du coin (la fin de match et la
+    /// déconnexion ont déjà le leur).
+    fn shows_back(&self) -> bool {
+        !matches!(self.phase, Phase::Over | Phase::Gone { .. })
     }
 
     /// Barre de chrono qui se vide.

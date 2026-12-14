@@ -21,7 +21,7 @@ impl Aim {
     pub fn update(&mut self) -> Option<Shot> {
         let mouse = Vec2::from(mouse_position());
 
-        if is_mouse_button_pressed(MouseButton::Left) {
+        if is_mouse_button_pressed(MouseButton::Left) && !crate::mobile::on_back(mouse) {
             self.press = Some(mouse);
         }
         if is_mouse_button_pressed(MouseButton::Right) || is_key_pressed(KeyCode::Escape) {
