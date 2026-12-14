@@ -62,8 +62,9 @@ pub enum ClientMsg {
     Shot { shot: Shot },
     /// Demander une revanche une fois le match fini.
     Rematch,
-    /// Match fini : ramener tout le monde au salon pour changer la carte et
-    /// les mécaniques avant le match suivant. Le serveur renvoie `Room`.
+    /// Pendant ou après le match : ramener tout le monde au salon pour
+    /// changer la carte et les mécaniques (le match en cours s'arrête). Le
+    /// serveur renvoie `Room`.
     BackToRoom,
 }
 
@@ -130,7 +131,8 @@ pub enum ServerMsg {
         shots: Vec<Option<Shot>>,
         hp: Vec<u8>,
     },
-    /// Un adversaire s'est déconnecté pendant le match : le salon est fermé.
+    /// Un adversaire s'est déconnecté pendant le match : le match s'arrête
+    /// et un `Room` suit, qui ramène les autres au salon.
     OpponentLeft,
     /// Erreur (code inconnu, salon plein…).
     Error { message: String },

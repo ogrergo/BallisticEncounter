@@ -312,8 +312,11 @@ impl Room {
                         self.start_match();
                     }
                 }
-                // Accepté dès que le match est fini, comme la revanche.
-                (_, ClientMsg::BackToRoom) if self.match_over() => self.back_to_room(),
+                // Accepté à tout moment du match (menu pause), même en plein
+                // tour : tout le monde revient au salon, réglages gardés.
+                (Stage::Preparing | Stage::Displaying | Stage::Over, ClientMsg::BackToRoom) => {
+                    self.back_to_room()
+                }
                 // Tir hors délai, revanche en cours de match… : ignoré.
                 _ => {}
             },
@@ -330,16 +333,16 @@ impl Room {
                         self.deadline = Some(Instant::now() + self.timing.waiting_timeout);
                     }
                     self.send_room();
-                } else if self.match_over() {
-                    // Match fini : les autres reviennent au salon, qui reste ouvert.
+                } else {
+                    // Pendant ou après le match : les autres reviennent au
+                    // salon, qui reste ouvert (en plein match, on les prévient).
                     if self.present().is_empty() {
                         return false;
                     }
+                    if !self.match_over() {
+                        self.broadcast(ServerMsg::OpponentLeft);
+                    }
                     self.back_to_room();
-                } else {
-                    // Pendant le match, le départ d'un joueur ferme le salon.
-                    self.broadcast(ServerMsg::OpponentLeft);
-                    return false;
                 }
             }
         }
@@ -362,8 +365,9 @@ impl Room {
         true
     }
 
-    /// Match fini : retour au salon avec les mêmes réglages, à modifier
-    /// avant de se redire prêt. D'autres joueurs peuvent rejoindre.
+    /// Retour au salon (match fini, menu pause ou départ d'un joueur) avec
+    /// les mêmes réglages, à modifier avant de se redire prêt. D'autres
+    /// joueurs peuvent rejoindre.
     fn back_to_room(&mut self) {
         self.stage = Stage::Waiting;
         self.game = None;

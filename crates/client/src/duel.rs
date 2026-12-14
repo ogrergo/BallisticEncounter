@@ -61,12 +61,14 @@ pub enum Outcome {
     Continue,
     BackToMenu,
     Restart,
-    /// En ligne, match fini : retour au salon pour changer les réglages.
-    /// `rest` : messages déjà reçus, à commencer par l'état du salon.
+    /// En ligne : retour au salon pour changer les réglages (match fini,
+    /// menu pause ou départ d'un joueur). `rest` : messages déjà reçus, à
+    /// commencer par l'état du salon ; `notice` : à afficher dans le salon.
     BackToRoom {
         net: Net,
         code: Option<String>,
         rest: Vec<ServerMsg>,
+        notice: Option<String>,
     },
     /// Contre l'IA (mode développeur) : retour au choix des réglages.
     Settings,
@@ -130,6 +132,11 @@ pub struct Duel {
     /// Force de notre dernier tir parti dans la manche (0 à 1), marquée sur la
     /// jauge de force. Remise à zéro à chaque manche.
     prev_power: Option<f32>,
+    /// Menu pause ouvert (Échap). Contre l'IA la partie s'arrête ; en ligne
+    /// elle continue (chrono du serveur), seuls les clics sont coupés.
+    menu: bool,
+    /// En ligne : retour au salon demandé depuis le menu, en attente du serveur.
+    room_asked: bool,
 }
 
 /// Résumé d'un tour, affiché pendant la pause qui suit.
@@ -289,6 +296,8 @@ impl Duel {
             slides: vec![(V::ZERO, 0.0); n],
             recap: Recap::default(),
             prev_power: None,
+            menu: false,
+            room_asked: false,
         };
         duel.them = duel.nearest_opponent();
         duel
@@ -316,10 +325,21 @@ impl Duel {
     }
 
     pub fn update(&mut self, frame_dt: f32) -> Outcome {
+        // Échap (ou le bouton « Menu » au doigt) ; Échap pendant un glisser
+        // annule seulement la visée.
         let back = is_key_pressed(KeyCode::Escape) || (self.shows_back() && mobile::back_pressed());
         if back && !self.aim.dragging() {
-            return Outcome::BackToMenu;
+            if matches!(self.phase, Phase::Gone { .. }) {
+                return Outcome::BackToMenu;
+            }
+            self.menu = !self.menu;
         }
+        // Contre l'IA, le menu met vraiment la partie en pause.
+        if self.menu && !self.is_online() {
+            return Outcome::Continue;
+        }
+        // Menu ouvert : les clics sont pour ses boutons, pas pour la partie.
+        let input = !self.menu;
         for f in &mut self.flash {
             *f = (*f - frame_dt).max(0.0);
         }
@@ -334,23 +354,27 @@ impl Duel {
             *left = (*left - frame_dt).max(0.0);
         }
         self.receive();
+        if let Some(outcome) = self.room_returned() {
+            return outcome;
+        }
+        let click = input && is_mouse_button_pressed(MouseButton::Left);
 
         match self.phase {
             Phase::Intro { remaining } => {
                 let remaining = remaining - frame_dt;
-                self.phase = if remaining <= 0.0 || is_mouse_button_pressed(MouseButton::Left) {
+                self.phase = if remaining <= 0.0 || click {
                     self.next_turn()
                 } else {
                     Phase::Intro { remaining }
                 };
             }
             Phase::WaitServer => self.wait_server(),
-            Phase::Aiming => self.update_aiming(frame_dt),
+            Phase::Aiming => self.update_aiming(frame_dt, input),
             Phase::WaitTurn => self.wait_turn(),
             Phase::Executing => self.update_flight(frame_dt),
             Phase::Recap { remaining } => {
                 let remaining = remaining - frame_dt;
-                self.phase = if remaining <= 0.0 || is_mouse_button_pressed(MouseButton::Left) {
+                self.phase = if remaining <= 0.0 || click {
                     self.next_turn()
                 } else {
                     Phase::Recap { remaining }
@@ -422,8 +446,37 @@ impl Duel {
         if let Some(message) = gone {
             if !matches!(self.phase, Phase::Gone { .. }) {
                 self.phase = Phase::Gone { message };
+                self.menu = false;
             }
         }
+    }
+
+    /// En ligne : un `Room` du serveur ramène tout le monde au salon, à tout
+    /// moment du match (fin de match, menu pause d'un joueur, départ d'un
+    /// joueur). Les messages d'avant (tour en cours) ne servent plus.
+    fn room_returned(&mut self) -> Option<Outcome> {
+        let over = matches!(self.game.phase, MatchPhase::MatchOver { .. });
+        let notice = match self.phase {
+            Phase::Gone { message } => Some(message.to_string()),
+            // Un autre joueur a choisi « Retour au salon » dans son menu.
+            _ if !over && !self.room_asked => {
+                Some("Un joueur a ramene tout le monde au salon".to_string())
+            }
+            _ => None,
+        };
+        let online = self.online_mut()?;
+        let at = online
+            .inbox
+            .iter()
+            .position(|(_, m)| matches!(m, ServerMsg::Room { .. }))?;
+        let mut online = self.take_online()?;
+        online.inbox.drain(..at);
+        Some(Outcome::BackToRoom {
+            net: online.net,
+            code: online.code,
+            rest: online.inbox.into_iter().map(|(_, m)| m).collect(),
+            notice,
+        })
     }
 
     /// Fin de l'intro ou du résumé : contre l'IA le tour commence tout de
@@ -473,8 +526,8 @@ impl Duel {
         }
     }
 
-    fn update_aiming(&mut self, frame_dt: f32) {
-        let released = self.aim.update();
+    fn update_aiming(&mut self, frame_dt: f32, input: bool) {
+        let released = if input { self.aim.update() } else { None };
         let me = self.me;
         match &mut self.opponent {
             Opponent::Ai { shot, .. } => {
@@ -638,18 +691,10 @@ impl Duel {
         }
     }
 
-    /// En ligne, match fini : un nouveau `Start` lance la revanche, un
-    /// `Room` ramène tout le monde au salon.
+    /// En ligne, match fini : un nouveau `Start` lance la revanche (le
+    /// retour au salon passe par `room_returned`).
     fn wait_rematch(&mut self) -> Option<Outcome> {
         let online = self.online_mut()?;
-        if matches!(online.inbox.front(), Some((_, ServerMsg::Room { .. }))) {
-            let online = self.take_online()?;
-            return Some(Outcome::BackToRoom {
-                net: online.net,
-                code: online.code,
-                rest: online.inbox.into_iter().map(|(_, m)| m).collect(),
-            });
-        }
         let Some((
             _,
             ServerMsg::Start {
@@ -794,13 +839,14 @@ impl Duel {
                 .collect()
         };
         // Jauge de force sous nos pieds, pendant la visée.
-        let gauge = (self.phase == Phase::Aiming && !self.hidden(self.me)).then(|| {
-            let a = &world.archers[self.me];
-            let feet = a.pos + self.slide_offset(self.me);
-            let at = self.view.camera().world_to_screen(vec2(feet.x, feet.y));
-            let power = self.aim.current().map_or(0.0, |s| s.power);
-            (vec2(at.x, at.y + 34.0), power)
-        });
+        let gauge =
+            (self.phase == Phase::Aiming && !self.hidden(self.me) && !self.menu).then(|| {
+                let a = &world.archers[self.me];
+                let feet = a.pos + self.slide_offset(self.me);
+                let at = self.view.camera().world_to_screen(vec2(feet.x, feet.y));
+                let power = self.aim.current().map_or(0.0, |s| s.power);
+                (vec2(at.x, at.y + 34.0), power)
+            });
         set_default_camera();
         if let Some((at, power)) = gauge {
             render::power_gauge(at, power, self.prev_power, render::player_color(self.me));
@@ -889,7 +935,7 @@ impl Duel {
         if self.phase == Phase::Aiming && !spectating {
             hint(mobile::pick(
                 "Pose le doigt et glisse vers l'arriere pour viser, leve-le pour tirer.",
-                "Clic + glisser vers l'arriere pour viser, relacher pour tirer.   Echap : menu",
+                "Clic + glisser vers l'arriere pour viser, relacher pour tirer.   Echap : pause",
             ));
         }
         if self.phase == Phase::WaitTurn && !spectating {
@@ -932,6 +978,10 @@ impl Duel {
 
         if self.shows_back() {
             mobile::draw_back("Menu");
+        }
+
+        if self.menu {
+            return self.draw_menu();
         }
 
         match (self.phase, self.game.phase) {
@@ -1010,10 +1060,72 @@ impl Duel {
         Outcome::Continue
     }
 
-    /// Au doigt, le bouton « Menu » du coin (la fin de match et la
-    /// déconnexion ont déjà le leur).
+    /// Menu pause : reprendre, revenir au salon (tout le monde, en ligne),
+    /// ou quitter vers le menu principal.
+    fn draw_menu(&mut self) -> Outcome {
+        let online = self.is_online();
+        // Contre l'IA, « Réglages » n'existe qu'en mode développeur.
+        let settings = online || dev::enabled();
+        let c = vec2(screen_width() / 2.0, screen_height() * 0.5);
+        let rows = if settings { 3.0 } else { 2.0 };
+        // En ligne, une ligne de plus pour expliquer le retour au salon.
+        let extra = if online { 34.0 } else { 0.0 };
+        let (w, h) = (720.0, 150.0 + rows * 76.0 + extra);
+        let top = c.y - h / 2.0;
+        // Opaque : une couleur transparente laisserait voir la page blanche.
+        draw_rectangle(c.x - w / 2.0, top, w, h, render::BACKGROUND);
+        draw_rectangle_lines(c.x - w / 2.0, top, w, h, 3.0, render::INK);
+        render::centered_text("Pause", top + 56.0, 44.0, render::INK);
+        let note = if online {
+            "La partie continue pendant ce temps"
+        } else {
+            mobile::pick("", "Echap : reprendre")
+        };
+        render::centered_text(note, top + 90.0, 20.0, render::QUIET);
+        let mut y = top + 140.0;
+        if render::button("Reprendre", vec2(c.x, y), 360.0) {
+            self.menu = false;
+        }
+        y += 76.0;
+        if settings {
+            let label = if self.room_asked {
+                "Retour au salon..."
+            } else if online {
+                "Retour au salon"
+            } else {
+                "Reglages"
+            };
+            if render::button(label, vec2(c.x, y), 360.0) {
+                match self.online_mut() {
+                    // Le serveur arrête le match et renvoie le salon à tous.
+                    Some(online) => {
+                        online.net.send(&ClientMsg::BackToRoom);
+                        self.room_asked = true;
+                    }
+                    None => return Outcome::Settings,
+                }
+            }
+            y += 76.0;
+        }
+        if render::button("Quitter", vec2(c.x, y), 360.0) {
+            return Outcome::BackToMenu;
+        }
+        if online {
+            render::centered_text(
+                "Retour au salon : tout le monde y revient, pour changer les reglages",
+                top + h - 26.0,
+                20.0,
+                render::QUIET,
+            );
+        }
+        Outcome::Continue
+    }
+
+    /// Au doigt, le bouton « Menu » du coin, qui ouvre le menu pause (la
+    /// fin de match et la déconnexion ont déjà leurs boutons, le menu ouvert
+    /// a « Reprendre »).
     fn shows_back(&self) -> bool {
-        !matches!(self.phase, Phase::Over | Phase::Gone { .. })
+        !self.menu && !matches!(self.phase, Phase::Over | Phase::Gone { .. })
     }
 
     /// Barre de chrono qui se vide.
