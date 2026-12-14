@@ -121,6 +121,7 @@ async fn connection(socket: WebSocket, state: AppState) {
                 | ClientMsg::SetMap { .. }
                 | ClientMsg::NewMap
                 | ClientMsg::SetName { .. }
+                | ClientMsg::SetDev { .. }
                 | ClientMsg::Ready { .. }),
             ) => {
                 let _ = room.send(RoomEvent::Msg {
