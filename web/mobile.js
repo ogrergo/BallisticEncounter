@@ -39,9 +39,12 @@
     window.dpi_scale = scale;
 
     // --- Clavier virtuel -------------------------------------------------
-    // Un canevas ne fait pas sortir le clavier d'un téléphone : un champ
-    // caché le remplace quand le jeu attend du texte (pseudo, code du salon).
-    // Les lettres tapées sont renvoyées au jeu comme des touches.
+    // Un canevas ne fait pas sortir le clavier d'un téléphone. Quand le jeu
+    // attend du texte (pseudo, code du salon), un vrai champ invisible est
+    // posé exactement sur le champ dessiné : le doigt le touche directement,
+    // ce que tous les navigateurs acceptent pour ouvrir le clavier (Safari
+    // refuse souvent une ouverture lancée par le script). Les lettres tapées
+    // sont renvoyées au jeu comme des touches.
     var SENTINEL = " ";
     var input = document.createElement("input");
     input.type = "text";
@@ -52,7 +55,22 @@
     input.setAttribute("autocorrect", "off");
     input.setAttribute("enterkeyhint", "done");
     input.value = SENTINEL;
-    var wanted = false;
+    // Zone du champ en points du jeu, ou null s'il n'y en a pas.
+    var field = null;
+
+    // Pose le champ invisible sur la zone (points du jeu -> points CSS).
+    function place() {
+        if (!field) {
+            input.style.display = "none";
+            return;
+        }
+        var k = BASE / scale();
+        input.style.display = "block";
+        input.style.left = field.x * k + "px";
+        input.style.top = field.y * k + "px";
+        input.style.width = field.w * k + "px";
+        input.style.height = field.h * k + "px";
+    }
 
     function sendKey(code) {
         if (!wasm_exports) return;
@@ -111,7 +129,9 @@
         // navigateur accepte d'ouvrir le clavier ou de passer en plein écran.
         canvas.addEventListener("touchend", function () {
             touched = true;
-            if (wanted) {
+            if (field) {
+                // Le champ vient d'apparaître sous le doigt (« Rejoindre un
+                // salon ») : on essaie d'ouvrir le clavier tout de suite.
                 input.focus({ preventScroll: true });
             } else {
                 input.blur();
@@ -120,9 +140,11 @@
         });
         // Bloque le zoom à deux doigts de Safari.
         document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
-        // Le clavier se range quand le jeu n'attend plus de texte.
+        // Le champ suit l'écran (le clavier fait remonter le jeu), et le
+        // clavier se range quand le jeu n'attend plus de texte.
         (function check() {
-            if (!wanted && document.activeElement === input) input.blur();
+            place();
+            if (!field && document.activeElement === input) input.blur();
             requestAnimationFrame(check);
         })();
     });
@@ -131,7 +153,10 @@
         name: "ballistic_mobile",
         version: 1,
         register_plugin: function (importObject) {
-            importObject.env.mobile_want_text = function (on) { wanted = on !== 0; };
+            importObject.env.mobile_text_field = function (x, y, w, h) {
+                field = w > 0 ? { x: x, y: y, w: w, h: h } : null;
+                place();
+            };
             // Part de la hauteur de l'écran encore visible (le clavier
             // virtuel cache le bas).
             importObject.env.mobile_visible = function () {

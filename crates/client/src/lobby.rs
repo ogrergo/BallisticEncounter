@@ -85,8 +85,6 @@ pub struct Lobby {
     /// Message affiché quelques secondes dans le salon (pourquoi on y est
     /// revenu), avec l'heure de fin.
     notice: Option<(String, f64)>,
-    /// Au doigt : le champ du pseudo a été touché, le clavier virtuel sort.
-    editing_name: bool,
 }
 
 /// Durée d'affichage d'un message dans le salon (s).
@@ -101,7 +99,6 @@ impl Lobby {
             pending: Vec::new(),
             picker: Picker::new(),
             notice: None,
-            editing_name: false,
         }
     }
 
@@ -125,7 +122,6 @@ impl Lobby {
             pending,
             picker: Picker::new(),
             notice: notice.map(|n| (n, get_time() + NOTICE_TIME)),
-            editing_name: false,
         }
     }
 
@@ -164,17 +160,11 @@ impl Lobby {
                 }
             };
         }
+        let center = self.layout_center();
         match &mut self.stage {
             Stage::Choose => {
-                // Au doigt, toucher le champ fait sortir le clavier ;
-                // toucher ailleurs le range.
-                if is_mouse_button_pressed(MouseButton::Left) {
-                    self.editing_name =
-                        name_rect(self.layout_center()).contains(mouse_position().into());
-                }
-                if self.editing_name {
-                    mobile::want_text();
-                }
+                // Au doigt, toucher le champ fait sortir le clavier.
+                mobile::text_field(name_rect(center));
                 while let Some(c) = get_char_pressed() {
                     if name_char_ok(c) && self.name.chars().count() < NAME_MAX {
                         self.name.push(c);
@@ -185,7 +175,7 @@ impl Lobby {
                 }
             }
             Stage::Typing { code } => {
-                mobile::want_text();
+                mobile::text_field(code_rect(center));
                 while let Some(c) = get_char_pressed() {
                     if c.is_ascii_alphabetic() && code.len() < CODE_LEN {
                         code.push(c.to_ascii_uppercase());
@@ -369,7 +359,10 @@ impl Lobby {
                         self.connect(ClientMsg::Join { code });
                     }
                 }
-                hint(mobile::pick("", "Entree : rejoindre    Echap : retour"));
+                hint(mobile::pick(
+                    "Touche le code pour ouvrir le clavier",
+                    "Entree : rejoindre    Echap : retour",
+                ));
                 mobile::draw_back("Retour");
             }
             Stage::Connecting { .. } => {
@@ -499,6 +492,11 @@ fn keyboard_up() -> bool {
 fn name_rect(c: Vec2) -> Rect {
     let (w, h) = (320.0, 52.0);
     Rect::new(c.x - w / 2.0, c.y - 10.0 - h / 2.0, w, h)
+}
+
+/// Zone du code du salon tapé, pour le centre de la colonne `c`.
+fn code_rect(c: Vec2) -> Rect {
+    Rect::new(c.x - 200.0, c.y - 30.0, 400.0, 80.0)
 }
 
 /// Champ du pseudo : cadre avec le texte tapé et un curseur qui clignote.

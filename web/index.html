@@ -28,19 +28,22 @@
       -webkit-touch-callout: none;
       -webkit-tap-highlight-color: transparent;
     }
-    /* Champ caché qui fait sortir le clavier du téléphone (mobile.js).
-       Police de 16 px : en dessous, Safari zoome sur le champ. */
+    /* Champ invisible posé sur le champ du jeu, pour que le toucher ouvre
+       le clavier du téléphone (mobile.js). Police de 16 px : en dessous,
+       Safari zoome sur le champ. */
     #mobile-input {
+      display: none;
       position: fixed;
-      top: 0;
-      left: 0;
-      width: 1px;
-      height: 1px;
-      opacity: 0;
+      margin: 0;
       border: 0;
       padding: 0;
+      box-sizing: border-box;
+      opacity: 0;
+      background: transparent;
+      color: transparent;
+      caret-color: transparent;
       font-size: 16px;
-      z-index: -1;
+      z-index: 5;
     }
     /* Téléphone tenu en hauteur : le jeu se joue en paysage. */
     #rotate {

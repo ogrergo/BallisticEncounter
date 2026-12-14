@@ -3,7 +3,9 @@
 //! Le toucher arrive déjà comme une souris (macroquad simule le bouton
 //! gauche). Ce module ajoute ce qui manque sans clavier : savoir qu'on joue
 //! au doigt (pour les aides et le bouton « Menu »), et faire sortir le
-//! clavier virtuel quand le jeu attend du texte (plugin `web/mobile.js`).
+//! clavier virtuel quand le jeu attend du texte (plugin `web/mobile.js`) :
+//! un vrai champ de texte, invisible, est posé sur le champ dessiné par le
+//! jeu, et le toucher l'ouvre directement.
 
 use crate::render;
 use macroquad::prelude::*;
@@ -11,8 +13,10 @@ use std::cell::Cell;
 
 thread_local! {
     static TOUCH: Cell<bool> = const { Cell::new(false) };
-    static WANT_TEXT: Cell<bool> = const { Cell::new(false) };
-    static SENT_TEXT: Cell<Option<bool>> = const { Cell::new(None) };
+    /// Champ de texte de l'image en cours (coordonnées écran).
+    static FIELD: Cell<Option<Rect>> = const { Cell::new(None) };
+    /// Dernier champ envoyé au navigateur (`None` au départ, rien envoyé).
+    static SENT: Cell<Option<Option<Rect>>> = const { Cell::new(None) };
 }
 
 /// À appeler au début de chaque image.
@@ -23,16 +27,16 @@ pub fn begin_frame() {
         // Retour à la souris (PC à écran tactile).
         TOUCH.with(|t| t.set(false));
     }
-    WANT_TEXT.with(|w| w.set(false));
+    FIELD.with(|f| f.set(None));
 }
 
-/// À appeler à la fin de chaque image : dit au navigateur s'il faut le
-/// clavier virtuel.
+/// À appeler à la fin de chaque image : dit au navigateur où poser le
+/// champ de texte (ou qu'il n'y en a plus).
 pub fn end_frame() {
-    let want = WANT_TEXT.with(Cell::get);
-    if SENT_TEXT.with(Cell::get) != Some(want) {
-        SENT_TEXT.with(|s| s.set(Some(want)));
-        imp::want_text(want);
+    let field = FIELD.with(Cell::get);
+    if SENT.with(Cell::get) != Some(field) {
+        SENT.with(|s| s.set(Some(field)));
+        imp::text_field(field);
     }
 }
 
@@ -41,10 +45,12 @@ pub fn touch() -> bool {
     TOUCH.with(Cell::get)
 }
 
-/// Le jeu attend du texte pendant cette image : au prochain toucher, le
-/// clavier virtuel sort.
-pub fn want_text() {
-    WANT_TEXT.with(|w| w.set(true));
+/// Au doigt, le jeu attend du texte dans `rect` (coordonnées écran) pendant
+/// cette image : toucher cette zone fait sortir le clavier virtuel.
+pub fn text_field(rect: Rect) {
+    if touch() {
+        FIELD.with(|f| f.set(Some(rect)));
+    }
 }
 
 /// Bas de la partie de l'écran que le clavier virtuel ne cache pas.
@@ -98,12 +104,14 @@ pub fn draw_back(label: &str) {
 mod imp {
     #[link(wasm_import_module = "env")]
     extern "C" {
-        fn mobile_want_text(on: i32);
+        fn mobile_text_field(x: f32, y: f32, w: f32, h: f32);
         fn mobile_visible() -> f32;
     }
 
-    pub fn want_text(on: bool) {
-        unsafe { mobile_want_text(i32::from(on)) }
+    /// Largeur nulle : pas de champ.
+    pub fn text_field(rect: Option<macroquad::math::Rect>) {
+        let r = rect.unwrap_or_default();
+        unsafe { mobile_text_field(r.x, r.y, r.w, r.h) }
     }
 
     pub fn visible() -> f32 {
@@ -119,7 +127,7 @@ mod imp {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod imp {
-    pub fn want_text(_on: bool) {}
+    pub fn text_field(_rect: Option<macroquad::math::Rect>) {}
 
     pub fn visible() -> f32 {
         1.0
