@@ -365,7 +365,9 @@ fn card(r: Rect, on: bool, hover: bool) {
     draw_rectangle_lines(r.x, r.y, r.w, r.h, w, c);
 }
 
+/// Texte centré dans la case, en plus petit s'il ne tient pas en largeur.
 fn centered_label(label: &str, r: Rect, size: f32, color: Color) {
+    let size = fit(label, size, r.w - 12.0);
     let m = render::measure(label, size);
     render::text(
         label,
@@ -386,10 +388,7 @@ fn arrow_card(m: Mechanic, name: &str, on: bool, r: Rect, hover: bool) {
         Some(kind) => render::arrow_icon(kind, ic, icon),
         None => render::balloon_icon(ic, icon),
     }
-    let mut size = 21.0;
-    while size > 14.0 && render::measure(name, size).width > r.w - 12.0 {
-        size -= 1.0;
-    }
+    let size = fit(name, 21.0, r.w - 12.0);
     let mw = render::measure(name, size);
     render::text(
         name,
@@ -404,4 +403,13 @@ fn arrow_card(m: Mechanic, name: &str, on: bool, r: Rect, hover: bool) {
     if on {
         draw_rectangle(bx + 4.0, by + 4.0, b - 8.0, b - 8.0, render::ACCENT);
     }
+}
+
+/// Taille de texte, à partir de `size`, pour que `label` tienne dans
+/// `width` (pas moins de 14).
+fn fit(label: &str, mut size: f32, width: f32) -> f32 {
+    while size > 14.0 && render::measure(label, size).width > width {
+        size -= 1.0;
+    }
+    size
 }

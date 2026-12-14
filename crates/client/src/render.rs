@@ -96,8 +96,7 @@ const HORIZON: f32 = 5000.0;
 /// Profondeur du remplissage du sol (m).
 const DEPTH: f32 = 500.0;
 
-/// Le sol de la carte : le terrain, ou les corps solides (planètes, monde
-/// carré, îles) sur les cartes qui n'ont pas de sol continu.
+/// Le sol de la carte : le terrain, ou les corps solides (planètes, îles) sur les cartes qui n'ont pas de sol continu.
 pub fn ground(world: &World, px: f32) {
     if world.bodies.is_empty() {
         terrain(world);
@@ -106,7 +105,7 @@ pub fn ground(world: &World, px: f32) {
     }
 }
 
-/// Planètes, monde carré, îles : formes pleines bordées d'un trait.
+/// Planètes, îles : formes pleines bordées d'un trait.
 fn bodies(world: &World, px: f32) {
     let line = (LINE * 2.0).max(px * 2.0);
     for body in &world.bodies {
@@ -416,8 +415,8 @@ pub fn archer_with(
     px: f32,
 ) {
     let feet = v(archer.pos);
-    // Repère de l'archer : debout le long de `up` (tourné sur une planète ou
-    // une face du monde carré).
+    // Repère de l'archer : debout le long de `up` (tourné sur une
+    // planète).
     let up = v(archer.up);
     let right = vec2(up.y, -up.x);
     let h = cfg.archer_height;

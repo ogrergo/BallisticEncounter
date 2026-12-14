@@ -171,7 +171,7 @@ pub struct Archer {
     /// Position des pieds, posés sur le sol.
     pub pos: Vec2,
     /// Direction de la tête (unitaire) : vers le haut sur les cartes à sol,
-    /// le long de la normale du sol sur une planète ou le monde carré.
+    /// le long de la normale du sol sur une planète.
     pub up: Vec2,
     /// Côté vers lequel il regarde au repos : `Left` = il est à gauche et vise à droite.
     pub side: Side,
@@ -285,7 +285,7 @@ pub enum Material {
     Stone,
     /// Bois (troncs, feuillage) : la flèche s'y plante.
     Wood,
-    /// Parois du monde carré : ricochet propre, comme la roche au sol.
+    /// Parois du cube : ricochet propre, comme la roche au sol.
     Elastic,
 }
 
@@ -488,7 +488,7 @@ pub struct World {
     pub arrow_kind: Option<ArrowKind>,
     /// Flèches de rafale pas encore parties.
     pub volleys: Vec<Volley>,
-    /// Corps solides des cartes sans sol continu (planètes, monde carré,
+    /// Corps solides des cartes sans sol continu (planètes, grosse planète,
     /// îles) ; vide sur les cartes à sol.
     pub bodies: Vec<Body>,
     /// D'où vient la gravité.
@@ -908,7 +908,7 @@ impl World {
         if pos.y < ground + 0.01 {
             pos.y = ground + 0.01;
         }
-        // Même chose sur une planète, le carré ou une île.
+        // Même chose sur une planète ou une île.
         for b in &self.bodies {
             if b.contains(pos) {
                 let (q, n) = b.surface(pos);
@@ -1762,7 +1762,7 @@ impl World {
                 continue;
             }
             // Poussé le long du sol : à l'horizontale sur les cartes à sol,
-            // le long de la surface sur une planète ou le monde carré.
+            // le long de la surface sur une planète.
             let right = Vec2::new(archer.up.y, -archer.up.x);
             let dx = (archer.pos - at).dot(right);
             let dir = if Some(k) == direct || dx.abs() < 0.05 {
