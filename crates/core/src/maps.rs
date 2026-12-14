@@ -24,9 +24,9 @@ pub enum MapKind {
     /// Des planètes : chaque archer sur la sienne, la gravité tire vers
     /// chacune, et une flèche peut se mettre en orbite.
     Planets,
-    /// Un gros carré : archers sur ses faces, gravité vers la face la plus
-    /// proche.
-    Square,
+    /// Une seule grosse planète, archers aux antipodes : on se touche en
+    /// faisant tourner la flèche autour.
+    BigPlanet,
     /// Des îlots en l'air, sans sol dessous.
     Islands,
 }
@@ -38,7 +38,7 @@ impl MapKind {
         MapKind::Mountain,
         MapKind::Cube,
         MapKind::Planets,
-        MapKind::Square,
+        MapKind::BigPlanet,
         MapKind::Islands,
     ];
 
@@ -49,7 +49,7 @@ impl MapKind {
             MapKind::Mountain => "mountain",
             MapKind::Cube => "cube",
             MapKind::Planets => "planets",
-            MapKind::Square => "square",
+            MapKind::BigPlanet => "big_planet",
             MapKind::Islands => "islands",
         }
     }
@@ -65,7 +65,7 @@ impl MapKind {
             MapKind::Mountain => "Montagne",
             MapKind::Cube => "Cube",
             MapKind::Planets => "Planetes",
-            MapKind::Square => "Monde carre",
+            MapKind::BigPlanet => "Grosse planete",
             MapKind::Islands => "Iles flottantes",
         }
     }
@@ -77,7 +77,7 @@ impl MapKind {
             MapKind::Mountain => "Une montagne entre les archers : tire en cloche",
             MapKind::Cube => "Murs et plafond : les fleches y rebondissent",
             MapKind::Planets => "Chaque planete attire les fleches, parfois en orbite",
-            MapKind::Square => "La gravite tire vers la face la plus proche",
+            MapKind::BigPlanet => "Face a face aux antipodes : fais le tour",
             MapKind::Islands => "Des ilots en l'air : rien dessous, gare au vide",
         }
     }
@@ -91,7 +91,7 @@ impl MapKind {
             MapKind::Mountain
             | MapKind::Cube
             | MapKind::Planets
-            | MapKind::Square
+            | MapKind::BigPlanet
             | MapKind::Islands => Level::Dev,
         }
     }

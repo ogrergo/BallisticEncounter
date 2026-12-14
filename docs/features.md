@@ -92,8 +92,8 @@ comment ça marche » plus bas).
 | Collines | Par défaut dans le jeu | ✅ Implémenté |  | La carte d'origine : des collines douces. Carte par défaut. |
 | Montagne | Option du salon (développeur) | ✅ Implémenté | S | Une haute montagne entre chaque paire d'archers voisins : il faut tirer en cloche. |
 | Cube (boîte fermée) | Option du salon (développeur) | ✅ Implémenté | S | Sol plat, deux murs et un plafond à 22 m : les flèches y rebondissent (4 rebonds au plus), on ne peut plus tirer en cloche très haut. |
-| Monde carré | Option du salon (développeur) | ✅ Implémenté | L | Les archers sont sur les faces d'un gros carré de 40 m, la gravité tire vers la face la plus proche (vers le coin au-delà d'un coin) : on tire « par-dessus le coin ». En duel, même face ou faces voisines (d'une face à l'opposée, aucune flèche ne fait le tour). |
-| Carte « planètes » | Option du salon (développeur) | ✅ Implémenté | L | Chaque archer sur sa planète, plus de petites planètes entre eux ; chaque planète attire les flèches (en 1/r²). Une flèche lente retombe ou se met en orbite, une rapide s'échappe en se courbant. Une flèche reste tant qu'elle est en vue (vue de la carte élargie de 16 m) ; elle n'est perdue que si elle en sort après 6 s de vol, ou au bout de 60 s (garde-fou pour les orbites stables). Après 10 s de vol, l'animation accélère de plus en plus : une minute de vol s'affiche en moins de 15 s. |
+| Grosse planète | Option du salon (développeur) | ✅ Implémenté | M | Remplace le monde carré (retiré : trop dur de se toucher). Une seule grosse planète (rayon 16 à 20 m, +3 m par joueur au-delà de 2), archers répartis tout autour ; en duel, aux antipodes (à 15° près). L'adversaire est caché par la planète : il faut faire tourner la flèche autour en se servant de la gravité (vitesse d'orbite ~20 m/s, libération ~29 m/s, sous les 35 m/s de l'arc). L'IA touche 20 fois sur 20. |
+| Carte « planètes » | Option du salon (développeur) | ✅ Implémenté | L | Chaque archer sur sa planète, plus 2 ou 3 petites planètes placées au hasard dans le champ, au-dessus ou en dessous (4 ou 5 planètes en tout en duel, une de plus par joueur au-delà de 2) ; chaque planète attire les flèches (en 1/r²). Une flèche lente retombe ou se met en orbite, une rapide s'échappe en se courbant. Une flèche reste tant qu'elle est en vue (vue de la carte élargie de 16 m) ; elle n'est perdue que si elle en sort après 6 s de vol, ou au bout de 60 s (garde-fou pour les orbites stables). Après 10 s de vol, l'animation accélère de plus en plus : une minute de vol s'affiche en moins de 15 s. |
 | Terrain torique (sans bord) | À décider | 💡 Idée | M | Une flèche qui sort à droite réapparaît à gauche (et inversement), comme si le terrain était infini. |
 | Plateformes | À décider | 💡 Idée | M | Plateformes en l'air que les flèches ne peuvent pas traverser ; les archers peuvent être posés dessus. |
 | Canyon | À décider | 💡 Idée | S | Deux falaises séparées par un gouffre : une flèche trop courte tombe dans le vide. |
@@ -208,10 +208,10 @@ contre l'IA a aussi les flèches.
 | Montagne | Une montagne entre chaque paire d'archers voisins. |
 | Cube | Sol plat, murs et plafond : les flèches y rebondissent. |
 | Planètes | Archers sur des planètes qui attirent les flèches (orbites possibles ; une flèche reste tant qu'elle est en vue, 60 s de vol au plus, animation accélérée après 10 s). |
-| Monde carré | Archers sur les faces d'un carré, gravité vers la face la plus proche. |
+| Grosse planète | Une seule grosse planète, archers aux antipodes : la flèche doit faire le tour. |
 | Îles flottantes | Archers sur des îlots en l'air, rien dessous. |
 
-Planètes, monde carré et îles sont des cartes « de corps solides »
+Planètes, grosse planète et îles sont des cartes « de corps solides »
 (`crates/core/src/bodies.rs`) : pas de sol continu, mais des disques et des
 polygones convexes où les flèches se plantent comme dans le sol. Les archers
 s'y tiennent le long de la normale de la surface (`Archer::up`), et la
@@ -220,7 +220,7 @@ n'y existent pas ; les ballons flottent entre les corps ; la flèche de
 téléportation pose l'archer debout sur le corps touché. L'IA y essaie tout le
 tour, pas seulement vers l'adversaire.
 
-Sur les planètes et le monde carré, une flèche n'a pas de durée de vie fixe :
+Sur les planètes et la grosse planète, une flèche n'a pas de durée de vie fixe :
 elle reste tant qu'elle est dans la vue élargie de la carte (corps et archers,
 plus 16 m). Elle n'est perdue que si elle sort de cette vue après 6 s de vol
 (avant, elle a le temps de revenir), ou si elle sort de la zone de jeu. Un

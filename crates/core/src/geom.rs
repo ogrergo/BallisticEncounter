@@ -142,8 +142,7 @@ impl Aabb {
     }
 }
 
-/// Boîte tournée : un archer debout sur une planète ou une face du monde
-/// carré. Origine aux pieds, `up` (unitaire) vers la tête.
+/// Boîte tournée : un archer debout sur une planète. Origine aux pieds, `up` (unitaire) vers la tête.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Obb {
     pub origin: Vec2,

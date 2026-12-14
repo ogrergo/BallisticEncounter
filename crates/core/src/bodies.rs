@@ -1,5 +1,5 @@
-//! Corps solides des cartes sans sol continu : planètes, monde carré, îles
-//! flottantes. Sur ces cartes, les archers se tiennent sur un corps (debout
+//! Corps solides des cartes sans sol continu : planètes, grosse planète,
+//! îles flottantes. Sur ces cartes, les archers se tiennent sur un corps (debout
 //! le long de la normale de sa surface), et la gravité peut changer d'un
 //! point à l'autre (voir [`Gravity`]).
 //!
@@ -28,9 +28,6 @@ pub struct Body {
     pub shape: Shape,
     /// Attraction de la planète (G·M, m³/s²), 0 pour un corps qui n'attire pas.
     pub mu: f32,
-    /// On peut se tenir sur toutes les faces (monde carré). Sinon, seulement
-    /// sur les faces tournées vers le haut (dessus d'une île).
-    pub all_faces: bool,
 }
 
 /// D'où vient la gravité.
@@ -40,9 +37,6 @@ pub enum Gravity {
     Down,
     /// Attraction de chaque planète, en 1/r².
     Planets,
-    /// Vers le point le plus proche du carré (donc vers sa face la plus
-    /// proche, ou vers le coin), toujours de force `cfg.gravity`.
-    Square { center: Vec2, half: f32 },
 }
 
 /// Profondeur du terrain sous les cartes de corps solides (m) : hors de vue.
@@ -52,7 +46,7 @@ pub const VOID_DEPTH: f32 = 10_000.0;
 /// que la Terre : une flèche lente retombe ou se met en orbite, une flèche
 /// rapide s'échappe en se courbant vers les autres planètes.
 const PLANET_SURFACE_G: f32 = 2.5;
-/// Durée de vol au plus sur les planètes et le monde carré (s) : garde-fou
+/// Durée de vol au plus sur les planètes (s) : garde-fou
 /// pour qu'une flèche en orbite stable, qui reste à l'écran, n'empêche pas le
 /// tour de finir. Les clients accélèrent la lecture après 10 s de vol
 /// (`timing::FAST_AFTER`), donc une minute de vol s'affiche en moins de 15 s.
@@ -63,17 +57,17 @@ pub const OLD_FLIGHT: f32 = 6.0;
 /// Marge autour des corps et des archers pour la vue de la carte (m), un peu
 /// plus large que ce que montre l'écran.
 const VIEW_MARGIN: f32 = 16.0;
-/// Demi-côté du monde carré à deux joueurs (m).
-const SQUARE_HALF: f32 = 20.0;
-/// Pas plus près d'un coin du carré (m), le long de la face.
-const CORNER_MARGIN: f32 = 3.0;
+/// Rayon de la grosse planète à deux joueurs (m), tiré entre ces bornes.
+/// Avec `PLANET_SURFACE_G`, la vitesse d'orbite au ras du sol (~20 m/s) et
+/// celle de libération (~29 m/s) restent sous la vitesse maximale de l'arc :
+/// une flèche peut faire le tour.
+const BIG_RADIUS: (f32, f32) = (16.0, 20.0);
 
 impl Body {
     fn disc(center: Vec2, radius: f32, mu: f32) -> Self {
         Self {
             shape: Shape::Disc { center, radius },
             mu,
-            all_faces: true,
         }
     }
 
@@ -143,13 +137,13 @@ impl Body {
     pub fn stand(&self, p: Vec2) -> Option<(Vec2, Vec2)> {
         match &self.shape {
             Shape::Disc { .. } => Some(self.surface(p)),
+            // On ne tient que sur les faces tournées vers le haut (dessus d'une île).
             Shape::Poly(points) => Self::edges(points)
-                .filter(|(_, _, n)| self.all_faces || n.y > 0.7)
+                .filter(|(_, _, n)| n.y > 0.7)
                 .map(|(a, b, n)| {
                     // Pas tout au bord de la face : on resterait à cheval sur le coin.
                     let len = (b - a).length();
-                    let margin = if self.all_faces { CORNER_MARGIN } else { 0.6 };
-                    let margin = margin.min(len / 2.0);
+                    let margin = 0.6_f32.min(len / 2.0);
                     let dir = (b - a).normalized();
                     let s = (p - a).dot(dir).clamp(margin, len - margin);
                     (a + dir * s, n)
@@ -196,11 +190,6 @@ impl Gravity {
                 }
                 acc
             }
-            Gravity::Square { center, half } => {
-                let q = p - center;
-                let nearest = Vec2::new(q.x.clamp(-half, half), q.y.clamp(-half, half));
-                (nearest - q).normalized() * cfg.gravity
-            }
         }
     }
 }
@@ -225,7 +214,7 @@ pub fn layout(seed: u64, cfg: &Config) -> Option<Layout> {
     let mut rng = Rng::new(seed ^ 0x00B0_D1E5);
     match cfg.map {
         MapKind::Planets => Some(planets(&mut rng, cfg)),
-        MapKind::Square => Some(square(&mut rng, cfg)),
+        MapKind::BigPlanet => Some(big_planet(&mut rng, cfg)),
         MapKind::Islands => Some(islands(&mut rng, cfg)),
         MapKind::Hills | MapKind::Mountain | MapKind::Cube => None,
     }
@@ -287,37 +276,48 @@ fn planets(rng: &mut Rng, cfg: &Config) -> Layout {
         let up = Vec2::from_angle(angle);
         spots.push((center + up * radius, up));
     }
-    // Petites planètes entre deux archers voisins, au-dessus ou en dessous.
-    let mut order: Vec<usize> = (0..xs.len()).collect();
-    order.sort_by(|&a, &b| xs[a].total_cmp(&xs[b]));
-    for pair in order.windows(2) {
-        let (a, b) = (&bodies[pair[0]].shape, &bodies[pair[1]].shape);
-        let (Shape::Disc { center: ca, .. }, Shape::Disc { center: cb, .. }) = (a, b) else {
-            continue;
+    // Petites planètes dans le champ, au-dessus ou en dessous de la ligne
+    // des archers : 4 ou 5 planètes en tout en duel, un peu plus à 3-4.
+    let lo = xs.iter().copied().fold(f32::INFINITY, f32::min);
+    let hi = xs.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let mid = bodies
+        .iter()
+        .map(|b| match b.shape {
+            Shape::Disc { center, .. } => center.y,
+            Shape::Poly(_) => cfg.ground_base,
+        })
+        .sum::<f32>()
+        / bodies.len() as f32;
+    let small = xs.len().max(3) - 1 + (rng.next_u64() % 2) as usize;
+    let mut placed = 0;
+    for _ in 0..200 {
+        if placed == small {
+            break;
+        }
+        let radius = rng.range(2.5, 5.0);
+        let side = if rng.next_u64().is_multiple_of(2) {
+            1.0
+        } else {
+            -1.0
         };
-        let (ca, cb) = (*ca, *cb);
-        for _ in 0..12 {
-            let radius = rng.range(3.0, 5.0);
-            let side = if rng.next_u64().is_multiple_of(2) {
-                1.0
-            } else {
-                -1.0
-            };
-            let center = Vec2::new(
-                ca.x + (cb.x - ca.x) * rng.range(0.35, 0.65),
-                (ca.y + cb.y) / 2.0 + side * rng.range(6.0, 16.0),
-            );
-            let clear = bodies.iter().all(|o| match o.shape {
-                Shape::Disc {
-                    center: c,
-                    radius: r,
-                } => (c - center).length() > r + radius + 7.0,
-                Shape::Poly(_) => true,
-            });
-            if clear {
-                bodies.push(Body::disc(center, radius, g * radius * radius));
-                break;
-            }
+        let center = Vec2::new(
+            rng.range(lo + 8.0, hi - 8.0),
+            mid + side * rng.range(7.0, 20.0),
+        );
+        let clear = bodies.iter().all(|o| match o.shape {
+            Shape::Disc {
+                center: c,
+                radius: r,
+            } => (c - center).length() > r + radius + 6.0,
+            Shape::Poly(_) => true,
+        });
+        // Ni sur la tête d'un archer.
+        let free = spots
+            .iter()
+            .all(|&(p, up)| (p + up * 2.0 - center).length() > radius + 5.0);
+        if clear && free {
+            bodies.push(Body::disc(center, radius, g * radius * radius));
+            placed += 1;
         }
     }
     let bounds = grow(union(&bodies), 50.0);
@@ -331,69 +331,28 @@ fn planets(rng: &mut Rng, cfg: &Config) -> Layout {
     }
 }
 
-/// Monde carré : un gros carré, archers sur ses faces, gravité vers la face
-/// la plus proche. En duel, les deux archers sont sur la même face ou sur
-/// des faces voisines (il faut alors tirer autour du coin).
-fn square(rng: &mut Rng, cfg: &Config) -> Layout {
+/// Grosse planète : une seule, les archers répartis tout autour (en duel,
+/// aux antipodes, à un peu près). Pour se toucher, la flèche doit faire le
+/// tour en se servant de la gravité.
+fn big_planet(rng: &mut Rng, cfg: &Config) -> Layout {
     let n = cfg.players.max(1);
-    let half = SQUARE_HALF + 6.0 * n.saturating_sub(2) as f32;
-    let center = Vec2::new(cfg.map_width / 2.0, cfg.ground_base + half);
-    let corners = [
-        Vec2::new(half, half),
-        Vec2::new(-half, half),
-        Vec2::new(-half, -half),
-        Vec2::new(half, -half),
-    ]
-    .map(|c| center + c);
-    let side = 2.0 * half;
-    let perimeter = 4.0 * side;
-    // Abscisse le long du tour du carré → pieds et tête.
-    let spot = |s: f32| {
-        let s = s.rem_euclid(perimeter);
-        let face = ((s / side) as usize).min(3);
-        let along = (s - face as f32 * side).clamp(CORNER_MARGIN, side - CORNER_MARGIN);
-        let (a, b) = (corners[face], corners[(face + 1) % 4]);
-        let dir = (b - a).normalized();
-        (a + dir * along, -dir.perp())
-    };
-    let start = rng.range(0.0, perimeter);
-    let spots: Vec<(Vec2, Vec2)> = if n <= 2 {
-        // Même face ou faces voisines : d'une face à l'opposée, aucune
-        // flèche ne fait le tour du carré.
-        let face = (rng.next_u64() % 4) as f32 * side;
-        let m = CORNER_MARGIN;
-        let (a, b) = if rng.next_u64() % 3 < 2 {
-            (
-                face + rng.range(m, side - m),
-                face + side + rng.range(m, side - m),
-            )
-        } else {
-            (
-                face + rng.range(m, side * 0.3),
-                face + rng.range(side * 0.7, side - m),
-            )
-        };
-        let pair = if rng.next_u64().is_multiple_of(2) {
-            [a, b]
-        } else {
-            [b, a]
-        };
-        pair.into_iter().take(n).map(spot).collect()
-    } else {
-        (0..n)
-            .map(|i| spot(start + perimeter * (i as f32 + rng.range(-0.15, 0.15)) / n as f32))
-            .collect()
-    };
-    let bodies = vec![Body {
-        shape: Shape::Poly(corners.to_vec()),
-        mu: 0.0,
-        all_faces: true,
-    }];
+    let g = cfg.gravity * PLANET_SURFACE_G;
+    let radius = rng.range(BIG_RADIUS.0, BIG_RADIUS.1) + 3.0 * n.saturating_sub(2) as f32;
+    let center = Vec2::new(cfg.map_width / 2.0, cfg.ground_base);
+    let start = rng.range(0.0, 2.0 * PI);
+    let spots: Vec<(Vec2, Vec2)> = (0..n)
+        .map(|i| {
+            let angle = start + 2.0 * PI * (i as f32 + rng.range(-0.04, 0.04)) / n as f32;
+            let up = Vec2::from_angle(angle);
+            (center + up * radius, up)
+        })
+        .collect();
+    let bodies = vec![Body::disc(center, radius, g * radius * radius)];
     Layout {
         bounds: grow(union(&bodies), 70.0),
         view: Some(view(&bodies, &spots)),
         bodies,
-        gravity: Gravity::Square { center, half },
+        gravity: Gravity::Planets,
         spots,
         max_flight: Some(MAX_FLIGHT),
     }
@@ -413,7 +372,6 @@ fn island(x: f32, top: f32, width: f32, depth: f32) -> Body {
     Body {
         shape: Shape::Poly(points),
         mu: 0.0,
-        all_faces: false,
     }
 }
 
@@ -469,7 +427,7 @@ mod tests {
 
     #[test]
     fn spots_stand_on_their_body() {
-        for map in [MapKind::Planets, MapKind::Square, MapKind::Islands] {
+        for map in [MapKind::Planets, MapKind::BigPlanet, MapKind::Islands] {
             for players in 2..=4 {
                 for seed in 0..50 {
                     let c = cfg(map).with_players(players);
@@ -507,19 +465,27 @@ mod tests {
     }
 
     #[test]
-    fn square_gravity_points_to_the_nearest_face() {
-        let c = cfg(MapKind::Square);
-        let g = Gravity::Square {
-            center: Vec2::ZERO,
-            half: 10.0,
-        };
-        let v = |x, y| g.at(Vec2::new(x, y), &[], &c);
-        assert!((v(0.0, 15.0) - Vec2::new(0.0, -c.gravity)).length() < 1e-4);
-        assert!((v(14.0, 3.0) - Vec2::new(-c.gravity, 0.0)).length() < 1e-4);
-        assert!((v(-3.0, -12.0) - Vec2::new(0.0, c.gravity)).length() < 1e-4);
-        // Au-delà d'un coin : vers le coin.
-        let d = v(13.0, 13.0);
-        assert!((d.x - d.y).abs() < 1e-4 && d.x < 0.0);
+    fn planets_has_four_or_five_planets_in_a_duel() {
+        let c = cfg(MapKind::Planets);
+        let mut counts = [0; 8];
+        for seed in 0..100 {
+            let n = layout(seed, &c).unwrap().bodies.len();
+            counts[n.min(7)] += 1;
+        }
+        assert_eq!(counts[4] + counts[5], 100, "{counts:?}");
+        assert!(counts[4] > 20 && counts[5] > 20, "{counts:?}");
+    }
+
+    #[test]
+    fn big_planet_puts_duelists_at_the_antipodes() {
+        let c = cfg(MapKind::BigPlanet);
+        for seed in 0..50 {
+            let l = layout(seed, &c).unwrap();
+            assert_eq!(l.bodies.len(), 1);
+            let (a, b) = (l.spots[0].1, l.spots[1].1);
+            // Presque opposés : à moins de 15° des antipodes.
+            assert!(a.dot(b) < -(15f32.to_radians().cos()), "graine {seed}");
+        }
     }
 
     #[test]

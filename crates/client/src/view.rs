@@ -22,7 +22,7 @@ impl View {
         let archer = &world.archers[who];
         let bow = archer.shoulder(cfg);
         // Décalé vers l'adversaire (à l'horizontale de l'écran) et au-dessus
-        // de la tête, le long de `up` (tourné sur une planète ou le carré).
+        // de la tête, le long de `up` (tourné sur une planète).
         let up = archer.up;
         let facing = match archer.side {
             Side::Left => ballistic_core::Vec2::new(up.y, -up.x),
@@ -55,7 +55,7 @@ impl View {
         }
     }
 
-    /// Tous les corps solides (planètes, monde carré, îles) et les archers,
+    /// Tous les corps solides (planètes, îles) et les archers,
     /// avec de la marge pour les tirs en cloche.
     fn around_bodies(world: &World, cfg: &Config) -> Self {
         let (mut lo, mut hi) = (
