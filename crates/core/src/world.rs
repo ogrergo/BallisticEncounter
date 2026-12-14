@@ -26,6 +26,12 @@ const BLAST_SPEED: f32 = 30.0;
 const BLAST_SPIN: f32 = 12.0;
 /// Flèches tirées d'un coup par la flèche shotgun.
 pub const SHOTGUN_PELLETS: usize = 5;
+/// Rappel du boomerang (m/s²) : une poussée à l'horizontale (pour son
+/// archer), vers l'arrière du tir. Il file, ralentit, puis revient sur ses pas
+/// en retombant. Tiré à ~39° (tan = gravité / rappel), il revient à son tireur
+/// qui le rattrape ; plus bas, il touche au loin à l'aller ; plus haut, il
+/// retombe au retour entre les deux.
+pub const BOOMERANG_PULL: f32 = 12.0;
 /// Écart d'angle entre deux flèches voisines du shotgun (rad) : le cône
 /// fait 4 × 0,05 = 0,2 rad (environ 11°) d'ouverture.
 const SHOTGUN_SPREAD: f32 = 0.05;
@@ -118,16 +124,20 @@ pub enum ArrowKind {
     Bouncy,
     /// Part en gerbe : [`SHOTGUN_PELLETS`] flèches en cône.
     Shotgun,
+    /// Part plus vite, ralentit puis revient vers son tireur, qui la rattrape
+    /// sans dommage : voir [`BOOMERANG_PULL`].
+    Boomerang,
 }
 
 impl ArrowKind {
     /// Les flèches spéciales.
-    pub const SPECIALS: [ArrowKind; 5] = [
+    pub const SPECIALS: [ArrowKind; 6] = [
         ArrowKind::Heavy,
         ArrowKind::Explosive,
         ArrowKind::Teleport,
         ArrowKind::Bouncy,
         ArrowKind::Shotgun,
+        ArrowKind::Boomerang,
     ];
 
     /// Nom affiché (sans accents : la police par défaut n'en a pas).
@@ -139,6 +149,7 @@ impl ArrowKind {
             ArrowKind::Teleport => "Teleportation",
             ArrowKind::Bouncy => "Rebondissante",
             ArrowKind::Shotgun => "Shotgun",
+            ArrowKind::Boomerang => "Boomerang",
         }
     }
 
@@ -154,6 +165,7 @@ impl ArrowKind {
     pub fn speed_factor(self) -> f32 {
         match self {
             ArrowKind::Heavy => 0.75,
+            ArrowKind::Boomerang => 1.4,
             _ => 1.0,
         }
     }
@@ -343,6 +355,9 @@ pub struct Arrow {
     /// Pas de simulation depuis le tir (voir `World::max_flight` et
     /// `World::view`).
     pub age: u32,
+    /// Accélération de retour d'une flèche boomerang en vol (opposée à sa
+    /// direction de départ) ; nulle pour les autres.
+    pub pull: Vec2,
 }
 
 impl Arrow {
@@ -441,6 +456,11 @@ pub enum Event {
     },
     OutOfBounds {
         arrow: usize,
+    },
+    /// Un boomerang revenu à son tireur, qui le rattrape sans dommage.
+    Caught {
+        arrow: usize,
+        archer: usize,
     },
 }
 
@@ -927,6 +947,16 @@ impl World {
             bounces: 0,
             spin: 0.0,
             age: 0,
+            pull: if kind == ArrowKind::Boomerang {
+                // L'horizontale de l'archer (perpendiculaire à sa tête), dans
+                // le sens opposé au tir.
+                let up = self.archers[owner].up;
+                let right = Vec2::new(up.y, -up.x);
+                let back = if dir.dot(right) >= 0.0 { -1.0 } else { 1.0 };
+                right * (back * BOOMERANG_PULL)
+            } else {
+                Vec2::ZERO
+            },
         });
         self.arrows.len() - 1
     }
@@ -1162,7 +1192,14 @@ impl World {
                     let drag = a.vel * (-cfg.air_drag * a.vel.length());
                     // Euler semi-implicite : vitesse d'abord, puis position.
                     // (Il garde les orbites stables autour des planètes.)
-                    let vel = a.vel + (acc + drag) * cfg.dt;
+                    // Le boomerang en vol est rappelé vers son tireur ; après
+                    // un choc, il tombe comme une autre flèche.
+                    let pull = if a.state == ArrowState::Flying {
+                        a.pull
+                    } else {
+                        Vec2::ZERO
+                    };
+                    let vel = a.vel + (acc + pull + drag) * cfg.dt;
                     if a.spin == 0.0 {
                         (vel, a.pos + vel * cfg.dt)
                     } else {
@@ -1290,6 +1327,21 @@ impl World {
                 Some((t, hit)) => {
                     let at = old.pos.lerp(new_pos, t);
                     self.pop_balloons(i, old.pos, at, cfg, &mut events);
+                    if old.kind == ArrowKind::Boomerang
+                        && matches!(hit, Hit::Archer(k) if k == old.owner)
+                    {
+                        // Le boomerang revient dans la main de son tireur.
+                        let arrow = &mut self.arrows[i];
+                        arrow.pos = at;
+                        arrow.vel = Vec2::ZERO;
+                        arrow.spin = 0.0;
+                        arrow.state = ArrowState::Gone;
+                        events.push(Event::Caught {
+                            arrow: i,
+                            archer: old.owner,
+                        });
+                        continue;
+                    }
                     if self.bounce(i, vel, at, hit) {
                         events.push(Event::Bounce { arrow: i, at });
                         continue;
@@ -2273,6 +2325,7 @@ mod tests {
             bounces: 0,
             spin: 0.0,
             age: 0,
+            pull: Vec2::ZERO,
         });
         // Tir tendu : la flèche passe vers 1 m de haut à x = 10 m.
         w.fire(

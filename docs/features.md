@@ -67,6 +67,7 @@ fichier à jour.
 | Bonus à tirer (petits ballons) | Option du salon (développeur) | ✅ Implémenté |  | Case « Ballons bonus » : 2 ballons qui repoussent à chaque tour ; en percer un donne une flèche spéciale pour le tir suivant, tirée parmi les flèches cochées (toutes si aucune). |
 | Flèche shotgun | Option du salon (développeur) | ✅ Implémenté | M | Case « Flèche shotgun » (mode dev) : 5 flèches en cône de 0,2 rad (11°), 1 PV chacune ; les flèches d'une gerbe ne se percutent pas entre elles. |
 | Flèche explosive à souffle | Option du salon (développeur) | ✅ Implémenté | M | Remplace le dégât de zone. Souffle de 5 m : archers repoussés jusqu'à 8 m (le tireur aussi), flèches en vol déviées, flèches plantées arrachées. Pas de dégâts de zone ; une touche directe enlève 1 PV. |
+| Flèche boomerang | Option du salon (développeur) | 🔨 En cours | M | Case « Flèche boomerang » (mode dev, à tester) : part 1,4 × plus vite et subit un rappel horizontal de 12 m/s² vers l'arrière. Tirée bas, elle touche au loin à l'aller ; plus haut, elle fait demi-tour et retombe au retour ; vers 39°, elle revient à son tireur qui la rattrape sans dommage. |
 | Revoir ou écarter la flèche lourde | Option du salon (développeur) | 💡 Idée | S | Avis de Louis : les flèches lentes sont nulles, pas très intéressantes. Gardée dans le jeu pour l'instant. |
 
 ## Déplacement et carte
@@ -159,6 +160,7 @@ qui part après la fin du match ramène aussi les autres au salon.
 | Flèche shotgun | 5 flèches en cône (0,2 rad), 1 PV chacune. |
 | Flèche téléportation | Le tireur apparaît là où elle se plante (pas dans un archer), à la fin du tour. |
 | Flèche rebondissante | Rebondit sur le sol, les obstacles et les flèches plantées en perdant très peu de vitesse (12 fois au plus). |
+| Flèche boomerang | Part plus vite, fait demi-tour en vol et revient ; son tireur la rattrape sans dommage. |
 | Ballons bonus | 2 ballons en l'air, qui repoussent à chaque tour : en percer un donne une flèche spéciale au tir suivant. |
 
 Toujours actifs, sans case : l'aperçu court (0,6 s de trajectoire) et la jauge
