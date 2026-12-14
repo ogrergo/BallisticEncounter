@@ -7,7 +7,6 @@
 //! développeur) : l'écran reçoit une [`Action`] et l'applique à sa façon
 //! (message au serveur, ou réglage local).
 
-use crate::dev;
 use crate::render;
 use ballistic_core::{Category, Level, MapKind, Mechanic, Rules};
 use macroquad::prelude::*;
@@ -78,9 +77,17 @@ impl Picker {
 
     /// Dessine les réglages à partir de `top`, puis les `buttons` côte à
     /// côte en dessous. Renvoie ce qui a été choisi, et le bas des boutons.
-    pub fn draw(&mut self, rules: &Rules, top: f32, buttons: &[&str]) -> (Option<Action>, f32) {
+    /// `dev` : montrer aussi les cartes et mécaniques en essai (mode
+    /// développeur, le nôtre ou celui d'un joueur du salon).
+    pub fn draw(
+        &mut self,
+        rules: &Rules,
+        dev: bool,
+        top: f32,
+        buttons: &[&str],
+    ) -> (Option<Action>, f32) {
         let mut action = None;
-        let (rows, titles) = layout(rules, top, buttons);
+        let (rows, titles) = layout(rules, dev, top, buttons);
         self.clamp(&rows);
 
         // Clavier : flèches pour se déplacer, Entrée ou Espace pour choisir.
@@ -137,7 +144,7 @@ impl Picker {
         }
         let focus = self.focused(&rows).map(|p| p.item);
         for p in rows.iter().flatten() {
-            draw_item(p, rules, buttons, p.rect.contains(mouse));
+            draw_item(p, rules, dev, buttons, p.rect.contains(mouse));
             if Some(p.item) == focus {
                 let r = p.rect;
                 draw_rectangle_lines(
@@ -190,9 +197,8 @@ impl Item {
 
 /// Les cases ligne par ligne (cartes, options, flèches, boutons) et les
 /// titres des parties.
-fn layout(rules: &Rules, top: f32, buttons: &[&str]) -> (Vec<Vec<Placed>>, Vec<Title>) {
+fn layout(rules: &Rules, dev: bool, top: f32, buttons: &[&str]) -> (Vec<Vec<Placed>>, Vec<Title>) {
     let sw = screen_width();
-    let dev = dev::enabled();
     let mut rows = Vec::new();
     let mut titles = Vec::new();
 
@@ -269,9 +275,8 @@ fn layout(rules: &Rules, top: f32, buttons: &[&str]) -> (Vec<Vec<Placed>>, Vec<T
     (rows, titles)
 }
 
-fn draw_item(p: &Placed, rules: &Rules, buttons: &[&str], hover: bool) {
+fn draw_item(p: &Placed, rules: &Rules, dev: bool, buttons: &[&str], hover: bool) {
     let r = p.rect;
-    let dev = dev::enabled();
     let dev_mark = |level: Level, name: String| match level {
         Level::Dev if dev => format!("{name} *"),
         _ => name,

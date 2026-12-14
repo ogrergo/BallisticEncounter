@@ -52,6 +52,10 @@ pub enum ClientMsg {
     /// Dans le salon, avant le match : tirer une nouvelle carte (nouvelle
     /// graine, même type). Remet « prêt » à zéro.
     NewMap,
+    /// Dans le salon : ce joueur est en mode développeur. Le salon montre
+    /// alors à tous les cartes et mécaniques en essai. Envoyé juste après
+    /// `SetName`, seulement par un client en mode développeur.
+    SetDev { on: bool },
     /// Dans le salon : prêt (ou plus) à lancer le match avec ces mécaniques.
     Ready { ready: bool },
     /// Tir du joueur pour le tour en cours (remplace le précédent).
@@ -89,6 +93,10 @@ pub enum ServerMsg {
         /// Graine de la carte choisie (même carte à chaque manche).
         #[serde(default)]
         map_seed: Option<u64>,
+        /// Un joueur du salon est en mode développeur : tout le monde voit
+        /// les cartes et mécaniques en essai.
+        #[serde(default)]
+        dev: bool,
     },
     /// Un match commence. `you` : ton archer, de gauche à droite (0 = le plus à gauche).
     /// `mechanics` : les mécaniques activées pour ce match ; `players` : le nombre d'archers.

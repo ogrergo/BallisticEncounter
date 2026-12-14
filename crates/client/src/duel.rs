@@ -127,7 +127,8 @@ pub struct Duel {
     slides: Vec<(V, f32)>,
     /// Ce qui s'est passé pendant le dernier tour.
     recap: Recap,
-    /// Force de notre dernier tir parti (0 à 1), marquée sur la jauge de force.
+    /// Force de notre dernier tir parti dans la manche (0 à 1), marquée sur la
+    /// jauge de force. Remise à zéro à chaque manche.
     prev_power: Option<f32>,
 }
 
@@ -364,6 +365,9 @@ impl Duel {
                     }
                     self.flight.reset(self.game.world.clone());
                     self.impacts.clear();
+                    // Nouvelle manche, nouvelle carte : la force du tir
+                    // précédent ne veut plus rien dire.
+                    self.prev_power = None;
                     self.phase = Phase::Intro {
                         remaining: timing::INTRO,
                     };

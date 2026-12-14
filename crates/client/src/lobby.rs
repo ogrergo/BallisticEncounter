@@ -2,6 +2,7 @@
 //! rejoindre un avec son code, puis choisir ensemble la carte et les
 //! mécaniques du match.
 
+use crate::dev;
 use crate::mobile;
 use crate::net::{Net, NetState};
 use crate::picker::{Action, Picker};
@@ -48,6 +49,9 @@ struct RoomState {
     you: usize,
     /// Pseudos, dans le même ordre.
     names: Vec<String>,
+    /// Un joueur est en mode développeur : tout le monde voit les cartes et
+    /// mécaniques en essai, pour régler le salon ensemble.
+    dev: bool,
 }
 
 /// Ce que l'écran demande à l'application.
@@ -188,6 +192,9 @@ impl Lobby {
                     net.send(&ClientMsg::SetName {
                         name: self.name.clone(),
                     });
+                    if dev::enabled() {
+                        net.send(&ClientMsg::SetDev { on: true });
+                    }
                     let code = match first {
                         ClientMsg::Join { code } => Some(code.clone()),
                         _ => None,
@@ -226,6 +233,7 @@ impl Lobby {
                             map,
                             names,
                             map_seed,
+                            dev,
                         } => {
                             *room = Some(RoomState {
                                 rules: rules_of(&mechanics, &map, map_seed),
@@ -233,6 +241,7 @@ impl Lobby {
                                 ready,
                                 you,
                                 names,
+                                dev,
                             });
                         }
                         ServerMsg::Start {
@@ -395,7 +404,8 @@ fn draw_room(net: &Net, code: Option<&str>, room: &RoomState, picker: &mut Picke
         (false, true) => &["Annuler"],
         (false, false) => &["Pret !"],
     };
-    let (action, bottom) = picker.draw(&room.rules, top + 62.0, buttons);
+    let (action, bottom) =
+        picker.draw(&room.rules, room.dev || dev::enabled(), top + 62.0, buttons);
     match action {
         Some(Action::Map(map)) => net.send(&ClientMsg::SetMap {
             id: map.id().to_string(),
