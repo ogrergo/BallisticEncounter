@@ -53,11 +53,13 @@ pub enum Mechanic {
     ShotgunArrow,
     /// Frottement de l'air : les flèches ralentissent pendant le vol.
     AirDrag,
+    /// Flèche boomerang : elle fait demi-tour en vol et revient.
+    BoomerangArrow,
 }
 
 impl Mechanic {
     /// Toutes les mécaniques, dans l'ordre d'affichage du salon.
-    pub const ALL: [Mechanic; 12] = [
+    pub const ALL: [Mechanic; 13] = [
         Mechanic::Wind,
         Mechanic::AirDrag,
         Mechanic::RockBounce,
@@ -69,6 +71,7 @@ impl Mechanic {
         Mechanic::TeleportArrow,
         Mechanic::BouncyArrow,
         Mechanic::ShotgunArrow,
+        Mechanic::BoomerangArrow,
         Mechanic::Balloons,
     ];
 
@@ -86,6 +89,7 @@ impl Mechanic {
             Mechanic::BouncyArrow => "bouncy_arrow",
             Mechanic::Balloons => "balloons",
             Mechanic::ShotgunArrow => "shotgun_arrow",
+            Mechanic::BoomerangArrow => "boomerang_arrow",
             Mechanic::AirDrag => "air_drag",
         }
     }
@@ -113,6 +117,7 @@ impl Mechanic {
             Mechanic::BouncyArrow => "Fleche rebondissante",
             Mechanic::Balloons => "Ballons bonus",
             Mechanic::ShotgunArrow => "Fleche shotgun",
+            Mechanic::BoomerangArrow => "Fleche boomerang",
             Mechanic::AirDrag => "Frottement de l'air",
         }
     }
@@ -131,6 +136,7 @@ impl Mechanic {
             Mechanic::BouncyArrow => "Rebondit sur sol et obstacles",
             Mechanic::Balloons => "Perce-les : fleche speciale",
             Mechanic::ShotgunArrow => "5 fleches tirees en cone",
+            Mechanic::BoomerangArrow => "Fait demi-tour et revient",
             Mechanic::AirDrag => "Les tirs longs ralentissent",
         }
     }
@@ -149,6 +155,7 @@ impl Mechanic {
             | Mechanic::BouncyArrow
             | Mechanic::Balloons
             | Mechanic::ShotgunArrow
+            | Mechanic::BoomerangArrow
             | Mechanic::AirDrag => Level::Dev,
         }
     }
@@ -161,6 +168,7 @@ impl Mechanic {
             | Mechanic::TeleportArrow
             | Mechanic::BouncyArrow
             | Mechanic::ShotgunArrow
+            | Mechanic::BoomerangArrow
             | Mechanic::Balloons => Category::Arrows,
             Mechanic::Wind
             | Mechanic::SuddenDeath
@@ -186,6 +194,7 @@ impl Mechanic {
             Mechanic::TeleportArrow => Some(ArrowKind::Teleport),
             Mechanic::BouncyArrow => Some(ArrowKind::Bouncy),
             Mechanic::ShotgunArrow => Some(ArrowKind::Shotgun),
+            Mechanic::BoomerangArrow => Some(ArrowKind::Boomerang),
             _ => None,
         }
     }

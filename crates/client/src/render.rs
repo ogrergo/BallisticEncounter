@@ -40,6 +40,7 @@ pub fn kind_color(kind: ArrowKind) -> Color {
         ArrowKind::Teleport => Color::new(0.55, 0.30, 0.80, 1.0),
         ArrowKind::Bouncy => Color::new(0.15, 0.60, 0.35, 1.0),
         ArrowKind::Shotgun => Color::new(0.80, 0.15, 0.45, 1.0),
+        ArrowKind::Boomerang => Color::new(0.10, 0.55, 0.75, 1.0),
     }
 }
 
@@ -369,6 +370,28 @@ pub fn arrow_icon(kind: ArrowKind, center: Vec2, size: f32) {
             }
             draw_circle_lines(neck.x, neck.y - h * 0.1, h * 0.1, 3.0, color);
             draw_arrow_scaled(tail, tip, kind, 1.0, k * 0.9);
+        }
+        ArrowKind::Boomerang => {
+            // Elle part vers la droite en montant, fait demi-tour et revient
+            // vers la gauche, pointe en avant.
+            let p0 = center + vec2(-size * 0.5, size * 0.05);
+            let p1 = center + vec2(size * 0.75, -size * 0.6);
+            let p2 = center + vec2(size * 0.75, size * 0.45);
+            let p3 = center + vec2(-size * 0.05, size * 0.3);
+            let at = |t: f32| {
+                let u = 1.0 - t;
+                p0 * (u * u * u)
+                    + p1 * (3.0 * u * u * t)
+                    + p2 * (3.0 * u * t * t)
+                    + p3 * (t * t * t)
+            };
+            let n = 16;
+            for i in 0..n {
+                let p = at(i as f32 / n as f32);
+                draw_circle(p.x, p.y, 2.0, color);
+            }
+            let dir = (p3 - p2).normalize();
+            draw_arrow_scaled(p3, p3 + dir * (len * 0.6), kind, 1.0, k * 0.9);
         }
         ArrowKind::Heavy | ArrowKind::Normal => {
             let (tail, tip) = flat(center, 0.0, len);

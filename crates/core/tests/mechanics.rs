@@ -547,3 +547,90 @@ fn the_chosen_map_is_the_first_round_then_a_new_one_each_round() {
     let other = World::duel(99, &rules.with_map_seed(Some(1235)).config());
     assert_ne!(other.terrain, preview.terrain);
 }
+
+/// Vol complet d'un boomerang tiré par l'archer 0 : abscisse la plus lointaine,
+/// flèche finale et événements.
+fn boomerang_flight(shot: Shot, cfg: &Config) -> (f32, ballistic_core::Arrow, Vec<Event>, World) {
+    let mut w = flat_duel(cfg, 10.0, 95.0);
+    w.archers[1].hp = 0;
+    w.arrow_kind = Some(ArrowKind::Boomerang);
+    w.fire(0, shot, cfg);
+    let (mut far, mut events) = (f32::MIN, Vec::new());
+    while !w.is_idle() {
+        events.extend(w.step(cfg));
+        far = far.max(w.arrows[0].pos.x);
+    }
+    (far, w.arrows[0], events, w)
+}
+
+#[test]
+fn boomerang_turns_back() {
+    let cfg = Config::default();
+    // Bas : il touche au loin à l'aller, presque comme une flèche normale.
+    let (far, a, _, _) = boomerang_flight(
+        Shot {
+            angle: 0.17,
+            power: 1.0,
+        },
+        &cfg,
+    );
+    assert!(a.pos.x > 60.0 && (far - a.pos.x) < 1.0, "{far} {a:?}");
+    // Plus haut : il va loin, puis revient en retombant.
+    let (far, a, _, _) = boomerang_flight(
+        Shot {
+            angle: 0.52,
+            power: 1.0,
+        },
+        &cfg,
+    );
+    assert!(far > 75.0, "pas assez loin : {far}");
+    assert!(far - a.pos.x > 8.0, "pas revenu : {far} -> {}", a.pos.x);
+    // Il revient pointe en avant, vers son tireur.
+    assert_eq!(a.state, ArrowState::Stuck);
+    assert!(Vec2::from_angle(a.angle).x < 0.0, "{a:?}");
+}
+
+#[test]
+fn boomerang_is_caught_by_its_archer() {
+    let cfg = Config::default();
+    let caught = (0..=100).find_map(|k| {
+        let shot = Shot {
+            angle: 0.6 + k as f32 * 0.002,
+            power: 1.0,
+        };
+        let (_, a, events, w) = boomerang_flight(shot, &cfg);
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Caught { archer: 0, .. }))
+            .then_some((a, w))
+    });
+    let (a, w) = caught.expect("aucun tir ne revient dans la main du tireur");
+    assert_eq!(a.state, ArrowState::Gone);
+    assert_eq!(w.pending_damage[0], 0, "rattrapé sans dommage");
+}
+
+#[test]
+fn boomerang_can_hit_on_the_way_back() {
+    // L'adversaire est dépassé à l'aller puis touché au retour.
+    let cfg = Config::default();
+    let hit = (0..=200).any(|k| {
+        let shot = Shot {
+            angle: 0.45 + k as f32 * 0.002,
+            power: 1.0,
+        };
+        let mut w = flat_duel(&cfg, 10.0, 60.0);
+        w.arrow_kind = Some(ArrowKind::Boomerang);
+        w.fire(0, shot, &cfg);
+        let mut far = f32::MIN;
+        while !w.is_idle() {
+            for e in w.step(&cfg) {
+                if matches!(e, Event::HitArcher { archer: 1, .. }) {
+                    return far > 62.0;
+                }
+            }
+            far = far.max(w.arrows[0].pos.x);
+        }
+        false
+    });
+    assert!(hit, "aucun boomerang ne touche au retour");
+}
