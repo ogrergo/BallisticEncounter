@@ -143,7 +143,7 @@ fn a_match_can_be_played_on_every_map() {
     }
 }
 
-const NEW_MAPS: [MapKind; 3] = [MapKind::Planets, MapKind::Square, MapKind::Islands];
+const NEW_MAPS: [MapKind; 3] = [MapKind::Planets, MapKind::BigPlanet, MapKind::Islands];
 
 #[test]
 fn the_ai_can_hit_on_the_new_maps() {
@@ -220,22 +220,22 @@ fn islands_have_nothing_below() {
 }
 
 #[test]
-fn square_gravity_bends_arrows_around_the_corner() {
-    let cfg = cfg_for(MapKind::Square, 2);
-    // Sur une face voisine, il faut que la flèche change de sens en vol.
-    for seed in 0..20 {
+fn big_planet_arrows_go_around_to_hit() {
+    let cfg = cfg_for(MapKind::BigPlanet, 2);
+    for seed in 0..10 {
         let w = World::duel(seed, &cfg);
         let (a, b) = (w.archers[0], w.archers[1]);
-        if a.up.dot(b.up).abs() > 0.5 {
-            continue;
-        }
+        // La planète cache l'adversaire : la ligne droite traverse le sol.
+        assert!(w.bodies[0]
+            .hit(a.pos + a.up * 1.5, b.pos + b.up * 1.5)
+            .is_some());
         let shot = ballistic_core::best_shot(&w, 0, 1, &cfg);
         let mut sim = w.clone();
-        let hp = sim.play_turn(&[Some(shot), None], &cfg).hp[1];
-        assert!(hp < cfg.archer_hp, "graine {seed}");
-        return;
+        if sim.play_turn(&[Some(shot), None], &cfg).hp[1] < cfg.archer_hp {
+            return;
+        }
     }
-    panic!("aucune graine avec des faces voisines");
+    panic!("aucun tir ne fait le tour de la planète");
 }
 
 #[test]

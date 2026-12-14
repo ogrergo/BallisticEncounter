@@ -52,14 +52,19 @@ pub enum ClientMsg {
     /// Dans le salon, avant le match : tirer une nouvelle carte (nouvelle
     /// graine, même type). Remet « prêt » à zéro.
     NewMap,
+    /// Dans le salon : ce joueur est en mode développeur. Le salon montre
+    /// alors à tous les cartes et mécaniques en essai. Envoyé juste après
+    /// `SetName`, seulement par un client en mode développeur.
+    SetDev { on: bool },
     /// Dans le salon : prêt (ou plus) à lancer le match avec ces mécaniques.
     Ready { ready: bool },
     /// Tir du joueur pour le tour en cours (remplace le précédent).
     Shot { shot: Shot },
     /// Demander une revanche une fois le match fini.
     Rematch,
-    /// Match fini : ramener tout le monde au salon pour changer la carte et
-    /// les mécaniques avant le match suivant. Le serveur renvoie `Room`.
+    /// Pendant ou après le match : ramener tout le monde au salon pour
+    /// changer la carte et les mécaniques (le match en cours s'arrête). Le
+    /// serveur renvoie `Room`.
     BackToRoom,
 }
 
@@ -89,6 +94,10 @@ pub enum ServerMsg {
         /// Graine de la carte choisie (même carte à chaque manche).
         #[serde(default)]
         map_seed: Option<u64>,
+        /// Un joueur du salon est en mode développeur : tout le monde voit
+        /// les cartes et mécaniques en essai.
+        #[serde(default)]
+        dev: bool,
     },
     /// Un match commence. `you` : ton archer, de gauche à droite (0 = le plus à gauche).
     /// `mechanics` : les mécaniques activées pour ce match ; `players` : le nombre d'archers.
@@ -122,7 +131,8 @@ pub enum ServerMsg {
         shots: Vec<Option<Shot>>,
         hp: Vec<u8>,
     },
-    /// Un adversaire s'est déconnecté pendant le match : le salon est fermé.
+    /// Un adversaire s'est déconnecté pendant le match : le match s'arrête
+    /// et un `Room` suit, qui ramène les autres au salon.
     OpponentLeft,
     /// Erreur (code inconnu, salon plein…).
     Error { message: String },

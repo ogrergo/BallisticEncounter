@@ -99,7 +99,7 @@ pub fn best_shot(world: &World, me: usize, victim: usize, cfg: &Config) -> Shot 
     }
 }
 
-/// Même recherche sur une carte de corps solides (planètes, monde carré,
+/// Même recherche sur une carte de corps solides (planètes, grosse planète,
 /// îles) : la cible peut être dans n'importe quelle direction, on essaie donc
 /// tout le tour, sauf les tirs droit dans son propre sol.
 fn best_shot_around(world: &World, me: usize, victim: usize, cfg: &Config) -> Shot {

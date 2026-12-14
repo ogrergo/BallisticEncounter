@@ -88,6 +88,7 @@ fn room_on(map: &str, mechanics: &[&str], ready: &[bool], you: usize) -> ServerM
         map: map.into(),
         names: (1..=ready.len()).map(|i| format!("Joueur {i}")).collect(),
         map_seed: None,
+        dev: false,
     }
 }
 
@@ -162,6 +163,23 @@ async fn pair(url: &str) -> (Ws, Ws, u64) {
     let (seed, mechanics) = start(&mut a, &mut b).await;
     assert_eq!(mechanics, Vec::<String>::new());
     (a, b, seed)
+}
+
+/// Un joueur en mode développeur : tout le salon voit les essais.
+#[tokio::test]
+async fn dev_mode_of_one_player_is_shared_with_the_room() {
+    let url = server(2000).await;
+    let (mut a, mut b) = join(&url).await;
+    let dev = |room: ServerMsg| match room {
+        ServerMsg::Room { dev, .. } => dev,
+        other => panic!("Room attendu, pas {other:?}"),
+    };
+    send(&mut a, ClientMsg::SetDev { on: true }).await;
+    assert!(dev(recv(&mut a).await));
+    assert!(dev(recv(&mut b).await));
+    send(&mut a, ClientMsg::SetDev { on: false }).await;
+    assert!(!dev(recv(&mut a).await));
+    assert!(!dev(recv(&mut b).await));
 }
 
 /// Les pseudos choisis sont nettoyés, vus de tous dans le salon, et partent
@@ -478,6 +496,38 @@ async fn leaving_notifies_the_opponent() {
             other => panic!("reçu {other:?}"),
         }
     }
+    // Le salon reste ouvert : A y revient, seul.
+    assert_eq!(recv(&mut a).await, room(&[], &[false], 0));
+}
+
+/// Menu pause : en plein match, un joueur ramène tout le monde au salon ;
+/// les réglages sont gardés et un nouveau match peut partir.
+#[tokio::test]
+async fn back_to_room_during_the_match() {
+    let url = server(1000).await;
+    let (mut a, mut b, _) = pair(&url).await;
+    send(&mut a, ClientMsg::SetMap { id: "cube".into() }).await;
+    assert!(matches!(recv(&mut a).await, ServerMsg::Prepare { .. }));
+    assert!(matches!(recv(&mut b).await, ServerMsg::Prepare { .. }));
+    send(&mut b, ClientMsg::BackToRoom).await;
+    assert_eq!(recv(&mut a).await, room(&[], &[false, false], 0));
+    assert_eq!(recv(&mut b).await, room(&[], &[false, false], 1));
+    // Un tir en retard est ignoré ; les réglages se changent à nouveau.
+    send(
+        &mut a,
+        ClientMsg::Shot {
+            shot: Shot {
+                angle: 1.0,
+                power: 0.5,
+            },
+        },
+    )
+    .await;
+    send(&mut a, ClientMsg::SetMap { id: "cube".into() }).await;
+    assert_eq!(recv(&mut a).await, room_on("cube", &[], &[false, false], 0));
+    assert_eq!(recv(&mut b).await, room_on("cube", &[], &[false, false], 1));
+    let (_, _, map) = start_on(&mut a, &mut b).await;
+    assert_eq!(map, "cube");
 }
 
 /// Joue un match où A tire au mieux et B jamais, jusqu'à la victoire de A.
@@ -510,8 +560,6 @@ async fn back_to_room_between_matches() {
     // debug sur une machine de CI chargée) avant qu'il expire.
     let url = server(1000).await;
     let (mut a, mut b, seed) = pair(&url).await;
-    // Pas de retour au salon en plein match.
-    send(&mut b, ClientMsg::BackToRoom).await;
     play_until_over(&mut a, &mut b, seed, &played(Rules::default()).config()).await;
     send(&mut b, ClientMsg::BackToRoom).await;
     assert_eq!(recv(&mut a).await, room(&[], &[false, false], 0));

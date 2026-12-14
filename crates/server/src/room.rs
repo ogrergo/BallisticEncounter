@@ -125,6 +125,8 @@ struct Room {
     rules: Rules,
     /// Pseudo choisi à chaque place (vide = « Joueur N »).
     names: [String; MAX_PLAYERS],
+    /// Places en mode développeur (voir `ClientMsg::SetDev`).
+    dev: [bool; MAX_PLAYERS],
     /// Places prêtes à lancer le match (salon seulement).
     ready: [bool; MAX_PLAYERS],
     /// Prochaine échéance (fin du chrono, fin de l'affichage, attente trop longue).
@@ -146,6 +148,7 @@ impl Room {
             rematch: Vec::new(),
             rules: Rules::default().with_map_seed(Some(new_map_seed())),
             names: Default::default(),
+            dev: [false; MAX_PLAYERS],
             ready: [false; MAX_PLAYERS],
             deadline,
         }
@@ -214,6 +217,7 @@ impl Room {
         let present = self.present();
         let ready: Vec<bool> = present.iter().map(|&s| self.ready[s]).collect();
         let names: Vec<String> = present.iter().map(|&s| self.name(s)).collect();
+        let dev = present.iter().any(|&s| self.dev[s]);
         for (you, &slot) in present.iter().enumerate() {
             self.send_slot(
                 slot,
@@ -225,6 +229,7 @@ impl Room {
                     map: self.rules.map.id().to_string(),
                     names: names.clone(),
                     map_seed: self.rules.map_seed,
+                    dev,
                 },
             );
         }
@@ -246,6 +251,7 @@ impl Room {
                 };
                 self.slots[slot] = Some(out);
                 self.names[slot].clear();
+                self.dev[slot] = false;
                 let _ = reply.send(Ok(slot));
                 // Plus d'expiration : les joueurs règlent le salon.
                 self.deadline = None;
@@ -281,6 +287,10 @@ impl Room {
                     self.names[slot] = ballistic_proto::clean_name(&name);
                     self.send_room();
                 }
+                (Stage::Waiting, ClientMsg::SetDev { on }) => {
+                    self.dev[slot] = on;
+                    self.send_room();
+                }
                 (Stage::Waiting, ClientMsg::Ready { ready }) if self.present().len() >= 2 => {
                     self.ready[slot] = ready;
                     self.send_room();
@@ -302,8 +312,11 @@ impl Room {
                         self.start_match();
                     }
                 }
-                // Accepté dès que le match est fini, comme la revanche.
-                (_, ClientMsg::BackToRoom) if self.match_over() => self.back_to_room(),
+                // Accepté à tout moment du match (menu pause), même en plein
+                // tour : tout le monde revient au salon, réglages gardés.
+                (Stage::Preparing | Stage::Displaying | Stage::Over, ClientMsg::BackToRoom) => {
+                    self.back_to_room()
+                }
                 // Tir hors délai, revanche en cours de match… : ignoré.
                 _ => {}
             },
@@ -320,16 +333,16 @@ impl Room {
                         self.deadline = Some(Instant::now() + self.timing.waiting_timeout);
                     }
                     self.send_room();
-                } else if self.match_over() {
-                    // Match fini : les autres reviennent au salon, qui reste ouvert.
+                } else {
+                    // Pendant ou après le match : les autres reviennent au
+                    // salon, qui reste ouvert (en plein match, on les prévient).
                     if self.present().is_empty() {
                         return false;
                     }
+                    if !self.match_over() {
+                        self.broadcast(ServerMsg::OpponentLeft);
+                    }
                     self.back_to_room();
-                } else {
-                    // Pendant le match, le départ d'un joueur ferme le salon.
-                    self.broadcast(ServerMsg::OpponentLeft);
-                    return false;
                 }
             }
         }
@@ -352,8 +365,9 @@ impl Room {
         true
     }
 
-    /// Match fini : retour au salon avec les mêmes réglages, à modifier
-    /// avant de se redire prêt. D'autres joueurs peuvent rejoindre.
+    /// Retour au salon (match fini, menu pause ou départ d'un joueur) avec
+    /// les mêmes réglages, à modifier avant de se redire prêt. D'autres
+    /// joueurs peuvent rejoindre.
     fn back_to_room(&mut self) {
         self.stage = Stage::Waiting;
         self.game = None;
