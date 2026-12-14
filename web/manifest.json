@@ -1,0 +1,9 @@
+{
+  "name": "Ballistic Encounter",
+  "short_name": "Ballistic",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#ebebe4",
+  "theme_color": "#ebebe4"
+}
