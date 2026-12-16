@@ -6,7 +6,6 @@
 //!   rejoue alors le tour sur son `Match`, la simulation étant déterministe.
 
 use crate::aim::Aim;
-use crate::dev;
 use crate::flight::Flight;
 use crate::mobile;
 use crate::net::{Net, NetState};
@@ -1016,10 +1015,8 @@ impl Duel {
                         render::QUIET,
                     );
                 }
-                // En ligne et contre l'IA en mode développeur : un bouton
-                // pour changer la carte et les mécaniques avant de rejouer.
-                let settings = self.is_online() || dev::enabled();
-                let gap = if settings { 250.0 } else { 130.0 };
+                // Un bouton pour changer la carte et les mécaniques avant de rejouer.
+                let gap = 250.0;
                 if !me_waiting && render::button("Revanche", vec2(c - gap, y), 220.0) {
                     match self.online_mut() {
                         Some(online) => {
@@ -1029,7 +1026,7 @@ impl Duel {
                         None => return Outcome::Restart,
                     }
                 }
-                if settings && render::button("Reglages", vec2(c, y), 220.0) {
+                if render::button("Reglages", vec2(c, y), 220.0) {
                     match self.online_mut() {
                         // Le serveur renvoie l'état du salon à tous.
                         Some(online) => online.net.send(&ClientMsg::BackToRoom),
@@ -1039,14 +1036,12 @@ impl Duel {
                 if render::button("Menu", vec2(c + gap, y), 220.0) {
                     return Outcome::BackToMenu;
                 }
-                if settings {
-                    let hint = if self.is_online() {
-                        "Reglages : tout le monde revient au salon pour changer carte et mecaniques"
-                    } else {
-                        "Reglages : changer carte et mecaniques"
-                    };
-                    render::centered_text(hint, y + 60.0, 20.0, render::QUIET);
-                }
+                let hint = if self.is_online() {
+                    "Reglages : tout le monde revient au salon pour changer carte et mecaniques"
+                } else {
+                    "Reglages : changer carte et mecaniques"
+                };
+                render::centered_text(hint, y + 60.0, 20.0, render::QUIET);
             }
             (Phase::Gone { message }, _) => {
                 render::centered_text(message, screen_height() * 0.3, 44.0, render::ACCENT);
@@ -1064,10 +1059,8 @@ impl Duel {
     /// ou quitter vers le menu principal.
     fn draw_menu(&mut self) -> Outcome {
         let online = self.is_online();
-        // Contre l'IA, « Réglages » n'existe qu'en mode développeur.
-        let settings = online || dev::enabled();
         let c = vec2(screen_width() / 2.0, screen_height() * 0.5);
-        let rows = if settings { 3.0 } else { 2.0 };
+        let rows = 3.0;
         // En ligne, une ligne de plus pour expliquer le retour au salon.
         let extra = if online { 34.0 } else { 0.0 };
         let (w, h) = (720.0, 150.0 + rows * 76.0 + extra);
@@ -1087,26 +1080,24 @@ impl Duel {
             self.menu = false;
         }
         y += 76.0;
-        if settings {
-            let label = if self.room_asked {
-                "Retour au salon..."
-            } else if online {
-                "Retour au salon"
-            } else {
-                "Reglages"
-            };
-            if render::button(label, vec2(c.x, y), 360.0) {
-                match self.online_mut() {
-                    // Le serveur arrête le match et renvoie le salon à tous.
-                    Some(online) => {
-                        online.net.send(&ClientMsg::BackToRoom);
-                        self.room_asked = true;
-                    }
-                    None => return Outcome::Settings,
+        let label = if self.room_asked {
+            "Retour au salon..."
+        } else if online {
+            "Retour au salon"
+        } else {
+            "Reglages"
+        };
+        if render::button(label, vec2(c.x, y), 360.0) {
+            match self.online_mut() {
+                // Le serveur arrête le match et renvoie le salon à tous.
+                Some(online) => {
+                    online.net.send(&ClientMsg::BackToRoom);
+                    self.room_asked = true;
                 }
+                None => return Outcome::Settings,
             }
-            y += 76.0;
         }
+        y += 76.0;
         if render::button("Quitter", vec2(c.x, y), 360.0) {
             return Outcome::BackToMenu;
         }

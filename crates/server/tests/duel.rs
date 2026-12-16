@@ -88,7 +88,6 @@ fn room_on(map: &str, mechanics: &[&str], ready: &[bool], you: usize) -> ServerM
         map: map.into(),
         names: (1..=ready.len()).map(|i| format!("Joueur {i}")).collect(),
         map_seed: None,
-        dev: false,
     }
 }
 
@@ -163,23 +162,6 @@ async fn pair(url: &str) -> (Ws, Ws, u64) {
     let (seed, mechanics) = start(&mut a, &mut b).await;
     assert_eq!(mechanics, Vec::<String>::new());
     (a, b, seed)
-}
-
-/// Un joueur en mode développeur : tout le salon voit les essais.
-#[tokio::test]
-async fn dev_mode_of_one_player_is_shared_with_the_room() {
-    let url = server(2000).await;
-    let (mut a, mut b) = join(&url).await;
-    let dev = |room: ServerMsg| match room {
-        ServerMsg::Room { dev, .. } => dev,
-        other => panic!("Room attendu, pas {other:?}"),
-    };
-    send(&mut a, ClientMsg::SetDev { on: true }).await;
-    assert!(dev(recv(&mut a).await));
-    assert!(dev(recv(&mut b).await));
-    send(&mut a, ClientMsg::SetDev { on: false }).await;
-    assert!(!dev(recv(&mut a).await));
-    assert!(!dev(recv(&mut b).await));
 }
 
 /// Les pseudos choisis sont nettoyés, vus de tous dans le salon, et partent

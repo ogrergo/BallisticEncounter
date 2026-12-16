@@ -8,7 +8,7 @@
 //! (message au serveur, ou réglage local).
 
 use crate::render;
-use ballistic_core::{Category, Level, MapKind, Mechanic, Rules};
+use ballistic_core::{Category, MapKind, Mechanic, Rules};
 use macroquad::prelude::*;
 
 /// Ce que le joueur vient de choisir.
@@ -77,17 +77,9 @@ impl Picker {
 
     /// Dessine les réglages à partir de `top`, puis les `buttons` côte à
     /// côte en dessous. Renvoie ce qui a été choisi, et le bas des boutons.
-    /// `dev` : montrer aussi les cartes et mécaniques en essai (mode
-    /// développeur, le nôtre ou celui d'un joueur du salon).
-    pub fn draw(
-        &mut self,
-        rules: &Rules,
-        dev: bool,
-        top: f32,
-        buttons: &[&str],
-    ) -> (Option<Action>, f32) {
+    pub fn draw(&mut self, rules: &Rules, top: f32, buttons: &[&str]) -> (Option<Action>, f32) {
         let mut action = None;
-        let (rows, titles) = layout(rules, dev, top, buttons);
+        let (rows, titles) = layout(top, buttons);
         self.clamp(&rows);
 
         // Clavier : flèches pour se déplacer, Entrée ou Espace pour choisir.
@@ -144,7 +136,7 @@ impl Picker {
         }
         let focus = self.focused(&rows).map(|p| p.item);
         for p in rows.iter().flatten() {
-            draw_item(p, rules, dev, buttons, p.rect.contains(mouse));
+            draw_item(p, rules, buttons, p.rect.contains(mouse));
             if Some(p.item) == focus {
                 let r = p.rect;
                 draw_rectangle_lines(
@@ -197,17 +189,13 @@ impl Item {
 
 /// Les cases ligne par ligne (cartes, options, flèches, boutons) et les
 /// titres des parties.
-fn layout(rules: &Rules, dev: bool, top: f32, buttons: &[&str]) -> (Vec<Vec<Placed>>, Vec<Title>) {
+fn layout(top: f32, buttons: &[&str]) -> (Vec<Vec<Placed>>, Vec<Title>) {
     let sw = screen_width();
     let mut rows = Vec::new();
     let mut titles = Vec::new();
 
     // Carte : un bouton par type, puis « Nouvelle carte ».
-    let mut chips: Vec<Item> = MapKind::ALL
-        .into_iter()
-        .filter(|m| m.shown(dev, rules.map))
-        .map(Item::Map)
-        .collect();
+    let mut chips: Vec<Item> = MapKind::ALL.into_iter().map(Item::Map).collect();
     chips.push(Item::NewMap);
     let chip_w = CHIP_W.min((sw - 40.0) / chips.len() as f32 - GAP);
     let mut y = top;
@@ -218,7 +206,7 @@ fn layout(rules: &Rules, dev: bool, top: f32, buttons: &[&str]) -> (Vec<Vec<Plac
     let shown = |category| -> Vec<Item> {
         Mechanic::ALL
             .into_iter()
-            .filter(|m| m.category() == category && m.shown(dev, rules))
+            .filter(|m| m.category() == category)
             .map(Item::Mechanic)
             .collect()
     };
@@ -275,19 +263,14 @@ fn layout(rules: &Rules, dev: bool, top: f32, buttons: &[&str]) -> (Vec<Vec<Plac
     (rows, titles)
 }
 
-fn draw_item(p: &Placed, rules: &Rules, dev: bool, buttons: &[&str], hover: bool) {
+fn draw_item(p: &Placed, rules: &Rules, buttons: &[&str], hover: bool) {
     let r = p.rect;
-    let dev_mark = |level: Level, name: String| match level {
-        Level::Dev if dev => format!("{name} *"),
-        _ => name,
-    };
     match p.item {
         Item::Map(m) => {
             let on = rules.map == m;
             card(r, on, hover);
-            let name = dev_mark(m.level(), m.name().to_string());
             centered_label(
-                &name,
+                m.name(),
                 r,
                 21.0,
                 if on { render::ACCENT } else { render::INK },
@@ -302,10 +285,9 @@ fn draw_item(p: &Placed, rules: &Rules, dev: bool, buttons: &[&str], hover: bool
             if m.category() == Category::Arrows {
                 // Sous le titre « Fleches speciales », « Fleche » est sous-entendu.
                 let short = capitalized(m.name().strip_prefix("Fleche ").unwrap_or(m.name()));
-                arrow_card(m, &dev_mark(m.level(), short), on, r, hover);
+                arrow_card(m, &short, on, r, hover);
             } else {
-                let name = dev_mark(m.level(), m.name().to_string());
-                render::toggle(&name, m.description(), on, r.center(), r.w);
+                render::toggle(m.name(), m.description(), on, r.center(), r.w);
             }
         }
         Item::Button(i) => {
