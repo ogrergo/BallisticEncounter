@@ -125,18 +125,15 @@
     window.addEventListener("load", function () {
         document.body.appendChild(input);
         var canvas = document.getElementById("glcanvas");
-        // Fin d'un toucher : un geste de l'utilisateur, seul moment où le
-        // navigateur accepte d'ouvrir le clavier ou de passer en plein écran.
+        // Fin d'un toucher sur le jeu : un geste de l'utilisateur, seul
+        // moment où le navigateur accepte de passer en plein écran. Le
+        // clavier ne s'ouvre jamais tout seul : il faut toucher le champ de
+        // texte lui-même (le vrai champ invisible posé dessus). Toucher
+        // ailleurs le range.
         canvas.addEventListener("touchend", function () {
             touched = true;
-            if (field) {
-                // Le champ vient d'apparaître sous le doigt (« Rejoindre un
-                // salon ») : on essaie d'ouvrir le clavier tout de suite.
-                input.focus({ preventScroll: true });
-            } else {
-                input.blur();
-                fullscreen();
-            }
+            input.blur();
+            fullscreen();
         });
         // Bloque le zoom à deux doigts de Safari.
         document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
