@@ -104,12 +104,27 @@
         }
     });
 
-    // --- Plein écran -----------------------------------------------------
+    // --- Plein écran et écran allumé ------------------------------------
+    // Le navigateur n'accepte d'entrer en plein écran que pendant un geste
+    // de l'utilisateur (fin d'un toucher bref). On le redemande donc à
+    // chaque toucher tant qu'on n'y est pas (retour d'une autre appli,
+    // geste retour...). En partie, presque tous les gestes sont des glissés
+    // (visée), qui ne comptent pas : chaque toucher bref doit rattraper.
     var touched = false;
-    function fullscreen() {
+    // Android affiche la barre du haut (heure, batterie) avec le clavier et
+    // la laisse souvent affichée après, alors que la page est toujours en
+    // plein écran. Pour la cacher de nouveau : sortir du plein écran et y
+    // rentrer, au toucher suivant.
+    var keyboardUsed = false;
+
+    function isFullscreen() {
+        return !!(document.fullscreenElement || document.webkitFullscreenElement);
+    }
+
+    function enter() {
         var el = document.documentElement;
         var request = el.requestFullscreen || el.webkitRequestFullscreen;
-        if (!request || document.fullscreenElement || document.webkitFullscreenElement) return;
+        if (!request) return;
         try {
             var p = request.call(el, { navigationUI: "hide" });
             if (p && p.then) {
@@ -121,6 +136,38 @@
             }
         } catch (e) {}
     }
+
+    function fullscreen() {
+        if (!isFullscreen()) {
+            enter();
+        } else if (keyboardUsed && document.activeElement !== input) {
+            keyboardUsed = false;
+            var exit = document.exitFullscreen || document.webkitExitFullscreen;
+            if (!exit) return;
+            try {
+                var p = exit.call(document);
+                if (p && p.then) p.then(enter).catch(function () {});
+                else enter();
+            } catch (e) {}
+        }
+    }
+
+    // Garde l'écran allumé pendant le jeu (sinon il s'éteint pendant qu'on
+    // attend l'adversaire). Le verrou tombe quand la page est cachée : on le
+    // reprend au retour et à chaque toucher.
+    var wakeLock = null;
+    function keepAwake() {
+        if (wakeLock || !navigator.wakeLock || document.visibilityState !== "visible") return;
+        wakeLock = true;
+        navigator.wakeLock.request("screen").then(function (lock) {
+            wakeLock = lock;
+            lock.addEventListener("release", function () { wakeLock = null; });
+        }).catch(function () { wakeLock = null; });
+    }
+    document.addEventListener("visibilitychange", function () {
+        if (touched) keepAwake();
+    });
+    input.addEventListener("focus", function () { keyboardUsed = true; });
 
     window.addEventListener("load", function () {
         document.body.appendChild(input);
@@ -134,6 +181,7 @@
             touched = true;
             input.blur();
             fullscreen();
+            keepAwake();
         });
         // Bloque le zoom à deux doigts de Safari.
         document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
