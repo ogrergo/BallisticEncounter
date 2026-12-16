@@ -5,7 +5,6 @@
 
 mod aim;
 mod backdrop;
-mod dev;
 mod duel;
 mod flight;
 mod lobby;
@@ -114,21 +113,15 @@ impl App {
                         backdrop: Self::take_backdrop(backdrop),
                     };
                 } else if render::button("Contre l'IA", c + vec2(0.0, 76.0), 320.0) {
-                    if dev::enabled() {
-                        let mut backdrop = Self::take_backdrop(backdrop);
-                        self.ai_rules
-                            .map_seed
-                            .get_or_insert_with(setup::new_map_seed);
-                        backdrop.show(&self.ai_rules, 2);
-                        self.screen = Screen::AiSetup {
-                            backdrop,
-                            picker: picker::Picker::new(),
-                        };
-                    } else {
-                        let seed = self.seed();
-                        self.screen =
-                            Screen::Duel(Box::new(Duel::vs_ai(seed, Rules::default(), view)));
-                    }
+                    let mut backdrop = Self::take_backdrop(backdrop);
+                    self.ai_rules
+                        .map_seed
+                        .get_or_insert_with(setup::new_map_seed);
+                    backdrop.show(&self.ai_rules, 2);
+                    self.screen = Screen::AiSetup {
+                        backdrop,
+                        picker: picker::Picker::new(),
+                    };
                 } else if render::button("Entrainement", c + vec2(0.0, 152.0), 320.0) {
                     let seed = self.seed();
                     self.screen = Screen::Training(Box::new(Training::new(seed, view)));

@@ -25,7 +25,7 @@ pub use game::{Match, Phase};
 pub use geom::{Aabb, Obb, Vec2};
 pub use maps::{MapKind, CUBE_HEIGHT, CUBE_WALL};
 pub use rng::Rng;
-pub use rules::{Category, Level, Mechanic, Rules};
+pub use rules::{Category, Mechanic, Rules};
 pub use terrain::Terrain;
 pub use world::{
     min_archer_gap, Archer, Arrow, ArrowKind, ArrowState, Balloon, BowPose, Event, Material,

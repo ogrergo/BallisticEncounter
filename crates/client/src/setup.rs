@@ -1,5 +1,4 @@
-//! Salon local avant une partie contre l'IA, en mode développeur : on choisit
-//! la carte et on coche les mécaniques à essayer, sans serveur. Mêmes
+//! Salon local avant une partie contre l'IA : on choisit la carte et on coche les mécaniques à essayer, sans serveur. Mêmes
 //! sélecteurs que le salon en ligne.
 
 use crate::picker::{Action, Picker};
@@ -28,18 +27,8 @@ pub fn draw(rules: &mut Rules, picker: &mut Picker) -> SetupOutcome {
     }
     let h = screen_height();
     let top = h * 0.07;
-    render::centered_text(
-        "Contre l'IA - mode developpeur, * = en essai",
-        top,
-        34.0,
-        render::INK,
-    );
-    let (action, _) = picker.draw(
-        rules,
-        crate::dev::enabled(),
-        top + 30.0,
-        &["Jouer", "Retour"],
-    );
+    render::centered_text("Contre l'IA", top, 34.0, render::INK);
+    let (action, _) = picker.draw(rules, top + 30.0, &["Jouer", "Retour"]);
     match action {
         Some(Action::Map(map)) => rules.map = map,
         Some(Action::NewMap) => rules.map_seed = Some(new_map_seed()),

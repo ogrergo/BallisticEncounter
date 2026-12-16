@@ -3,11 +3,8 @@
 //! Le type de carte est dans la [`Config`](crate::Config) du match : le
 //! serveur et les clients génèrent la même carte depuis la graine de la
 //! manche. Pour en ajouter un : une variante dans [`MapKind`] (et dans
-//! [`MapKind::ALL`]), son texte, son [`Level`] (un nouveau commence en
-//! [`Level::Dev`]) et sa génération dans `World::duel` / `Terrain::generate` (ou `bodies::layout`
+//! [`MapKind::ALL`]), son texte et sa génération dans `World::duel` / `Terrain::generate` (ou `bodies::layout`
 //! pour une carte sans sol continu).
-
-use crate::Level;
 
 /// Forme de la carte d'une manche.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -82,38 +79,6 @@ impl MapKind {
         }
     }
 
-    /// Pour tout le monde, ou en essai (mode développeur).
-    ///
-    /// Pour valider une carte, la passer en [`Level::Public`] ici.
-    pub fn level(self) -> Level {
-        match self {
-            MapKind::Hills => Level::Public,
-            MapKind::Mountain
-            | MapKind::Cube
-            | MapKind::Planets
-            | MapKind::BigPlanet
-            | MapKind::Islands => Level::Dev,
-        }
-    }
-
-    /// Carte proposée dans le salon : toutes en mode développeur, sinon les
-    /// validées, plus `current` (choisie par un joueur en mode développeur).
-    pub fn shown(self, dev: bool, current: MapKind) -> bool {
-        dev || self.level() == Level::Public || self == current
-    }
-
-    /// Carte suivante (`step` = 1) ou précédente (`step` = -1) parmi celles
-    /// que le salon montre, en boucle.
-    pub fn cycle(self, step: i32, dev: bool) -> MapKind {
-        let shown: Vec<MapKind> = Self::ALL
-            .into_iter()
-            .filter(|m| m.shown(dev, self))
-            .collect();
-        let i = shown.iter().position(|&m| m == self).unwrap_or(0) as i32;
-        let n = shown.len() as i32;
-        shown[(i + step).rem_euclid(n) as usize]
-    }
-
     /// Place dans [`MapKind::ALL`].
     pub fn index(self) -> usize {
         Self::ALL.iter().position(|&m| m == self).unwrap_or(0)
@@ -138,16 +103,5 @@ mod tests {
             assert_eq!(MapKind::ALL[m.index()], m);
         }
         assert_eq!(MapKind::from_id("inconnue"), None);
-    }
-
-    #[test]
-    fn cycle_wraps_over_the_shown_maps() {
-        assert_eq!(MapKind::Hills.cycle(1, true), MapKind::Mountain);
-        assert_eq!(MapKind::Hills.cycle(-1, true), MapKind::Islands);
-        assert_eq!(MapKind::Islands.cycle(1, true), MapKind::Hills);
-        // Sans le mode développeur, seules les cartes validées défilent.
-        assert_eq!(MapKind::Hills.cycle(1, false), MapKind::Hills);
-        // Une carte en essai choisie par un autre reste dans la boucle.
-        assert_eq!(MapKind::Cube.cycle(1, false), MapKind::Hills);
     }
 }

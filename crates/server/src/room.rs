@@ -125,8 +125,6 @@ struct Room {
     rules: Rules,
     /// Pseudo choisi à chaque place (vide = « Joueur N »).
     names: [String; MAX_PLAYERS],
-    /// Places en mode développeur (voir `ClientMsg::SetDev`).
-    dev: [bool; MAX_PLAYERS],
     /// Places prêtes à lancer le match (salon seulement).
     ready: [bool; MAX_PLAYERS],
     /// Prochaine échéance (fin du chrono, fin de l'affichage, attente trop longue).
@@ -148,7 +146,6 @@ impl Room {
             rematch: Vec::new(),
             rules: Rules::default().with_map_seed(Some(new_map_seed())),
             names: Default::default(),
-            dev: [false; MAX_PLAYERS],
             ready: [false; MAX_PLAYERS],
             deadline,
         }
@@ -217,7 +214,6 @@ impl Room {
         let present = self.present();
         let ready: Vec<bool> = present.iter().map(|&s| self.ready[s]).collect();
         let names: Vec<String> = present.iter().map(|&s| self.name(s)).collect();
-        let dev = present.iter().any(|&s| self.dev[s]);
         for (you, &slot) in present.iter().enumerate() {
             self.send_slot(
                 slot,
@@ -229,7 +225,6 @@ impl Room {
                     map: self.rules.map.id().to_string(),
                     names: names.clone(),
                     map_seed: self.rules.map_seed,
-                    dev,
                 },
             );
         }
@@ -251,7 +246,6 @@ impl Room {
                 };
                 self.slots[slot] = Some(out);
                 self.names[slot].clear();
-                self.dev[slot] = false;
                 let _ = reply.send(Ok(slot));
                 // Plus d'expiration : les joueurs règlent le salon.
                 self.deadline = None;
@@ -285,10 +279,6 @@ impl Room {
                 }
                 (Stage::Waiting, ClientMsg::SetName { name }) => {
                     self.names[slot] = ballistic_proto::clean_name(&name);
-                    self.send_room();
-                }
-                (Stage::Waiting, ClientMsg::SetDev { on }) => {
-                    self.dev[slot] = on;
                     self.send_room();
                 }
                 (Stage::Waiting, ClientMsg::Ready { ready }) if self.present().len() >= 2 => {
