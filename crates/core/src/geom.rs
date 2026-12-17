@@ -112,6 +112,23 @@ impl Aabb {
         self.min.lerp(self.max, 0.5)
     }
 
+    /// Ramène `p` dans la boîte comme sur un tore : ce qui sort à droite
+    /// revient à gauche, ce qui sort en haut revient en bas (et inversement).
+    pub fn wrap(&self, p: Vec2) -> Vec2 {
+        let wrap1 = |v: f32, lo: f32, hi: f32| {
+            let size = hi - lo;
+            if v < lo || v >= hi {
+                lo + (v - lo).rem_euclid(size)
+            } else {
+                v
+            }
+        };
+        Vec2::new(
+            wrap1(p.x, self.min.x, self.max.x),
+            wrap1(p.y, self.min.y, self.max.y),
+        )
+    }
+
     /// Distance du point `p` à la boîte (0 dedans).
     pub fn distance(&self, p: Vec2) -> f32 {
         let q = Vec2::new(

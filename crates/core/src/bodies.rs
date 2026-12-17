@@ -207,6 +207,9 @@ pub struct Layout {
     /// sort est perdue. `None` : seule `bounds` compte.
     pub view: Option<Aabb>,
     pub max_flight: Option<f32>,
+    /// Boîte dont les bords se rejoignent (carte Boucle) : une flèche qui en
+    /// sort d'un côté revient par le côté opposé.
+    pub wrap: Option<Aabb>,
 }
 
 /// Carte de corps solides pour `cfg.map`, ou `None` pour les cartes à sol.
@@ -216,8 +219,11 @@ pub fn layout(seed: u64, cfg: &Config) -> Option<Layout> {
         MapKind::Planets => Some(planets(&mut rng, cfg)),
         MapKind::BigPlanet => Some(big_planet(&mut rng, cfg)),
         MapKind::Islands => Some(islands(&mut rng, cfg)),
+        MapKind::Loop => Some(loop_islands(&mut rng, cfg)),
         // `Random` est déjà remplacé par un vrai type dans `World::duel`.
-        MapKind::Hills | MapKind::Mountain | MapKind::Cube | MapKind::Random => None,
+        MapKind::Hills | MapKind::Mountain | MapKind::Cube | MapKind::Cave | MapKind::Random => {
+            None
+        }
     }
 }
 
@@ -329,6 +335,7 @@ fn planets(rng: &mut Rng, cfg: &Config) -> Layout {
         spots,
         bounds,
         max_flight: Some(MAX_FLIGHT),
+        wrap: None,
     }
 }
 
@@ -356,6 +363,7 @@ fn big_planet(rng: &mut Rng, cfg: &Config) -> Layout {
         gravity: Gravity::Planets,
         spots,
         max_flight: Some(MAX_FLIGHT),
+        wrap: None,
     }
 }
 
@@ -412,7 +420,37 @@ fn islands(rng: &mut Rng, cfg: &Config) -> Layout {
         bounds,
         view: None,
         max_flight: None,
+        wrap: None,
     }
+}
+
+/// Marge de la boîte de la carte Boucle à gauche et à droite des îlots (m) :
+/// faire le tour par le bord est souvent plus court que le tir direct.
+pub const LOOP_SIDE_MARGIN: f32 = 10.0;
+/// Durée de vol au plus sur la carte Boucle (s) : une flèche ratée retombe
+/// sans fin par le haut, de plus en plus vite.
+pub const LOOP_MAX_FLIGHT: f32 = 10.0;
+
+/// Boucle : les îlots de la carte Îles flottantes, dans une boîte dont les
+/// bords se rejoignent. Ce qui tombe sous les îlots retombe d'en haut, ce
+/// qui sort sur le côté revient par l'autre : on peut toucher « par
+/// l'autre côté ».
+fn loop_islands(rng: &mut Rng, cfg: &Config) -> Layout {
+    let mut layout = islands(rng, cfg);
+    let all = union(&layout.bodies);
+    let heads = layout
+        .spots
+        .iter()
+        .map(|&(p, _)| p.y + cfg.archer_height)
+        .fold(all.max.y, f32::max);
+    let wrap = Aabb {
+        min: Vec2::new(all.min.x - LOOP_SIDE_MARGIN, all.min.y - 6.0),
+        max: Vec2::new(all.max.x + LOOP_SIDE_MARGIN, heads + 10.0),
+    };
+    layout.bounds = wrap;
+    layout.wrap = Some(wrap);
+    layout.max_flight = Some(LOOP_MAX_FLIGHT);
+    layout
 }
 
 #[cfg(test)]

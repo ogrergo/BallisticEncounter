@@ -145,7 +145,12 @@ impl Training {
             render::trail(trail, px);
         }
         render::target(world, self.debug);
-        render::arrows(&self.flight.displayed_arrows(&self.cfg), &self.cfg, px);
+        render::arrows(
+            &self.flight.displayed_arrows(&self.cfg),
+            &self.cfg,
+            None,
+            px,
+        );
         let shot = match self.phase {
             Phase::Aiming => self.aim.current(),
             _ => None,

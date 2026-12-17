@@ -26,30 +26,41 @@ pub enum MapKind {
     BigPlanet,
     /// Des îlots en l'air, sans sol dessous.
     Islands,
+    /// Des îlots dans une boîte dont les bords se rejoignent : ce qui sort
+    /// à gauche revient par la droite, ce qui sort en haut revient par le
+    /// bas (et inversement).
+    Loop,
+    /// Des collines sous un plafond rocheux irrégulier, avec des
+    /// stalactites où les flèches se plantent.
+    Cave,
     /// Un autre type tiré au sort à chaque manche (voir [`MapKind::pick`]).
     Random,
 }
 
 impl MapKind {
     /// Tous les types, dans l'ordre du salon (les flèches gauche / droite).
-    pub const ALL: [MapKind; 7] = [
+    pub const ALL: [MapKind; 9] = [
         MapKind::Hills,
         MapKind::Mountain,
         MapKind::Cube,
         MapKind::Planets,
         MapKind::BigPlanet,
         MapKind::Islands,
+        MapKind::Loop,
+        MapKind::Cave,
         MapKind::Random,
     ];
 
     /// Les types qu'on peut tirer au sort : tous sauf [`MapKind::Random`].
-    pub const PLAYABLE: [MapKind; 6] = [
+    pub const PLAYABLE: [MapKind; 8] = [
         MapKind::Hills,
         MapKind::Mountain,
         MapKind::Cube,
         MapKind::Planets,
         MapKind::BigPlanet,
         MapKind::Islands,
+        MapKind::Loop,
+        MapKind::Cave,
     ];
 
     /// Identifiant stable, utilisé sur le réseau.
@@ -61,6 +72,8 @@ impl MapKind {
             MapKind::Planets => "planets",
             MapKind::BigPlanet => "big_planet",
             MapKind::Islands => "islands",
+            MapKind::Loop => "loop",
+            MapKind::Cave => "cave",
             MapKind::Random => "random",
         }
     }
@@ -78,6 +91,8 @@ impl MapKind {
             MapKind::Planets => "Planetes",
             MapKind::BigPlanet => "Grosse planete",
             MapKind::Islands => "Iles flottantes",
+            MapKind::Loop => "Boucle",
+            MapKind::Cave => "Grotte",
             MapKind::Random => "Aleatoire",
         }
     }
@@ -91,6 +106,8 @@ impl MapKind {
             MapKind::Planets => "Chaque planete attire les fleches, parfois en orbite",
             MapKind::BigPlanet => "Face a face aux antipodes : fais le tour",
             MapKind::Islands => "Des ilots en l'air : rien dessous, gare au vide",
+            MapKind::Loop => "Pas de bord : sors a gauche, reviens par la droite",
+            MapKind::Cave => "Un plafond a stalactites : les fleches s'y plantent",
             MapKind::Random => "Une autre carte au hasard a chaque manche",
         }
     }
