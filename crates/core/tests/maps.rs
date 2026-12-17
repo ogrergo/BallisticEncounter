@@ -143,12 +143,18 @@ fn a_match_can_be_played_on_every_map() {
     }
 }
 
-const NEW_MAPS: [MapKind; 3] = [MapKind::Planets, MapKind::BigPlanet, MapKind::Islands];
+/// Cartes de corps solides (sans sol continu).
+const NEW_MAPS: [MapKind; 4] = [
+    MapKind::Planets,
+    MapKind::BigPlanet,
+    MapKind::Islands,
+    MapKind::Loop,
+];
 
 #[test]
 fn the_ai_can_hit_on_the_new_maps() {
     use ballistic_core::best_shot;
-    for map in NEW_MAPS {
+    for map in NEW_MAPS.into_iter().chain([MapKind::Cave]) {
         let cfg = cfg_for(map, 2);
         let n = 20u64;
         let hits = (0..n)
@@ -335,4 +341,131 @@ fn random_map_changes_kind_every_round_and_replays_the_same() {
     // Même graine de match : mêmes cartes (serveur et clients d'accord).
     assert_eq!(a, maps(5));
     assert_ne!(a, maps(6));
+}
+
+#[test]
+fn arrows_come_back_from_the_other_side_on_the_loop() {
+    let cfg = cfg_for(MapKind::Loop, 2);
+    for seed in 0..20 {
+        let start = World::duel(seed, &cfg);
+        let wrap = start.wrap.expect("la boucle a une boîte");
+        // Les îlots restent loin des bords de la boîte.
+        for b in &start.bodies {
+            let bb = b.bounds();
+            assert!(bb.min.x > wrap.min.x + 5.0 && bb.max.x < wrap.max.x - 5.0);
+            assert!(bb.min.y > wrap.min.y + 3.0 && bb.max.y < wrap.max.y - 3.0);
+        }
+        // Tir à plat vers la gauche depuis l'archer de gauche : la flèche
+        // sort à gauche et revient par la droite.
+        let left = if start.archers[0].pos.x < start.archers[1].pos.x {
+            0
+        } else {
+            1
+        };
+        let mut w = start.clone();
+        w.fire(
+            left,
+            Shot {
+                angle: 3.0,
+                power: 1.0,
+            },
+            &cfg,
+        );
+        let (mut went_right, mut steps) = (false, 0);
+        while !w.is_idle() && steps < 600 {
+            let before = w.arrows[0].pos;
+            w.step(&cfg);
+            let after = w.arrows[0].pos;
+            assert!(wrap.contains(after) || w.arrows[0].state == ArrowState::Gone);
+            if after.x - before.x > (wrap.max.x - wrap.min.x) / 2.0 {
+                went_right = true;
+            }
+            steps += 1;
+        }
+        assert!(went_right, "graine {seed}");
+    }
+}
+
+#[test]
+fn a_missed_arrow_falls_back_from_the_top_of_the_loop() {
+    let cfg = cfg_for(MapKind::Loop, 2);
+    let mut w = World::duel(4, &cfg);
+    let wrap = w.wrap.unwrap();
+    w.fire(
+        0,
+        Shot {
+            angle: 1.55,
+            power: 1.0,
+        },
+        &cfg,
+    );
+    let mut wrapped = false;
+    let mut prev = w.arrows[0].pos;
+    for _ in 0..(12.0 / cfg.dt) as usize {
+        if w.is_idle() {
+            break;
+        }
+        w.step(&cfg);
+        let p = w.arrows[0].pos;
+        if (p.y - prev.y).abs() > (wrap.max.y - wrap.min.y) / 2.0 {
+            wrapped = true;
+        }
+        prev = p;
+    }
+    assert!(wrapped);
+    // Le garde-fou de durée de vol finit toujours le tour.
+    assert!(w.is_idle());
+}
+
+#[test]
+fn the_cave_ceiling_hangs_above_everyone() {
+    for players in 2..=4 {
+        let cfg = cfg_for(MapKind::Cave, players);
+        for seed in 0..50 {
+            let w = World::duel(seed, &cfg);
+            let c = w.ceiling.as_ref().expect("la grotte a un plafond");
+            for p in &c.points {
+                let clear = p.y - w.terrain.height_at(p.x);
+                assert!(clear >= 9.9, "graine {seed} : {clear} m en {}", p.x);
+            }
+            for a in &w.archers {
+                assert!(c.height_at(a.pos.x) - a.pos.y >= 13.9, "graine {seed}");
+            }
+            for b in &w.balloons {
+                assert!(b.pos.y + b.radius < c.height_at(b.pos.x), "graine {seed}");
+            }
+            // Des stalactites : le plafond descend nettement par endroits.
+            let top = c.points.iter().map(|p| p.y).fold(f32::MIN, f32::max);
+            let low = c.points.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+            assert!(top - low > 3.0, "graine {seed}");
+        }
+    }
+    assert!(World::duel(1, &cfg_for(MapKind::Hills, 2))
+        .ceiling
+        .is_none());
+}
+
+#[test]
+fn arrows_stick_in_the_cave_ceiling() {
+    let cfg = cfg_for(MapKind::Cave, 2);
+    for seed in 0..20 {
+        let mut w = World::duel(seed, &cfg);
+        w.fire(
+            0,
+            Shot {
+                angle: 1.45,
+                power: 1.0,
+            },
+            &cfg,
+        );
+        run(&mut w, &cfg);
+        let a = w.arrows[0];
+        let c = w.ceiling.as_ref().unwrap();
+        assert_eq!(a.state, ArrowState::Stuck, "graine {seed}");
+        assert!(
+            (a.pos.y - c.height_at(a.pos.x)).abs() < 0.3,
+            "graine {seed}"
+        );
+        assert!(a.angle.sin() > 0.5, "pointe vers le haut");
+    }
 }

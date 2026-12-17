@@ -527,6 +527,12 @@ pub struct World {
     /// Durée de vol au plus (pas) : garde-fou pour qu'une orbite stable
     /// n'empêche pas le tour de finir.
     pub max_flight: Option<u32>,
+    /// Boîte dont les bords se rejoignent (carte Boucle) : une flèche qui en
+    /// sort par un côté revient par le côté opposé.
+    pub wrap: Option<Aabb>,
+    /// Plafond rocheux de la grotte (polyligne, comme le sol) : les flèches
+    /// s'y plantent.
+    pub ceiling: Option<Terrain>,
 }
 
 impl World {
@@ -608,6 +614,10 @@ impl World {
         if cfg.map == MapKind::Cube {
             world.obstacles.extend(cube_walls(cfg));
         }
+        if cfg.map == MapKind::Cave {
+            let mut rng = Rng::new(map_seed ^ 0x0CA7_E5CA);
+            world.ceiling = Some(Terrain::cave_ceiling(&mut rng, cfg, &world.terrain, &xs));
+        }
         world.decorate(map_seed, cfg);
         world.map = cfg.map;
         world
@@ -635,6 +645,7 @@ impl World {
         world.view = layout.view;
         world.old_flight = libm::roundf(bodies::OLD_FLIGHT / cfg.dt) as u32;
         world.max_flight = layout.max_flight.map(|s| libm::roundf(s / cfg.dt) as u32);
+        world.wrap = layout.wrap;
         world.face_each_other();
         world.decorate(map_seed, cfg);
         world
@@ -702,6 +713,8 @@ impl World {
             view: None,
             old_flight: 0,
             max_flight: None,
+            wrap: None,
+            ceiling: None,
         }
     }
 
@@ -837,7 +850,14 @@ impl World {
         }
         let (lo, hi) = self.middle(8.0);
         let x = rng.range(lo, hi);
-        let y = self.terrain.height_at(x) + rng.range(9.0, 18.0);
+        let mut y = self.terrain.height_at(x) + rng.range(9.0, 18.0);
+        if let Some(c) = &self.ceiling {
+            // Sous le plafond de la grotte (et ses stalactites).
+            let top = (-2..=2)
+                .map(|k| c.height_at(x + k as f32 * BALLOON_RADIUS))
+                .fold(f32::INFINITY, f32::min);
+            y = y.min(top - BALLOON_RADIUS - 1.0);
+        }
         self.balloons.push(Balloon {
             pos: Vec2::new(x, y),
             radius: BALLOON_RADIUS,
@@ -1314,7 +1334,9 @@ impl World {
                 // Un empennage parti de sous le sol en ressort sans s'y coucher.
                 if !self.underground(tail0) {
                     if let Some((t, n)) = self.ground_hit(tail0, tail1) {
-                        consider((t, tail0.lerp(tail1, t), n, true));
+                        // Contre le plafond de la grotte, elle rebondit
+                        // comme sur la pierre au lieu de s'y coucher.
+                        consider((t, tail0.lerp(tail1, t), n, n.y >= 0.0));
                     }
                 }
                 if let Some((t, n)) = self.tail_obstacle_hit(tail0, tail1) {
@@ -1387,8 +1409,19 @@ impl World {
                     }
                     if falling && matches!(hit, Hit::Ground(_)) && !old.tip_first(vel, cfg) {
                         // La pointe touche le sol sans arriver dans l'axe :
-                        // la flèche se couche au lieu de se planter.
+                        // la flèche se couche au lieu de se planter. Contre
+                        // le plafond de la grotte, elle repart comme sur la
+                        // pierre.
                         if let Hit::Ground(n) = hit {
+                            if n.y < 0.0 {
+                                let angle = old.angle + old.spin * cfg.dt * t;
+                                if self.knock(i, vel, at, angle, at, n, cfg) {
+                                    events.push(Event::Knock { arrow: i, at });
+                                } else {
+                                    events.push(Event::HitGround { arrow: i, at });
+                                }
+                                continue;
+                            }
                             self.lay_flat(i, at, n, cfg);
                             events.push(Event::HitGround { arrow: i, at });
                             continue;
@@ -1447,7 +1480,10 @@ impl World {
                     let max_flight = self.max_flight;
                     let bounds = self.bounds;
                     let (view, old_flight) = (self.view, self.old_flight);
+                    let wrap = self.wrap;
                     let arrow = &mut self.arrows[i];
+                    // Carte Boucle : sortie d'un côté, retour par l'autre.
+                    let new_pos = wrap.map_or(new_pos, |w| w.wrap(new_pos));
                     arrow.pos = new_pos;
                     arrow.vel = vel;
                     if !falling {
@@ -1489,14 +1525,26 @@ impl World {
     /// celles plantées dans le décor sont arrachées et retombent en tournoyant.
     fn apply_kicks(&mut self, kicks: &[(usize, Vec2)]) {
         for &(j, dv) in kicks {
+            // Plantée dans le plafond de la grotte : elle en sort par le bas.
+            let p = self.arrows[j].pos;
+            let up = if self
+                .ceiling
+                .as_ref()
+                .is_some_and(|c| p.y > c.height_at(p.x) - 0.2)
+            {
+                -1.0
+            } else {
+                1.0
+            };
             let arrow = &mut self.arrows[j];
             match arrow.state {
                 ArrowState::Flying | ArrowState::Falling => arrow.vel += dv,
                 ArrowState::Stuck if arrow.in_archer.is_none() => {
-                    // Toujours un peu vers le haut, pour sortir du sol.
+                    // Toujours un peu vers le haut, pour sortir du sol (vers
+                    // le bas pour sortir du plafond).
                     let speed = dv.length();
-                    let dv = Vec2::new(dv.x, dv.y.max(0.5 * speed));
-                    arrow.pos += Vec2::new(0.0, 0.05);
+                    let dv = Vec2::new(dv.x, up * (up * dv.y).max(0.5 * speed));
+                    arrow.pos += Vec2::new(0.0, 0.05 * up);
                     arrow.vel = dv;
                     arrow.spin = if dv.x >= 0.0 { -BLAST_SPIN } else { BLAST_SPIN };
                     arrow.state = ArrowState::Falling;
@@ -1719,13 +1767,32 @@ impl World {
             .segments_between(p0.x.min(p1.x), p0.x.max(p1.x))
             .filter_map(|(a, b)| segment_segment(p0, p1, a, b).map(|t| (t, ground_normal(a, b))))
             .chain(self.bodies.iter().filter_map(|b| b.hit(p0, p1)))
+            .chain(self.ceiling_hits(p0, p1))
             .reduce(|x, y| if y.0 < x.0 { y } else { x })
+    }
+
+    /// Points (entre 0 et 1) où le segment [p0, p1] croise le plafond de la
+    /// grotte, avec sa normale tournée vers le bas.
+    fn ceiling_hits(&self, p0: Vec2, p1: Vec2) -> impl Iterator<Item = (f32, Vec2)> + '_ {
+        self.ceiling.iter().flat_map(move |c| {
+            c.segments_between(p0.x.min(p1.x), p0.x.max(p1.x))
+                .filter_map(move |(a, b)| {
+                    segment_segment(p0, p1, a, b).map(|t| (t, -ground_normal(a, b)))
+                })
+        })
+    }
+
+    /// Vrai si `p` est dans la roche du plafond de la grotte.
+    fn in_ceiling(&self, p: Vec2) -> bool {
+        self.ceiling
+            .as_ref()
+            .is_some_and(|c| p.y > c.height_at(p.x))
     }
 
     /// Vrai si `p` est sous le sol ou dans un corps solide.
     fn underground(&self, p: Vec2) -> bool {
         if self.bodies.is_empty() {
-            p.y < self.terrain.height_at(p.x)
+            p.y < self.terrain.height_at(p.x) || self.in_ceiling(p)
         } else {
             self.bodies.iter().any(|b| b.contains(p))
         }
@@ -1771,7 +1838,8 @@ impl World {
         let arrow = self.arrows[i];
         let bouncy = arrow.kind == ArrowKind::Bouncy;
         let normal = match hit {
-            Hit::Ground(n) if bouncy || self.on_rock(at.x) => n,
+            // La roche est au sol : pas sur le plafond de la grotte.
+            Hit::Ground(n) if bouncy || (n.y > 0.0 && self.on_rock(at.x)) => n,
             Hit::Obstacle(n, look) if look.material() == Material::Elastic => n,
             Hit::Arrow(_, n) | Hit::Obstacle(n, _) if bouncy => n,
             _ => return false,
@@ -1921,6 +1989,9 @@ impl World {
             if let Some(t) = segment_segment(p0, p1, a, b) {
                 consider(t, Hit::Ground(ground_normal(a, b)));
             }
+        }
+        for (t, n) in self.ceiling_hits(p0, p1) {
+            consider(t, Hit::Ground(n));
         }
         for body in &self.bodies {
             if let Some((t, n)) = body.hit(p0, p1) {

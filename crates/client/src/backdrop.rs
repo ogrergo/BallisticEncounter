@@ -54,6 +54,7 @@ impl Scene {
         let px = view.width / sw.max(1.0);
         render::ground(&self.world, px);
         render::extras(&self.world, px);
+        render::wrap_frame(&self.world, px);
         for (i, archer) in self.world.archers.iter().enumerate() {
             let color = if i < self.present {
                 render::player_color(i)
