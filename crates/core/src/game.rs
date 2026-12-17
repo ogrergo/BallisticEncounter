@@ -135,11 +135,14 @@ impl Match {
             self.turn = 0;
             // La carte choisie dans le salon ne sert qu'à la première manche :
             // ensuite, une nouvelle carte à chaque manche.
+            // En carte aléatoire, un autre type que celui de la manche d'avant.
+            let seed = round_seed(self.seed, self.round);
             let fresh = Config {
                 map_seed: None,
+                map: cfg.map.pick(seed, Some(self.world.map)),
                 ..cfg.clone()
             };
-            self.world = World::duel(round_seed(self.seed, self.round), &fresh);
+            self.world = World::duel(seed, &fresh);
             self.shots = vec![None; self.players()];
             self.prep_ticks = 0;
             self.phase = Phase::Preparing;

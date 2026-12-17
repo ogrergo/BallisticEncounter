@@ -26,11 +26,24 @@ pub enum MapKind {
     BigPlanet,
     /// Des îlots en l'air, sans sol dessous.
     Islands,
+    /// Un autre type tiré au sort à chaque manche (voir [`MapKind::pick`]).
+    Random,
 }
 
 impl MapKind {
     /// Tous les types, dans l'ordre du salon (les flèches gauche / droite).
-    pub const ALL: [MapKind; 6] = [
+    pub const ALL: [MapKind; 7] = [
+        MapKind::Hills,
+        MapKind::Mountain,
+        MapKind::Cube,
+        MapKind::Planets,
+        MapKind::BigPlanet,
+        MapKind::Islands,
+        MapKind::Random,
+    ];
+
+    /// Les types qu'on peut tirer au sort : tous sauf [`MapKind::Random`].
+    pub const PLAYABLE: [MapKind; 6] = [
         MapKind::Hills,
         MapKind::Mountain,
         MapKind::Cube,
@@ -48,6 +61,7 @@ impl MapKind {
             MapKind::Planets => "planets",
             MapKind::BigPlanet => "big_planet",
             MapKind::Islands => "islands",
+            MapKind::Random => "random",
         }
     }
 
@@ -64,6 +78,7 @@ impl MapKind {
             MapKind::Planets => "Planetes",
             MapKind::BigPlanet => "Grosse planete",
             MapKind::Islands => "Iles flottantes",
+            MapKind::Random => "Aleatoire",
         }
     }
 
@@ -76,7 +91,24 @@ impl MapKind {
             MapKind::Planets => "Chaque planete attire les fleches, parfois en orbite",
             MapKind::BigPlanet => "Face a face aux antipodes : fais le tour",
             MapKind::Islands => "Des ilots en l'air : rien dessous, gare au vide",
+            MapKind::Random => "Une autre carte au hasard a chaque manche",
         }
+    }
+
+    /// Le type joué pour une manche de graine `seed` : lui-même, ou pour
+    /// [`MapKind::Random`] un type tiré au sort, autre que `previous` (le
+    /// type de la manche d'avant). Même graine, même type : le serveur et
+    /// les clients tombent d'accord sans rien échanger de plus.
+    pub fn pick(self, seed: u64, previous: Option<MapKind>) -> MapKind {
+        if self != MapKind::Random {
+            return self;
+        }
+        let choices: Vec<MapKind> = Self::PLAYABLE
+            .into_iter()
+            .filter(|&m| Some(m) != previous)
+            .collect();
+        let mut rng = crate::Rng::new(seed ^ 0x6D61_705F_6B69_6E64);
+        choices[(rng.next_u64() % choices.len() as u64) as usize]
     }
 
     /// Place dans [`MapKind::ALL`].
@@ -103,5 +135,24 @@ mod tests {
             assert_eq!(MapKind::ALL[m.index()], m);
         }
         assert_eq!(MapKind::from_id("inconnue"), None);
+    }
+
+    #[test]
+    fn random_picks_every_playable_kind_and_never_repeats() {
+        let mut seen = Vec::new();
+        for seed in 0..200 {
+            let m = MapKind::Random.pick(seed, Some(MapKind::Cube));
+            assert_ne!(m, MapKind::Random);
+            assert_ne!(m, MapKind::Cube);
+            assert_eq!(m, MapKind::Random.pick(seed, Some(MapKind::Cube)));
+            if !seen.contains(&m) {
+                seen.push(m);
+            }
+        }
+        assert_eq!(seen.len(), MapKind::PLAYABLE.len() - 1);
+        assert_eq!(
+            MapKind::Planets.pick(3, Some(MapKind::Planets)),
+            MapKind::Planets
+        );
     }
 }

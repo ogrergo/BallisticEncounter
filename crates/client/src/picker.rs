@@ -152,10 +152,18 @@ impl Picker {
         // Sous les cartes : ce que fait la carte choisie.
         if let Some(chips) = rows.first() {
             let y = chips[0].rect.bottom() + 20.0;
-            let line = format!(
-                "{}  -  nouvelle carte a chaque manche",
-                rules.map.description()
-            );
+            let line = match (rules.map, rules.map_seed) {
+                // Le fond du salon est la 1re manche : on dit laquelle.
+                (MapKind::Random, Some(seed)) => format!(
+                    "{}  -  1re manche : {}",
+                    rules.map.description(),
+                    MapKind::Random.pick(seed, None).name()
+                ),
+                _ => format!(
+                    "{}  -  nouvelle carte a chaque manche",
+                    rules.map.description()
+                ),
+            };
             render::centered_text(&line, y, 18.0, render::QUIET);
         }
         let bottom = rows
