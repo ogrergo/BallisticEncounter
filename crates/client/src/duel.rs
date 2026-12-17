@@ -1151,8 +1151,13 @@ impl Duel {
     /// Mécaniques actives (en haut à gauche) et vent de la manche (en haut à droite).
     fn draw_mechanics(&self) {
         // La carte d'abord (sauf la carte par défaut), puis les mécaniques.
-        let map = self.cfg.map;
-        let map_line = (map != MapKind::default()).then(|| format!("Carte : {}", map.name()));
+        // La carte jouée : en aléatoire, celle tirée pour cette manche.
+        let map = self.flight.world.map;
+        let map_line = if self.cfg.map == MapKind::Random {
+            Some(format!("Carte : {} (aleatoire)", map.name()))
+        } else {
+            (map != MapKind::default()).then(|| format!("Carte : {}", map.name()))
+        };
         let rules = self.rules();
         let names = map_line
             .into_iter()

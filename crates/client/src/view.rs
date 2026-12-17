@@ -42,7 +42,7 @@ impl View {
             return Self::around_bodies(world, cfg);
         }
         // Le cube se voit en entier, murs compris.
-        let width = match cfg.map {
+        let width = match world.map {
             MapKind::Cube => (cfg.map_width + 2.0 * CUBE_WALL) * 1.04,
             _ => cfg.map_width * 1.05,
         };

@@ -306,3 +306,33 @@ fn a_blast_slides_archers_along_the_surface() {
         assert!(pushed > 5, "{map:?} : {pushed}");
     }
 }
+
+#[test]
+fn random_map_changes_kind_every_round_and_replays_the_same() {
+    let cfg = Rules::default()
+        .with_map(MapKind::Random)
+        .with_map_seed(Some(77))
+        .config_for(2);
+    let maps = |seed: u64| -> Vec<MapKind> {
+        let mut game = Match::new(seed, &cfg);
+        let mut maps = vec![game.world.map];
+        for _ in 0..12 {
+            game.phase = Phase::RoundOver { winner: None };
+            game.next_round(&cfg);
+            maps.push(game.world.map);
+        }
+        maps
+    };
+    let a = maps(5);
+    // La première manche est la carte montrée dans le salon.
+    assert_eq!(a[0], World::duel(123, &cfg).map);
+    assert!(a.iter().all(|&m| m != MapKind::Random));
+    assert!(a.windows(2).all(|w| w[0] != w[1]), "{a:?}");
+    let mut kinds = a.clone();
+    kinds.sort_by_key(|m| m.index());
+    kinds.dedup();
+    assert!(kinds.len() >= 4, "{a:?}");
+    // Même graine de match : mêmes cartes (serveur et clients d'accord).
+    assert_eq!(a, maps(5));
+    assert_ne!(a, maps(6));
+}

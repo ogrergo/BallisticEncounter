@@ -95,6 +95,7 @@ comment ça marche » plus bas).
 | Cube (boîte fermée) | Option du salon (tout le monde) | ✅ Implémenté | S | Sol plat, deux murs et un plafond à 22 m : les flèches y rebondissent (4 rebonds au plus), on ne peut plus tirer en cloche très haut. |
 | Grosse planète | Option du salon (tout le monde) | ✅ Implémenté | M | Remplace le monde carré (retiré : trop dur de se toucher). Une seule grosse planète (rayon 16 à 20 m, +3 m par joueur au-delà de 2), archers répartis tout autour ; en duel, aux antipodes (à 15° près). L'adversaire est caché par la planète : il faut faire tourner la flèche autour en se servant de la gravité (vitesse d'orbite ~20 m/s, libération ~29 m/s, sous les 35 m/s de l'arc). L'IA touche 20 fois sur 20. |
 | Carte « planètes » | Option du salon (tout le monde) | ✅ Implémenté | L | Chaque archer sur sa planète, plus 2 ou 3 petites planètes placées au hasard dans le champ, au-dessus ou en dessous (4 ou 5 planètes en tout en duel, une de plus par joueur au-delà de 2) ; chaque planète attire les flèches (en 1/r²). Une flèche lente retombe ou se met en orbite, une rapide s'échappe en se courbant. Une flèche reste tant qu'elle est en vue (vue de la carte élargie de 16 m) ; elle n'est perdue que si elle en sort après 6 s de vol, ou au bout de 60 s (garde-fou pour les orbites stables). Après 10 s de vol, l'animation accélère de plus en plus : une minute de vol s'affiche en moins de 15 s. |
+| Carte aléatoire | Option du salon (tout le monde) | ✅ Implémenté | S | Bouton « Aléatoire » avec les types de carte : chaque manche tire un autre type au hasard (jamais deux fois de suite le même), avec une nouvelle carte. La 1re manche est celle montrée en fond du salon (« Nouvelle carte » la retire). Le tirage vient de la graine du match : tous les joueurs ont la même carte sans rien échanger de plus. En jeu, en haut à gauche : « Carte : Cube (aleatoire) ». |
 | Terrain torique (sans bord) | À décider | 💡 Idée | M | Une flèche qui sort à droite réapparaît à gauche (et inversement), comme si le terrain était infini. |
 | Plateformes | À décider | 💡 Idée | M | Plateformes en l'air que les flèches ne peuvent pas traverser ; les archers peuvent être posés dessus. |
 | Canyon | À décider | 💡 Idée | S | Deux falaises séparées par un gouffre : une flèche trop courte tombe dans le vide. |
@@ -190,7 +191,8 @@ type de carte ; l'ancienne glisse de côté pendant que la nouvelle arrive.
 « Nouvelle carte » tire une autre carte du même type (nouvelle graine, gardée
 par le serveur) : c'est exactement la carte de la première manche (terrain,
 places des archers, roche, obstacles). Les manches suivantes ont chacune une
-nouvelle carte du même type. Tout le monde
+nouvelle carte du même type. Avec « Aléatoire », le type aussi change à
+chaque manche (tiré de la graine de la manche, différent du précédent). Tout le monde
 peut changer de carte, le serveur renvoie le choix à tous et annule les
 « prêt », comme pour les mécaniques. La revanche garde la carte (« Réglages »
 permet d'en changer).

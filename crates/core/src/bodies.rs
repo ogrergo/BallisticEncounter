@@ -216,7 +216,8 @@ pub fn layout(seed: u64, cfg: &Config) -> Option<Layout> {
         MapKind::Planets => Some(planets(&mut rng, cfg)),
         MapKind::BigPlanet => Some(big_planet(&mut rng, cfg)),
         MapKind::Islands => Some(islands(&mut rng, cfg)),
-        MapKind::Hills | MapKind::Mountain | MapKind::Cube => None,
+        // `Random` est déjà remplacé par un vrai type dans `World::duel`.
+        MapKind::Hills | MapKind::Mountain | MapKind::Cube | MapKind::Random => None,
     }
 }
 

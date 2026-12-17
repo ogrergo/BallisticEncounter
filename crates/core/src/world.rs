@@ -486,6 +486,9 @@ pub struct Volley {
 #[derive(Debug, Clone, PartialEq)]
 pub struct World {
     pub seed: u64,
+    /// Type de la carte jouée (jamais [`MapKind::Random`] en duel : le
+    /// tirage au sort est déjà fait).
+    pub map: MapKind,
     pub terrain: Terrain,
     pub archers: Vec<Archer>,
     /// Cible du mode Entraînement (absente en duel).
@@ -558,10 +561,22 @@ impl World {
     /// La carte (terrain, places, obstacles, roche) vient de `cfg.map_seed`
     /// quand le salon en a choisi une, sinon de `seed` ; le reste (vent,
     /// ballons, pouvoir des flèches) vient toujours de `seed`.
+    ///
+    /// Avec la carte [`MapKind::Random`], le type est tiré de la même graine
+    /// que la carte (voir [`MapKind::pick`]).
     pub fn duel(seed: u64, cfg: &Config) -> Self {
         let map_seed = cfg.map_seed.unwrap_or(seed);
+        if cfg.map == MapKind::Random {
+            let picked = Config {
+                map: MapKind::Random.pick(map_seed, None),
+                ..cfg.clone()
+            };
+            return Self::duel(seed, &picked);
+        }
         if let Some(layout) = bodies::layout(map_seed, cfg) {
-            return Self::on_bodies(seed, map_seed, layout, cfg);
+            let mut world = Self::on_bodies(seed, map_seed, layout, cfg);
+            world.map = cfg.map;
+            return world;
         }
         let mut rng = Rng::new(map_seed);
         let mut terrain = Terrain::generate(&mut rng, cfg);
@@ -594,6 +609,7 @@ impl World {
             world.obstacles.extend(cube_walls(cfg));
         }
         world.decorate(map_seed, cfg);
+        world.map = cfg.map;
         world
     }
 
@@ -665,6 +681,7 @@ impl World {
         let n = archers.len();
         Self {
             seed,
+            map: MapKind::default(),
             terrain,
             archers,
             target,
