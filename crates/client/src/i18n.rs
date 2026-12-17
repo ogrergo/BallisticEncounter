@@ -101,7 +101,6 @@ const DICT: &[(&str, &str)] = &[
     ("Roche", "Rock"),
     ("Obstacles", "Obstacles"),
     ("Deux fleches", "Two arrows"),
-    ("Fleche lourde", "Heavy arrow"),
     ("Fleche explosive", "Explosive arrow"),
     ("Fleche teleportation", "Teleport arrow"),
     ("Fleche rebondissante", "Bouncy arrow"),
@@ -120,7 +119,6 @@ const DICT: &[(&str, &str)] = &[
         "Une 2e fleche part 0,3 s apres",
         "A 2nd arrow flies 0.3 s later",
     ),
-    ("Plus lente, enleve 2 PV", "Slower, deals 2 HP"),
     (
         "Souffle qui repousse tout",
         "A blast that pushes everything",
@@ -132,11 +130,13 @@ const DICT: &[(&str, &str)] = &[
     ),
     ("Perce-les : fleche speciale", "Pop them: special arrow"),
     ("5 fleches tirees en cone", "5 arrows fired in a cone"),
-    ("Fait demi-tour et revient", "Turns around and comes back"),
+    (
+        "Va, freine et revient vers toi",
+        "Flies out, slows down and comes back",
+    ),
     ("Les tirs longs ralentissent", "Long shots slow down"),
     // Flèches (core/world.rs).
     ("Normale", "Normal"),
-    ("Lourde", "Heavy"),
     ("Explosive", "Explosive"),
     ("Teleportation", "Teleport"),
     ("Rebondissante", "Bouncy"),
