@@ -8,13 +8,14 @@
 mod room;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::Router;
-use ballistic_proto::{ClientMsg, ServerMsg};
+use ballistic_proto::{ClientMsg, ServerMsg, GAME_VERSION, VERSION_MISMATCH};
 use futures_util::{SinkExt, StreamExt};
 use room::{Lobby, RoomEvent};
+use serde::Deserialize;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
@@ -45,8 +46,58 @@ pub fn app(state: AppState) -> Router {
         .with_state(state)
 }
 
-async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl IntoResponse {
+/// Paramètres de l'adresse de la WebSocket.
+#[derive(Deserialize)]
+struct Params {
+    /// Version du client (`ballistic_proto::GAME_VERSION`).
+    v: Option<String>,
+}
+
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    Query(params): Query<Params>,
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    // Une autre version (vieille page en cache, ou serveur pas encore à
+    // jour) jouerait d'autres cartes ou d'autres règles sans le savoir : on
+    // le dit et on ferme.
+    if params.v.as_deref() != Some(GAME_VERSION) {
+        return ws.on_upgrade(refuse_version);
+    }
     ws.on_upgrade(move |socket| connection(socket, state))
+}
+
+/// Répond l'erreur de version à l'ouverture puis à chaque message, sans
+/// fermer : une vieille page affiche l'erreur reçue en réponse à `Create`
+/// ou `Join`, mais seulement « connexion perdue » si la socket se ferme.
+async fn refuse_version(mut socket: WebSocket) {
+    let msg = ServerMsg::Error {
+        message: VERSION_MISMATCH.into(),
+    }
+    .to_json();
+    if socket
+        .send(Message::Text(msg.clone().into()))
+        .await
+        .is_err()
+    {
+        return;
+    }
+    let deadline = tokio::time::sleep(Duration::from_secs(60));
+    tokio::pin!(deadline);
+    loop {
+        tokio::select! {
+            frame = socket.next() => match frame {
+                Some(Ok(Message::Text(_))) => {
+                    if socket.send(Message::Text(msg.clone().into())).await.is_err() {
+                        return;
+                    }
+                }
+                Some(Ok(_)) => {}
+                _ => return,
+            },
+            _ = &mut deadline => return,
+        }
+    }
 }
 
 /// Durée de vie d'une connexion : on attend `Create` ou `Join`, puis on relaie

@@ -25,7 +25,7 @@
 
     miniquad_add_plugin({
         name: "ballistic_net",
-        version: 1,
+        version: 2,
         register_plugin: function (importObject) {
             importObject.env.net_server_url = function (ptr, cap) {
                 var bytes = encoder.encode(serverUrl());
@@ -48,7 +48,10 @@
                 socket = ws;
                 ws.onopen = function () { if (socket === ws) state = 2; };
                 ws.onmessage = function (e) {
-                    if (socket === ws && typeof e.data === "string") inbox.push(encoder.encode(e.data));
+                    // Heure d'arrivée : l'onglet caché ne dessine plus, mais
+                    // les messages arrivent quand même ; le jeu sait ainsi
+                    // depuis quand le serveur attend.
+                    if (socket === ws && typeof e.data === "string") inbox.push({ bytes: encoder.encode(e.data), at: performance.now() });
                 };
                 ws.onclose = function () { if (socket === ws) state = 3; };
                 ws.onerror = function () { if (socket === ws) state = 3; };
@@ -58,10 +61,14 @@
             };
             importObject.env.net_state = function () { return state; };
             importObject.env.net_next_len = function () {
-                return inbox.length ? inbox[0].length : -1;
+                return inbox.length ? inbox[0].bytes.length : -1;
+            };
+            // Secondes depuis l'arrivée du prochain message (0 sans message).
+            importObject.env.net_next_age = function () {
+                return inbox.length ? (performance.now() - inbox[0].at) / 1000 : 0;
             };
             importObject.env.net_take = function (ptr) {
-                var msg = inbox.shift();
+                var msg = inbox.shift().bytes;
                 new Uint8Array(wasm_memory.buffer, ptr, msg.length).set(msg);
             };
             // Pseudo mémorisé dans le navigateur (localStorage), pour la prochaine fois.

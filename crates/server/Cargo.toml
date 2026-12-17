@@ -9,6 +9,7 @@ license.workspace = true
 ballistic-core = { path = "../core" }
 ballistic-proto = { path = "../proto" }
 axum = { version = "0.8", features = ["ws"] }
+serde = { version = "1", features = ["derive"] }
 futures-util = "0.3"
 rand = "0.9"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }

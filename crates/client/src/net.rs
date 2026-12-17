@@ -52,9 +52,19 @@ impl Net {
 
     /// Messages reçus depuis le dernier appel (les illisibles sont ignorés).
     pub fn poll(&self) -> Vec<ServerMsg> {
-        std::iter::from_fn(imp::next)
-            .filter_map(|text| ServerMsg::from_json(&text))
-            .collect()
+        self.poll_aged().into_iter().map(|(_, m)| m).collect()
+    }
+
+    /// Comme `poll`, avec l'âge de chaque message (s depuis son arrivée).
+    /// Onglet caché, le jeu ne tourne plus mais les messages arrivent : leur
+    /// âge dit depuis quand le serveur attend.
+    pub fn poll_aged(&self) -> Vec<(f64, ServerMsg)> {
+        std::iter::from_fn(|| {
+            let age = imp::next_age();
+            imp::next().map(|text| (age, text))
+        })
+        .filter_map(|(age, text)| Some((age, ServerMsg::from_json(&text)?)))
+        .collect()
     }
 }
 
@@ -73,6 +83,7 @@ mod imp {
         fn net_send(ptr: *const u8, len: u32);
         fn net_state() -> i32;
         fn net_next_len() -> i32;
+        fn net_next_age() -> f64;
         fn net_take(ptr: *mut u8);
         fn net_close();
         fn net_load_name(ptr: *mut u8, cap: u32) -> u32;
@@ -109,6 +120,10 @@ mod imp {
         unsafe { net_state() }
     }
 
+    pub fn next_age() -> f64 {
+        unsafe { net_next_age() }
+    }
+
     pub fn next() -> Option<String> {
         let len = unsafe { net_next_len() };
         if len < 0 {
@@ -126,7 +141,7 @@ mod imp {
     /// Version attendue par `web/net.js` (vérifiée au chargement par gl.js).
     #[no_mangle]
     pub extern "C" fn ballistic_net_crate_version() -> u32 {
-        1
+        2
     }
 }
 
@@ -139,6 +154,9 @@ mod imp {
     pub fn send(_text: &str) {}
     pub fn state() -> i32 {
         3
+    }
+    pub fn next_age() -> f64 {
+        0.0
     }
     pub fn next() -> Option<String> {
         None
