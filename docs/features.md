@@ -60,7 +60,7 @@ fichier à jour.
 
 | Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
-| Flèche lourde (plus lente, 2 dégâts) | Option du salon (tout le monde) | ❌ Écarté | M | Retirée complètement du jeu (décision de Louis du 17/12, PR 61) : plus de case ni de code. L'ancienne case « Flèche lourde » est ignorée. |
+| Flèche lourde (plus lente, 2 dégâts) | À décider | ❌ Écarté | M | Retirée complètement du jeu (décision de Louis du 17/12, PR 61) : plus de case ni de code. L'ancienne case « Flèche lourde » est ignorée. |
 | Flèche explosive (dégâts de zone) | Option du salon (tout le monde) | ❌ Écarté | M | Remplacée par la flèche explosive à souffle (PR 34). |
 | Flèche fantôme (traverse tout sauf le sol et les archers) | Option du salon (tout le monde) | 💡 Idée | S | Nouvelle version (idée de Louis du 16/12) : traverse les obstacles, les flèches et les flèches plantées, mais se plante quand même dans le sol et touche les adversaires. Permet de passer derrière un mur ou un rocher. L'ancienne version (elle ne percutait que les autres flèches) avait été écartée. |
 | Flèche bouclier (parer les flèches adverses) | Option du salon (tout le monde) | 💡 Idée | M | Plus grosse hitbox ; en vol, elle repousse les flèches qui la croisent, qui rebondissent dessus. Sert à parer un tir en croisant sa trajectoire. Se sert des chocs physiques entre flèches déjà en place. |
@@ -70,10 +70,11 @@ fichier à jour.
 | Bonus à tirer (petits ballons) | Option du salon (tout le monde) | ✅ Implémenté |  | Case « Ballons bonus » : 2 ballons qui repoussent à chaque tour ; en percer un donne une flèche spéciale pour le tir suivant, tirée parmi les flèches cochées (toutes si aucune). |
 | Flèche shotgun | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Flèche shotgun » : 5 flèches en cône (0,2 rad, environ 11°), 1 PV chacune ; les flèches d'une gerbe ne se percutent pas entre elles. PR 34. |
 | Flèche explosive à souffle | Option du salon (tout le monde) | ✅ Implémenté | M | Remplace le dégât de zone. Souffle de 5 m : archers repoussés jusqu'à 8 m (le tireur aussi, pour se déplacer), flèches en vol déviées, flèches plantées arrachées. Pas de dégâts de zone ; une touche directe enlève 1 PV. PR 34. |
-| Flèche boomerang | Option du salon (tout le monde) | 🔨 En cours | M | Case « Flèche boomerang » (à tester). Dessinée comme un vrai boomerang en V qui tourne sur lui-même en vol (PR 61). Part 1,4 × plus vite et subit un rappel horizontal vers l'arrière : tirée bas, elle touche au loin à l'aller ; plus haut, elle fait demi-tour et retombe au retour ; vers 39°, elle revient à son tireur qui la rattrape sans dommage (un rond bleu le montre). |
+| Flèche boomerang | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Flèche boomerang » : dessinée comme un vrai boomerang en V qui tourne sur lui-même en vol, icône du salon avec son trajet aller-retour. Part 1,4 × plus vite et subit un rappel horizontal vers l'arrière : tirée bas, elle touche au loin à l'aller ; plus haut, elle fait demi-tour et retombe au retour ; vers 39°, elle revient à son tireur qui la rattrape sans dommage (rond bleu dans sa main). PR 50, PR 61. |
 | Flèche trou noir | Option du salon (tout le monde) | 💡 Idée | M | Très lourde : elle attire et dévie les flèches qui passent près d'elle. À décider : l'effet continue-t-il une fois plantée (puits qui reste jusqu'à la fin de la manche) ou s'arrête-t-il ? |
 | Flèche éclair | Option du salon (tout le monde) | 💡 Idée | M | Quand elle se plante, un éclair tombe du ciel sur elle ; l'électricité saute de flèche en flèche (plantées à proximité) et électrocute les archers dans le coin. |
 | Téléportation dès que la flèche touche le sol | Option du salon (tout le monde) | 💡 Idée | S | Changement de la flèche de téléportation : le tireur est téléporté au moment où elle touche le sol, plus à la fin du tour. Si elle se plante avant que la flèche adverse arrive, on esquive. |
+| Ballons piégés (bombe à fragmentation) | Option du salon (tout le monde) | 💡 Idée | M | Idée de Louis (17/12) : des ballons un peu différents à l'œil des ballons bonus ; percé par une flèche, un ballon piégé éclate comme une bombe à fragmentation et tire plein de flèches dans toutes les directions. Très dangereux. |
 
 ## Déplacement et carte
 
@@ -137,7 +138,7 @@ comment ça marche » plus bas).
 | Mode à deux sur le même écran | À décider | ❌ Écarté |  | Décision : chaque joueur a son écran et sa souris. |
 | Mode développeur | À décider | ❌ Écarté | S | Fusionné dans le salon normal (demande de Louis) : toutes les cases et cartes pour tout le monde, « Contre l'IA » ouvre toujours le salon local. L'adresse ?dev ne fait plus rien. PR 27, retiré ensuite. |
 | Numéro de version | Par défaut dans le jeu | ✅ Implémenté | S | Discret, en bas à droite de l'écran. PR 19. |
-| Traduction anglaise (choix de langue) | Par défaut dans le jeu | 🔨 En cours | M | En cours. Jeu en français et en anglais : un petit drapeau français ou anglais en bas du menu ; une fois le jeu lancé, on ne peut plus changer. |
+| Traduction anglaise (choix de langue) | Par défaut dans le jeu | ✅ Implémenté | M | Tout le jeu en français ou en anglais. Deux petits drapeaux (France / Royaume-Uni) en bas du menu principal ; une fois la partie lancée, on ne peut plus changer. Langue gardée dans le navigateur ; la première fois, celle du navigateur (français si elle commence par « fr », sinon anglais). PR 60. |
 
 ## Mécaniques activables : comment ça marche
 
