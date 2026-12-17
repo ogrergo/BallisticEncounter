@@ -74,6 +74,7 @@ fichier à jour.
 | Flèche trou noir | Option du salon (tout le monde) | 💡 Idée | M | Très lourde : elle attire et dévie les flèches qui passent près d'elle. À décider : l'effet continue-t-il une fois plantée (puits qui reste jusqu'à la fin de la manche) ou s'arrête-t-il ? |
 | Flèche éclair | Option du salon (tout le monde) | 💡 Idée | M | Quand elle se plante, un éclair tombe du ciel sur elle ; l'électricité saute de flèche en flèche (plantées à proximité) et électrocute les archers dans le coin. |
 | Téléportation dès que la flèche touche le sol | Option du salon (tout le monde) | 💡 Idée | S | Changement de la flèche de téléportation : le tireur est téléporté au moment où elle touche le sol, plus à la fin du tour. Si elle se plante avant que la flèche adverse arrive, on esquive. |
+| Ballons piégés (bombe à fragmentation) | Option du salon (tout le monde) | 💡 Idée | M | Idée de Louis (17/12) : des ballons un peu différents à l'œil des ballons bonus ; percé par une flèche, un ballon piégé éclate comme une bombe à fragmentation et tire plein de flèches dans toutes les directions. Très dangereux. |
 
 ## Déplacement et carte
 
