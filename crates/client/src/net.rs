@@ -33,6 +33,17 @@ impl Net {
         imp::save_name(name)
     }
 
+    /// Langue mémorisée : vrai pour l'anglais. La première fois, celle du
+    /// navigateur (français si elle commence par « fr », sinon anglais).
+    pub fn load_english() -> bool {
+        imp::load_english()
+    }
+
+    /// Mémorise la langue pour les prochaines visites.
+    pub fn save_english(on: bool) {
+        imp::save_english(on)
+    }
+
     pub fn connect(url: &str) -> Self {
         imp::connect(url);
         Self(())
@@ -88,6 +99,16 @@ mod imp {
         fn net_close();
         fn net_load_name(ptr: *mut u8, cap: u32) -> u32;
         fn net_save_name(ptr: *const u8, len: u32);
+        fn net_load_lang() -> u32;
+        fn net_save_lang(english: u32);
+    }
+
+    pub fn load_english() -> bool {
+        unsafe { net_load_lang() == 1 }
+    }
+
+    pub fn save_english(on: bool) {
+        unsafe { net_save_lang(u32::from(on)) }
     }
 
     pub fn load_name() -> String {
@@ -141,7 +162,7 @@ mod imp {
     /// Version attendue par `web/net.js` (vérifiée au chargement par gl.js).
     #[no_mangle]
     pub extern "C" fn ballistic_net_crate_version() -> u32 {
-        2
+        3
     }
 }
 
@@ -166,4 +187,8 @@ mod imp {
         String::new()
     }
     pub fn save_name(_name: &str) {}
+    pub fn load_english() -> bool {
+        false
+    }
+    pub fn save_english(_on: bool) {}
 }

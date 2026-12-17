@@ -7,6 +7,7 @@ mod aim;
 mod backdrop;
 mod duel;
 mod flight;
+mod i18n;
 mod lobby;
 mod mobile;
 mod net;
@@ -16,6 +17,7 @@ mod setup;
 mod training;
 mod view;
 
+use crate::i18n::tr;
 use backdrop::Backdrop;
 use ballistic_core::Rules;
 use duel::{Duel, Outcome};
@@ -107,12 +109,16 @@ impl App {
                 );
                 let c = vec2(screen_width() / 2.0, screen_height() * 0.42);
                 let view = backdrop.view();
-                if render::button("En ligne", c, 320.0) {
+                if render::button(tr("En ligne", "Online"), c, 320.0) {
                     self.screen = Screen::Online {
                         lobby: Box::new(Lobby::new()),
                         backdrop: Self::take_backdrop(backdrop),
                     };
-                } else if render::button("Contre l'IA", c + vec2(0.0, 76.0), 320.0) {
+                } else if render::button(
+                    tr("Contre l'IA", "Against the AI"),
+                    c + vec2(0.0, 76.0),
+                    320.0,
+                ) {
                     let mut backdrop = Self::take_backdrop(backdrop);
                     self.ai_rules
                         .map_seed
@@ -122,10 +128,15 @@ impl App {
                         backdrop,
                         picker: picker::Picker::new(),
                     };
-                } else if render::button("Entrainement", c + vec2(0.0, 152.0), 320.0) {
+                } else if render::button(
+                    tr("Entrainement", "Training"),
+                    c + vec2(0.0, 152.0),
+                    320.0,
+                ) {
                     let seed = self.seed();
                     self.screen = Screen::Training(Box::new(Training::new(seed, view)));
                 }
+                language_flags();
             }
             Screen::AiSetup { backdrop, picker } => {
                 backdrop.draw(dt);
@@ -219,11 +230,45 @@ impl App {
     }
 }
 
+/// Les deux drapeaux de langue, en bas du menu principal : un clic choisit
+/// la langue. On ne la change qu'ici, avant de lancer une partie.
+fn language_flags() {
+    let (w, h, gap) = (54.0, 36.0, 22.0);
+    let y = screen_height() - 30.0 - h;
+    let mouse = Vec2::from(mouse_position());
+    for (i, english) in [false, true].into_iter().enumerate() {
+        let x = screen_width() / 2.0 - w - gap / 2.0 + i as f32 * (w + gap);
+        let r = Rect::new(x, y, w, h);
+        let on = i18n::english() == english;
+        let hover = r.contains(mouse);
+        render::flag(english, r);
+        let (pad, thick, color) = if on {
+            (5.0, 3.0, render::ACCENT)
+        } else if hover {
+            (3.0, 2.0, render::INK)
+        } else {
+            (1.0, 1.0, render::QUIET)
+        };
+        draw_rectangle_lines(
+            r.x - pad,
+            r.y - pad,
+            r.w + 2.0 * pad,
+            r.h + 2.0 * pad,
+            thick,
+            color,
+        );
+        if hover && is_mouse_button_pressed(MouseButton::Left) && !on {
+            i18n::set_english(english);
+        }
+    }
+}
+
 #[macroquad::main(window_conf)]
 async fn main() {
     // Graine de départ variable d'une session à l'autre.
     let seed = (macroquad::miniquad::date::now() * 1000.0) as u64;
     render::load_font();
+    i18n::load();
     let mut app = App::new(seed);
     loop {
         mobile::begin_frame();
