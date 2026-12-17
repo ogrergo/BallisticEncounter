@@ -21,14 +21,15 @@ fichier à jour.
 | --- | --- | --- | --- | --- |
 | Gravité, tirs simultanés, flèches qui se percutent | Par défaut dans le jeu | ✅ Implémenté |  | Cœur du jeu. |
 | Flèches plantées = obstacles pendant la manche | Par défaut dans le jeu | ✅ Implémenté |  |  |
-| Vent par manche | Option du salon (tout le monde) | ❌ Écarté | S | Remplacé par le vent qui change à chaque tour : plus de vent fixe pour toute la manche (choix de Louis). |
+| Vent par manche | À décider | ❌ Écarté | S | Remplacé par le vent qui change à chaque tour : plus de vent fixe pour toute la manche (choix de Louis, PR 45). |
 | Gravité faible | À décider | ❌ Écarté | S | Gravité divisée par deux. Case retirée du salon (PR 41). |
-| Vent qui change à chaque tour | Option du salon (tout le monde) | ✅ Implémenté | S | Case « Vent » (Options de jeu) : quand il est activé, le vent change de force et de sens à chaque tour. Il n'y a plus de vent fixe ni de case « Vent tournant ». |
+| Vent qui change à chaque tour | Option du salon (tout le monde) | ✅ Implémenté | S | Case « Vent » (Options de jeu) : quand il est activé, le vent change de force et de sens à chaque tour. Plus de vent fixe ni de case « Vent tournant ». PR 45. |
 | Frottement de l'air | Option du salon (tout le monde) | ✅ Implémenté | S | Case « Frottement de l'air » : freinage en v², une flèche perd environ un quart de sa vitesse sur un long tir et retombe plus raide. L'arc tire à 40 m/s au lieu de 35 pour garder la portée. PR 35. |
 | Rebond sur la roche | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Roche » : 3 zones grises par manche, les flèches y rebondissent (4 rebonds au plus). |
 | Gravité inversée en milieu de carte | Option du salon (tout le monde) | 💡 Idée | M | Bande verticale où les flèches remontent. |
-| Chocs physiques entre flèches | Par défaut dans le jeu | ✅ Implémenté | M | Deux flèches qui se percutent rebondissent selon l'angle et le point d'impact, tournoient, puis se plantent ou se couchent. Une flèche déviée blesse encore. Plus de case dans le salon. |
-| Matières des obstacles (rochers durs) | Par défaut dans le jeu | ✅ Implémenté | M | Rochers et murs en pierre : la flèche tape dessus comme sur une autre flèche au lieu de s'y planter. Troncs et feuillage en bois : la flèche s'y plante. L'explosive éclate sur la pierre. PR 39. |
+| Chocs physiques entre flèches | Par défaut dans le jeu | ✅ Implémenté | M | Deux flèches qui se percutent rebondissent selon l'angle et le point d'impact, tournoient, puis se plantent (pointe en avant) ou se couchent. Une flèche déviée blesse encore si elle arrive pointe en avant. Dans le jeu de base, plus de case dans le salon. |
+| Matières des obstacles (rochers durs) | Par défaut dans le jeu | ✅ Implémenté | M | Rochers et murs en pierre : la flèche tape dessus comme sur une autre flèche (rebond selon l'angle et le point d'impact, tournoie, retombe) au lieu de s'y planter. Troncs et feuillage en bois : la flèche s'y plante. L'explosive éclate sur la pierre. PR 39. |
+| Brouillard que les flèches dissipent | Option du salon (tout le monde) | 💡 Idée | L | Un brouillard (particules, effet volumétrique) cache plus ou moins les autres archers ; chaque flèche qui le traverse le dissipe peu à peu sur son passage. |
 
 ## Règles du match
 
@@ -41,6 +42,8 @@ fichier à jour.
 | Deux flèches par tour | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Deux flèches » : la seconde part 0,3 s après, avec le même réglage. |
 | Flèches plantées retirées à chaque tour | Option du salon (tout le monde) | 💡 Idée | S | Pas d'obstacles qui s'accumulent. |
 | Match en 1 manche / en 5 manches | Option du salon (tout le monde) | 💡 Idée | S | Plutôt un réglage qu'une case. |
+| Mode « Crescendo » (de plus en plus de flèches) | Option du salon (tout le monde) | 💡 Idée | M | 1 PV par archer. On tire 1 flèche par tour ; après 5 tours sans touche, tout le monde passe à 2 flèches, puis 3, etc. Le terrain devient de plus en plus dangereux. |
+| Mode armée (3 archers par joueur) | Option du salon (tout le monde) | 💡 Idée | L | Chaque joueur a 3 archers qui tirent tous en même temps (une visée par archer) ; il faut abattre toute l'armée adverse. |
 
 ## Visée et aides
 
@@ -48,35 +51,38 @@ fichier à jour.
 | --- | --- | --- | --- | --- |
 | Visée glisser-relâcher, courbure de l'arc = charge | Par défaut dans le jeu | ✅ Implémenté |  |  |
 | Trace du dernier tir | Par défaut dans le jeu | ✅ Implémenté |  |  |
-| Aperçu de trajectoire (complet) | À décider | ❌ Écarté | S | Retiré : seul l'aperçu court reste (choix de Louis). |
-| Aperçu limité (début de la courbe seulement) | Par défaut dans le jeu | ✅ Implémenté | S | Toujours affiché en duel : les 0,6 premières secondes du vol. Plus de case dans le salon. |
-| Jauge de force et repère du tir précédent | Par défaut dans le jeu | ✅ Implémenté | S | Toujours affichée en duel : pendant la visée, barre de force en % sous l'archer, avec un repère (et sa valeur) à la force du dernier tir parti, pour refaire un tir en cloche. PR 40, puis par défaut. Plus de case dans le salon. |
+| Aperçu de trajectoire | À décider | ❌ Écarté | S | Retiré : seul l'aperçu court reste (choix de Louis, PR 45). |
+| Aperçu limité (début de la courbe seulement) | Par défaut dans le jeu | ✅ Implémenté | S | Toujours affiché en duel : les 0,6 premières secondes du vol. Plus de case dans le salon. PR 45. |
 | Voir la flèche adverse en vol de l'autre côté | Par défaut dans le jeu | 💡 Idée | S | Caméra qui suit les deux flèches. |
+| Jauge de force et repère du tir précédent | Par défaut dans le jeu | ✅ Implémenté | S | Toujours affichée en duel : pendant la visée, barre de force en % sous l'archer, avec un repère (et sa valeur) à la force du dernier tir parti. PR 40, par défaut depuis PR 45 (plus de case). |
 
 ## Flèches spéciales
 
 | Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
-| Flèche lourde (plus lente, 2 dégâts) | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Flèche lourde » : vitesse × 0,75, enlève 2 PV. |
+| Flèche lourde (plus lente, 2 dégâts) | Option du salon (tout le monde) | 🔨 En cours | M | En cours de retrait complet du jeu (demande de Louis du 17/12) : la case « Flèche lourde » et tout son code disparaissent. |
 | Flèche explosive (dégâts de zone) | Option du salon (tout le monde) | ❌ Écarté | M | Remplacée par la flèche explosive à souffle (PR 34). |
-| Flèche fantôme (ne percute pas les autres flèches) | Option du salon (tout le monde) | ❌ Écarté | S |  |
-| Bouclier : tirer pour parer au lieu d'attaquer | Option du salon (tout le monde) | 💡 Idée | M | Joue avec la collision des flèches. |
+| Flèche fantôme (traverse tout sauf le sol et les archers) | Option du salon (tout le monde) | 💡 Idée | S | Nouvelle version (idée de Louis du 16/12) : traverse les obstacles, les flèches et les flèches plantées, mais se plante quand même dans le sol et touche les adversaires. Permet de passer derrière un mur ou un rocher. L'ancienne version (elle ne percutait que les autres flèches) avait été écartée. |
+| Flèche bouclier (parer les flèches adverses) | Option du salon (tout le monde) | 💡 Idée | M | Plus grosse hitbox ; en vol, elle repousse les flèches qui la croisent, qui rebondissent dessus. Sert à parer un tir en croisant sa trajectoire. Se sert des chocs physiques entre flèches déjà en place. |
 | Flèche de téléportation | Option du salon (tout le monde) | ✅ Implémenté |  | Case « Flèche téléportation » : l'archer apparaît là où elle se plante, à la fin du tour. |
 | Flèche rebondissante | Option du salon (tout le monde) | ✅ Implémenté |  | Case « Flèche rebondissante » : rebondit sur le sol, les obstacles et les flèches plantées en gardant 95 % de sa vitesse (12 rebonds au plus). |
 | Mode flèche absolue | Option du salon (tout le monde) | ✅ Implémenté |  | Cocher des flèches spéciales sans les ballons : toutes les flèches d'une manche ont le même pouvoir, tiré parmi celles cochées (une seule cochée = toujours elle). |
 | Bonus à tirer (petits ballons) | Option du salon (tout le monde) | ✅ Implémenté |  | Case « Ballons bonus » : 2 ballons qui repoussent à chaque tour ; en percer un donne une flèche spéciale pour le tir suivant, tirée parmi les flèches cochées (toutes si aucune). |
-| Flèche shotgun | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Flèche shotgun » : 5 flèches en cône de 0,2 rad (11°), 1 PV chacune ; les flèches d'une gerbe ne se percutent pas entre elles. |
-| Flèche explosive à souffle | Option du salon (tout le monde) | ✅ Implémenté | M | Remplace le dégât de zone. Souffle de 5 m : archers repoussés jusqu'à 8 m (le tireur aussi), flèches en vol déviées, flèches plantées arrachées. Pas de dégâts de zone ; une touche directe enlève 1 PV. |
-| Flèche boomerang | Option du salon (tout le monde) | 🔨 En cours | M | Case « Flèche boomerang » (à tester) : part 1,4 × plus vite et subit un rappel horizontal de 12 m/s² vers l'arrière. Tirée bas, elle touche au loin à l'aller ; plus haut, elle fait demi-tour et retombe au retour ; vers 39°, elle revient à son tireur qui la rattrape sans dommage. |
-| Revoir ou écarter la flèche lourde | Option du salon (tout le monde) | 💡 Idée | S | Avis de Louis : les flèches lentes sont nulles, pas très intéressantes. Gardée dans le jeu pour l'instant. |
+| Flèche shotgun | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Flèche shotgun » : 5 flèches en cône (0,2 rad, environ 11°), 1 PV chacune ; les flèches d'une gerbe ne se percutent pas entre elles. PR 34. |
+| Flèche explosive à souffle | Option du salon (tout le monde) | ✅ Implémenté | M | Remplace le dégât de zone. Souffle de 5 m : archers repoussés jusqu'à 8 m (le tireur aussi, pour se déplacer), flèches en vol déviées, flèches plantées arrachées. Pas de dégâts de zone ; une touche directe enlève 1 PV. PR 34. |
+| Revoir ou écarter la flèche lourde | Option du salon (tout le monde) | 🔨 En cours | S | Décision de Louis (17/12) : la flèche lourde est retirée complètement du jeu (voir la ligne « Flèche lourde »). |
+| Flèche boomerang | Option du salon (tout le monde) | 🔨 En cours | M | Case « Flèche boomerang ». Part 1,4 × plus vite et subit un rappel horizontal vers l'arrière : tirée bas, elle touche au loin à l'aller ; plus haut, elle fait demi-tour et retombe au retour ; vers 39°, elle revient à son tireur qui la rattrape sans dommage. En cours (17/12) : la rendre plus facile à comprendre, peut-être plus proche d'un vrai boomerang. |
+| Flèche trou noir | Option du salon (tout le monde) | 💡 Idée | M | Très lourde : elle attire et dévie les flèches qui passent près d'elle. À décider : l'effet continue-t-il une fois plantée (puits qui reste jusqu'à la fin de la manche) ou s'arrête-t-il ? |
+| Flèche éclair | Option du salon (tout le monde) | 💡 Idée | M | Quand elle se plante, un éclair tombe du ciel sur elle ; l'électricité saute de flèche en flèche (plantées à proximité) et électrocute les archers dans le coin. |
+| Téléportation dès que la flèche touche le sol | Option du salon (tout le monde) | 💡 Idée | S | Changement de la flèche de téléportation : le tireur est téléporté au moment où elle touche le sol, plus à la fin du tour. Si elle se plante avant que la flèche adverse arrive, on esquive. |
 
 ## Déplacement et carte
 
 | Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
-| Positions et collines aléatoires à chaque manche | Par défaut dans le jeu | ✅ Implémenté |  | Toujours une nouvelle carte à chaque manche. En ligne, la première manche se joue sur la carte choisie dans le salon (voir « Choisir sa carte »). |
+| Positions et collines aléatoires à chaque manche | Par défaut dans le jeu | ✅ Implémenté |  | Toujours une nouvelle carte à chaque manche. En ligne, la première manche se joue sur la carte choisie dans le salon (PR 46). |
 | Se déplacer / se baisser | Option du salon (tout le monde) | 💡 Idée | M | Petit pas à gauche ou à droite pendant la préparation. |
-| Obstacles sur la carte (rochers, murs, arbres) | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Obstacles », pour tout le monde : 2 obstacles (rocher, mur ou arbre) entre les archers, sur chaque carte de chaque manche. Visibles dans l'aperçu du salon, et « Nouvelle carte » en tire d'autres. |
+| Obstacles sur la carte (rochers, murs, arbres) | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Obstacles », pour tout le monde depuis PR 46 : 2 obstacles (rocher, mur ou arbre) entre les archers, sur chaque carte. Visibles dans l'aperçu du salon, et « Nouvelle carte » en tire d'autres. |
 | Archers en hauteur (tours, falaises) | Option du salon (tout le monde) | 💡 Idée | M |  |
 | Terrain destructible | Option du salon (tout le monde) | 💡 Idée | L |  |
 | Portails de téléportation | Option du salon (tout le monde) | 💡 Idée | M | Une flèche qui traverse un portail ressort par le portail jumeau, avec le même angle et la même vitesse. |
@@ -88,20 +94,21 @@ comment ça marche » plus bas).
 
 | Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
-| Choisir la carte dans le salon | Par défaut dans le jeu | ✅ Implémenté | M | En haut du salon, un bouton par type de carte ; la carte choisie est le fond du salon, avec les archers, la roche et les obstacles déjà dessus, et glisse quand elle change. Synchronisé par le serveur. |
-| Choisir sa carte (nouvelle graine) | Par défaut dans le jeu | ✅ Implémenté | S | Bouton « Nouvelle carte » à côté des types de carte : tire une autre carte du même type (collines, places des archers, obstacles, roche) jusqu'à en trouver une qui plaît. Elle sert à la première manche ; ensuite, une nouvelle carte à chaque manche (choix de Louis). |
+| Choisir la carte dans le salon | Par défaut dans le jeu | ✅ Implémenté | M | En haut du salon, un bouton par type de carte ; la carte choisie est le fond du salon, avec les archers, la roche et les obstacles déjà dessus, et glisse quand elle change. Synchronisé par le serveur. PR 33. |
+| Choisir sa carte (nouvelle graine) | Par défaut dans le jeu | ✅ Implémenté | S | Bouton « Nouvelle carte » à côté des types de carte : tire une autre carte du même type (collines, places des archers, obstacles, roche) jusqu'à en trouver une qui plaît. Elle sert à la première manche, puis une nouvelle carte à chaque manche (choix de Louis, PR 46). |
 | Collines | Par défaut dans le jeu | ✅ Implémenté |  | La carte d'origine : des collines douces. Carte par défaut. |
-| Montagne | Option du salon (tout le monde) | ✅ Implémenté | S | Une haute montagne entre chaque paire d'archers voisins : il faut tirer en cloche. |
-| Cube (boîte fermée) | Option du salon (tout le monde) | ✅ Implémenté | S | Sol plat, deux murs et un plafond à 22 m : les flèches y rebondissent (4 rebonds au plus), on ne peut plus tirer en cloche très haut. |
-| Grosse planète | Option du salon (tout le monde) | ✅ Implémenté | M | Remplace le monde carré (retiré : trop dur de se toucher). Une seule grosse planète (rayon 16 à 20 m, +3 m par joueur au-delà de 2), archers répartis tout autour ; en duel, aux antipodes (à 15° près). L'adversaire est caché par la planète : il faut faire tourner la flèche autour en se servant de la gravité (vitesse d'orbite ~20 m/s, libération ~29 m/s, sous les 35 m/s de l'arc). L'IA touche 20 fois sur 20. |
-| Carte « planètes » | Option du salon (tout le monde) | ✅ Implémenté | L | Chaque archer sur sa planète, plus 2 ou 3 petites planètes placées au hasard dans le champ, au-dessus ou en dessous (4 ou 5 planètes en tout en duel, une de plus par joueur au-delà de 2) ; chaque planète attire les flèches (en 1/r²). Une flèche lente retombe ou se met en orbite, une rapide s'échappe en se courbant. Une flèche reste tant qu'elle est en vue (vue de la carte élargie de 16 m) ; elle n'est perdue que si elle en sort après 6 s de vol, ou au bout de 60 s (garde-fou pour les orbites stables). Après 10 s de vol, l'animation accélère de plus en plus : une minute de vol s'affiche en moins de 15 s. |
-| Carte aléatoire | Option du salon (tout le monde) | ✅ Implémenté | S | Bouton « Aléatoire » avec les types de carte : chaque manche tire un autre type au hasard (jamais deux fois de suite le même), avec une nouvelle carte. La 1re manche est celle montrée en fond du salon (« Nouvelle carte » la retire). Le tirage vient de la graine du match : tous les joueurs ont la même carte sans rien échanger de plus. En jeu, en haut à gauche : « Carte : Cube (aleatoire) ». |
-| Carte « Boucle » (les bords se rejoignent) | Option du salon (tout le monde) | ✅ Implémenté | M | Des îlots flottants dans une boîte sans bord : ce qui sort à gauche revient par la droite, ce qui sort en haut revient par le bas (et inversement). On peut toucher l'adversaire « par l'autre côté » ; une flèche ratée retombe d'en haut, de plus en plus vite, et se perd au bout de 10 s de vol. Bords de la boîte en pointillé. L'IA touche 20 fois sur 20. |
+| Montagne | Option du salon (tout le monde) | ✅ Implémenté | S | Une haute montagne entre chaque paire d'archers voisins : il faut tirer en cloche. PR 33. |
+| Cube (boîte fermée) | Option du salon (tout le monde) | ✅ Implémenté | S | Sol plat, deux murs et un plafond à 22 m : les flèches y rebondissent (4 rebonds au plus). PR 33. |
+| Monde carré | À décider | ❌ Écarté | L | Retiré (PR 49) : on n'arrivait pas à se toucher. Remplacé par la grosse planète. |
+| Grosse planète | Option du salon (tout le monde) | ✅ Implémenté | M | Remplace le monde carré. Une seule grosse planète (rayon 16 à 20 m, +3 m par joueur au-delà de 2), archers répartis tout autour ; en duel, aux antipodes. L'adversaire est caché : il faut faire tourner la flèche autour grâce à la gravité. L'IA touche 20 fois sur 20. PR 49. |
+| Carte « planètes » | Option du salon (tout le monde) | ✅ Implémenté | L | Chaque archer sur sa planète, plus 2 ou 3 petites planètes au hasard dans le champ (4 ou 5 planètes en tout en duel) ; chaque planète attire les flèches. Une flèche lente retombe ou se met en orbite, une rapide s'échappe en se courbant ; elle reste tant qu'elle est en vue (60 s de vol au plus, animation accélérée après 10 s). PR 36, PR 49. |
+| Planètes : 3 à 5 planètes au lieu de 4 à 5 | Option du salon (tout le monde) | 💡 Idée | S | Louis aimait bien les parties à 3 planètes : en duel, 1 à 3 petites planètes au hasard en plus de celles des archers. |
+| Carte « Boucle » (les bords se rejoignent) | Option du salon (tout le monde) | ✅ Implémenté | M | Des îlots flottants dans une boîte sans bord : ce qui sort à gauche revient par la droite, ce qui sort en haut revient par le bas (et inversement). On peut toucher l'adversaire « par l'autre côté » ; une flèche ratée retombe d'en haut, de plus en plus vite, et se perd au bout de 10 s de vol. Bords de la boîte en pointillé. L'IA touche 20 fois sur 20. PR 62. |
 | Plateformes | À décider | 💡 Idée | M | Plateformes en l'air que les flèches ne peuvent pas traverser ; les archers peuvent être posés dessus. |
 | Canyon | À décider | 💡 Idée | S | Deux falaises séparées par un gouffre : une flèche trop courte tombe dans le vide. |
-| Îles flottantes | Option du salon (tout le monde) | ✅ Implémenté | M | Archers sur des îlots en l'air à des hauteurs différentes, d'autres îlots entre eux, et rien dessous : une flèche ratée tombe dans le vide. |
-| Grotte | Option du salon (tout le monde) | ✅ Implémenté | M | Collines sous un plafond rocheux irrégulier (20 à 24 m) avec 6 à 10 stalactites : les flèches s'y plantent (une flèche qui tournoie y rebondit comme sur la pierre). Au moins 10 m libres sous le plafond, 14 m au-dessus des archers ; ballons toujours dessous. L'IA touche 20 fois sur 20. |
-| Carte au hasard | Par défaut dans le jeu | 💡 Idée | S | Choix « Au hasard » dans le salon : un type de carte différent à chaque manche. |
+| Îles flottantes | Option du salon (tout le monde) | ✅ Implémenté | M | Archers sur des îlots à des hauteurs différentes, d'autres îlots entre eux, rien dessous : une flèche ratée tombe dans le vide. PR 36. |
+| Grotte | Option du salon (tout le monde) | ✅ Implémenté | M | Collines sous un plafond rocheux irrégulier (20 à 24 m) avec 6 à 10 stalactites : les flèches s'y plantent (une flèche qui tournoie y rebondit comme sur la pierre). Au moins 10 m libres sous le plafond, 14 m au-dessus des archers ; ballons toujours dessous. L'IA touche 20 fois sur 20. PR 62. |
+| Carte aléatoire | Option du salon (tout le monde) | ✅ Implémenté | S | Bouton « Aléatoire » avec les types de carte : chaque manche tire un autre type au hasard (jamais deux fois de suite le même), avec une nouvelle carte. La 1re manche est celle montrée en fond du salon. Le tirage vient de la graine du match : tous les joueurs ont la même carte. En jeu, en haut à gauche : « Carte : Cube (aleatoire) ». PR 57. |
 
 ## En ligne et social
 
@@ -109,15 +116,15 @@ comment ça marche » plus bas).
 | --- | --- | --- | --- | --- |
 | Salons par code, revanche | Par défaut dans le jeu | ✅ Implémenté |  | Serveur Render. |
 | Mécaniques à cocher dans le salon | Par défaut dans le jeu | ✅ Implémenté |  | Synchronisées entre les joueurs. |
-| Salon rangé par thèmes | Par défaut dans le jeu | ✅ Implémenté | M | Tout sur une seule page, sans onglets (choix de Louis) : la carte en haut, puis les options de jeu, puis les flèches spéciales sur une ligne, chacune avec son dessin. Souris ou clavier : flèches pour se déplacer, Entrée ou Espace pour choisir. Même écran pour le salon local contre l'IA (mode développeur). |
-| Changer les mécaniques entre deux revanches | Par défaut dans le jeu | ✅ Implémenté | S | Bouton « Réglages » en fin de match : tout le monde revient au salon. |
+| Changer les mécaniques entre deux revanches | Par défaut dans le jeu | ✅ Implémenté | S | Bouton « Réglages » en fin de match : tout le monde revient au salon (même code) pour changer carte et mécaniques. Un joueur qui part après la fin du match ne ferme plus le salon. PR 35. |
 | Matchmaking automatique | Par défaut dans le jeu | 💡 Idée | M |  |
 | Pseudo | Par défaut dans le jeu | ✅ Implémenté | S | Champ sur l'écran Duel en ligne, gardé dans le navigateur ; affiché au-dessus des archers et dans le score. PR 21. |
 | Compte joueur | Par défaut dans le jeu | 💡 Idée | M | Se connecter pour garder son pseudo et ses résultats. |
 | 3-4 joueurs | Par défaut dans le jeu | ✅ Implémenté | L | Salon de 2 à 4 joueurs : le match part quand tous sont prêts, carte élargie au-delà de deux, chacun pour soi. Un départ en plein match ferme le salon. |
 | Spectateurs | Par défaut dans le jeu | 💡 Idée | M | Début : à 3-4 joueurs, un joueur éliminé regarde la fin de la manche (PR 24). |
-| Une couleur par archer | Par défaut dans le jeu | ✅ Implémenté | S | Chaque joueur a sa couleur : stickman, pseudo et score. PR 30. |
 | Couleur choisie par chaque joueur | Par défaut dans le jeu | 💡 Idée | S | Dans le salon, chacun choisit sa couleur pour se personnaliser. |
+| Une couleur par archer | Par défaut dans le jeu | ✅ Implémenté | S | Chaque joueur a sa couleur : stickman, pseudo et score. PR 30. |
+| Salon rangé par thèmes | Par défaut dans le jeu | ✅ Implémenté | M | Tout sur une seule page, sans onglets (choix de Louis, PR 46) : la carte en haut, puis les options de jeu, puis les flèches spéciales sur une ligne avec leur dessin. Souris ou clavier : flèches pour se déplacer, Entrée ou Espace pour choisir. Même écran pour le salon local contre l'IA. |
 
 ## Plateformes et présentation
 
@@ -125,13 +132,13 @@ comment ça marche » plus bas).
 | --- | --- | --- | --- | --- |
 | Jeu dans le navigateur (WebAssembly) | Par défaut dans le jeu | ✅ Implémenté |  | GitHub Pages. |
 | Entraînement, contre l'IA | Par défaut dans le jeu | ✅ Implémenté |  |  |
-| Mobile (visée au doigt) | Par défaut dans le jeu | 💡 Idée | M |  |
+| Mobile (visée au doigt) | Par défaut dans le jeu | ✅ Implémenté | M | Jouable sur téléphone en paysage : visée au doigt, zoom adapté à l'écran, clavier virtuel pour le pseudo et le code du salon, écran gardé allumé. PR 48. |
 | Visuel amélioré (décor, animations) | Par défaut dans le jeu | 💡 Idée | M |  |
 | Sons | Par défaut dans le jeu | 💡 Idée | S |  |
-| Mode développeur | Par défaut dans le jeu | ❌ Écarté | S | Fusionné dans le salon normal (demande de Louis) : toutes les cases et cartes pour tout le monde, « Contre l'IA » ouvre toujours le salon local. L'adresse `?dev` ne fait plus rien. PR 27, retiré ensuite. |
-| Numéro de version | Par défaut dans le jeu | ✅ Implémenté | S | Discret, en bas à droite de l'écran. PR 19. |
-| Traduction anglaise (choix de langue) | Par défaut dans le jeu | 💡 Idée | M | Jeu en français et en anglais : textes par langue (locale), choix par un petit drapeau. |
 | Mode à deux sur le même écran | À décider | ❌ Écarté |  | Décision : chaque joueur a son écran et sa souris. |
+| Mode développeur | À décider | ❌ Écarté | S | Fusionné dans le salon normal (demande de Louis) : toutes les cases et cartes pour tout le monde, « Contre l'IA » ouvre toujours le salon local. L'adresse ?dev ne fait plus rien. PR 27, retiré ensuite. |
+| Numéro de version | Par défaut dans le jeu | ✅ Implémenté | S | Discret, en bas à droite de l'écran. PR 19. |
+| Traduction anglaise (choix de langue) | Par défaut dans le jeu | 🔨 En cours | M | En cours. Jeu en français et en anglais : un petit drapeau français ou anglais en bas du menu ; une fois le jeu lancé, on ne peut plus changer. |
 
 ## Mécaniques activables : comment ça marche
 
