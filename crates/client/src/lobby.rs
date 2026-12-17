@@ -128,7 +128,7 @@ impl Lobby {
             Some(url) => {
                 self.error = None;
                 self.stage = Stage::Connecting {
-                    net: Net::connect(&url),
+                    net: Net::connect(&ballistic_proto::versioned_url(&url)),
                     first,
                 };
             }

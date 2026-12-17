@@ -27,6 +27,13 @@ const IMPACT_GROW: f32 = 0.25;
 const EXPLOSION_TIME: f32 = 0.6;
 /// Durée de la glissade d'un archer soufflé (s).
 const SLIDE_TIME: f32 = 0.35;
+/// En ligne : un tour ouvert par le serveur depuis plus longtemps que ça (s)
+/// sans qu'on l'ait montré, on est en retard (voir `Duel::catch_up_speed`).
+const CATCH_UP_AFTER: f64 = 2.0;
+/// Vitesse de lecture pour rattraper ce retard.
+const CATCH_UP_SPEED: u32 = 8;
+/// En ligne : en dessous de ce temps restant (s), plus le temps de viser.
+const STALE_PREP: f32 = 0.3;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Phase {
@@ -357,10 +364,14 @@ impl Duel {
             return outcome;
         }
         let click = input && is_mouse_button_pressed(MouseButton::Left);
+        // En retard sur le serveur (onglet en arrière-plan, téléphone mis en
+        // veille, images trop lentes) : on rattrape en accéléré.
+        let speed = self.catch_up_speed();
+        let shown_dt = frame_dt * speed as f32;
 
         match self.phase {
             Phase::Intro { remaining } => {
-                let remaining = remaining - frame_dt;
+                let remaining = remaining - shown_dt;
                 self.phase = if remaining <= 0.0 || click {
                     self.next_turn()
                 } else {
@@ -370,9 +381,16 @@ impl Duel {
             Phase::WaitServer => self.wait_server(),
             Phase::Aiming => self.update_aiming(frame_dt, input),
             Phase::WaitTurn => self.wait_turn(),
-            Phase::Executing => self.update_flight(frame_dt),
+            Phase::Executing => {
+                for _ in 0..speed {
+                    self.update_flight(frame_dt);
+                    if !matches!(self.phase, Phase::Executing) {
+                        break;
+                    }
+                }
+            }
             Phase::Recap { remaining } => {
-                let remaining = remaining - frame_dt;
+                let remaining = remaining - shown_dt;
                 self.phase = if remaining <= 0.0 || click {
                     self.next_turn()
                 } else {
@@ -380,7 +398,7 @@ impl Duel {
                 };
             }
             Phase::Banner { remaining } => {
-                let remaining = remaining - frame_dt;
+                let remaining = remaining - shown_dt;
                 if remaining <= 0.0 {
                     self.game.next_round(&self.cfg);
                     if let Opponent::Ai { ai, .. } = &mut self.opponent {
@@ -428,7 +446,7 @@ impl Duel {
         } else {
             "Ton adversaire est parti"
         };
-        for msg in online.net.poll() {
+        for (age, msg) in online.net.poll_aged() {
             match msg {
                 ServerMsg::OpponentLeft => gone = Some(left),
                 ServerMsg::OpponentReady { player } => {
@@ -436,7 +454,7 @@ impl Duel {
                         *r = true;
                     }
                 }
-                other => online.inbox.push_back((now, other)),
+                other => online.inbox.push_back((now - age, other)),
             }
         }
         if gone.is_none() && online.net.state() == NetState::Lost {
@@ -447,6 +465,34 @@ impl Duel {
                 self.phase = Phase::Gone { message };
                 self.menu = false;
             }
+        }
+    }
+
+    /// En ligne : 1 quand on suit le serveur, `CATCH_UP_SPEED` quand il a
+    /// déjà ouvert un tour qu'on n'a pas encore montré depuis plus de
+    /// `CATCH_UP_AFTER` secondes. Sans ça, un joueur revenu d'un autre onglet
+    /// rejouait le retard à vitesse normale : il visait des tours déjà joués,
+    /// l'autre le voyait ne pas tirer, et les deux écrans ne montraient plus
+    /// la même manche ni le même score.
+    fn catch_up_speed(&self) -> u32 {
+        let Opponent::Online(online) = &self.opponent else {
+            return 1;
+        };
+        if !matches!(
+            self.phase,
+            Phase::Intro { .. } | Phase::Executing | Phase::Recap { .. } | Phase::Banner { .. }
+        ) {
+            return 1;
+        }
+        let now = get_time();
+        let late = online.inbox.iter().any(|(at, m)| {
+            matches!(m, ServerMsg::Prepare { .. } | ServerMsg::Turn { .. })
+                && now - at > CATCH_UP_AFTER
+        });
+        if late {
+            CATCH_UP_SPEED
+        } else {
+            1
         }
     }
 
@@ -495,7 +541,8 @@ impl Duel {
         let Some(online) = self.online_mut() else {
             return;
         };
-        let Some((at, ServerMsg::Prepare { ms, .. })) = online.inbox.front().cloned() else {
+        let Some((at, ServerMsg::Prepare { ms, round, turn })) = online.inbox.front().cloned()
+        else {
             // Autre message en tête (ne devrait pas arriver) : on le jette.
             if online.inbox.front().is_some() {
                 online.inbox.pop_front();
@@ -506,8 +553,25 @@ impl Duel {
         // Le chrono a déjà tourné depuis la réception du message.
         online.prep_left = ms as f32 / 1000.0 - (now - at) as f32;
         online.opponent_ready.fill(false);
+        // Tour déjà joué sans nous (on était en retard) : pas la peine de
+        // viser, on passe directement à son résultat.
+        let stale = online.prep_left <= STALE_PREP
+            || online
+                .inbox
+                .iter()
+                .any(|(_, m)| matches!(m, ServerMsg::Turn { .. }));
+        if (round, turn) != (self.game.round, self.game.turn) {
+            warn!(
+                "désynchronisé : serveur manche {} tour {}, ici manche {} tour {}",
+                round, turn, self.game.round, self.game.turn
+            );
+        }
         self.start_preparation();
-        self.phase = Phase::Aiming;
+        self.phase = if stale {
+            Phase::WaitTurn
+        } else {
+            Phase::Aiming
+        };
     }
 
     /// Début d'un tour : l'IA choisit son tir tout de suite, sans voir celui du joueur.
@@ -562,7 +626,11 @@ impl Duel {
                         .flatten()
                 });
                 if let Some(shot) = shot {
-                    online.net.send(&ClientMsg::Shot { shot: shot.into() });
+                    online.net.send(&ClientMsg::Shot {
+                        shot: shot.into(),
+                        round: Some(self.game.round),
+                        turn: Some(self.game.turn),
+                    });
                     self.game.submit(me, shot);
                     self.phase = Phase::WaitTurn;
                 } else if online.prep_left <= 0.0 || !self.game.world.archers[me].is_alive() {

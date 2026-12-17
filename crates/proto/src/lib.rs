@@ -7,6 +7,21 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Version du jeu (empreinte des règles et du protocole, voir `build.rs`).
+/// Le client la met dans l'adresse de la WebSocket (`?v=...`) ; le serveur
+/// refuse une autre version.
+pub const GAME_VERSION: &str = env!("BALLISTIC_GAME_VERSION");
+
+/// Message d'erreur envoyé à un client d'une autre version.
+pub const VERSION_MISMATCH: &str =
+    "Version du jeu differente du serveur : recharge la page (ou reessaie dans 5 min)";
+
+/// Adresse de la WebSocket avec la version du client.
+pub fn versioned_url(url: &str) -> String {
+    let sep = if url.contains('?') { '&' } else { '?' };
+    format!("{url}{sep}v={GAME_VERSION}")
+}
+
 /// Un tir, tel qu'il circule sur le réseau.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Shot {
@@ -55,7 +70,16 @@ pub enum ClientMsg {
     /// Dans le salon : prêt (ou plus) à lancer le match avec ces mécaniques.
     Ready { ready: bool },
     /// Tir du joueur pour le tour en cours (remplace le précédent).
-    Shot { shot: Shot },
+    /// `round` et `turn` : le tour visé (ceux du `Prepare`). Un tir pour un
+    /// tour déjà joué est ignoré, au lieu de partir au tour suivant sur une
+    /// autre carte. Absents (vieux client) : tir pour le tour en cours.
+    Shot {
+        shot: Shot,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        round: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn: Option<u32>,
+    },
     /// Demander une revanche une fois le match fini.
     Rematch,
     /// Pendant ou après le match : ramener tout le monde au salon pour

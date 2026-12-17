@@ -288,8 +288,13 @@ impl Room {
                         self.start_match();
                     }
                 }
-                (Stage::Preparing, ClientMsg::Shot { shot }) => {
-                    if let Some(player) = self.player_of(slot) {
+                (Stage::Preparing, ClientMsg::Shot { shot, round, turn }) => {
+                    // Un client en retard peut viser un tour déjà joué : son
+                    // tir ne doit pas partir au tour suivant.
+                    let game = self.game.as_ref().expect("match en cours");
+                    let stale = round.is_some_and(|r| r != game.round)
+                        || turn.is_some_and(|t| t != game.turn);
+                    if let Some(player) = self.player_of(slot).filter(|_| !stale) {
                         self.on_shot(player, shot);
                     }
                 }

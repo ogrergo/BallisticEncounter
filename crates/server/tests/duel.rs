@@ -30,7 +30,26 @@ async fn server(prep_ms: u64) -> String {
 }
 
 async fn connect(url: &str) -> Ws {
-    connect_async(url).await.unwrap().0
+    connect_async(ballistic_proto::versioned_url(url))
+        .await
+        .unwrap()
+        .0
+}
+
+/// Un client d'une autre version (ou sans version : vieille page en cache)
+/// est refusé avec un message clair.
+#[tokio::test]
+async fn another_version_is_refused() {
+    let url = server(1000).await;
+    for bad in [url.clone(), format!("{url}?v=0000")] {
+        let mut ws = connect_async(bad).await.unwrap().0;
+        assert_eq!(
+            recv(&mut ws).await,
+            ServerMsg::Error {
+                message: ballistic_proto::VERSION_MISMATCH.into()
+            }
+        );
+    }
 }
 
 async fn send(ws: &mut Ws, msg: ClientMsg) {
@@ -252,7 +271,15 @@ async fn mechanics_are_shared_in_the_room() {
     assert!(matches!(recv(&mut a).await, ServerMsg::Prepare { .. }));
     let _ = recv(&mut b).await;
     let shot: Shot = best_shot(&local.world, 0, 1, &cfg).into();
-    send(&mut a, ClientMsg::Shot { shot }).await;
+    send(
+        &mut a,
+        ClientMsg::Shot {
+            shot,
+            round: None,
+            turn: None,
+        },
+    )
+    .await;
     assert_eq!(recv(&mut b).await, ServerMsg::OpponentReady { player: 0 });
     let ServerMsg::Turn { hp, .. } = recv(&mut a).await else {
         panic!("Turn attendu")
@@ -374,7 +401,15 @@ async fn three_players_play_together() {
     let local = Match::new(seed, &cfg);
     assert_eq!(local.players(), 3);
     let shot: Shot = best_shot(&local.world, 1, 2, &cfg).into();
-    send(&mut ws[1], ClientMsg::Shot { shot }).await;
+    send(
+        &mut ws[1],
+        ClientMsg::Shot {
+            shot,
+            round: None,
+            turn: None,
+        },
+    )
+    .await;
     assert_eq!(
         recv(&mut ws[0]).await,
         ServerMsg::OpponentReady { player: 1 }
@@ -406,7 +441,15 @@ async fn full_match_matches_local_simulation() {
 
         // A vise au mieux : il gagne vite.
         let shot: Shot = best_shot(&local.world, 0, 1, &cfg).into();
-        send(&mut a, ClientMsg::Shot { shot }).await;
+        send(
+            &mut a,
+            ClientMsg::Shot {
+                shot,
+                round: None,
+                turn: None,
+            },
+        )
+        .await;
         assert_eq!(recv(&mut b).await, ServerMsg::OpponentReady { player: 0 });
 
         let turn_a = recv(&mut a).await;
@@ -455,6 +498,8 @@ async fn timer_resolves_turn_without_shots() {
                 angle: 1.0,
                 power: 0.3,
             },
+            round: None,
+            turn: None,
         },
     )
     .await;
@@ -464,6 +509,57 @@ async fn timer_resolves_turn_without_shots() {
     };
     assert!(shots[0].is_some());
     assert!(shots[1].is_none());
+}
+
+/// Un client en retard tire pour un tour déjà joué : son tir est ignoré au
+/// lieu de partir au tour suivant (sur une autre carte après une manche).
+#[tokio::test]
+async fn a_shot_for_an_old_turn_is_ignored() {
+    let url = server(150).await;
+    let (mut a, mut b, _) = pair(&url).await;
+    let shot = Shot {
+        angle: 1.0,
+        power: 0.3,
+    };
+    // Tour 0 : personne ne tire, le chrono le joue.
+    let ServerMsg::Prepare { round, turn, .. } = recv(&mut a).await else {
+        panic!("Prepare attendu")
+    };
+    assert_eq!((round, turn), (0, 0));
+    let _ = recv(&mut b).await;
+    assert!(matches!(recv(&mut a).await, ServerMsg::Turn { .. }));
+    assert!(matches!(recv(&mut b).await, ServerMsg::Turn { .. }));
+    assert!(matches!(
+        recv(&mut a).await,
+        ServerMsg::Prepare { turn: 1, .. }
+    ));
+    let _ = recv(&mut b).await;
+    // Tour 1 ouvert : A tire en croyant viser le tour 0. Ignoré.
+    send(
+        &mut a,
+        ClientMsg::Shot {
+            shot,
+            round: Some(0),
+            turn: Some(0),
+        },
+    )
+    .await;
+    // Puis tire pour le bon tour : celui-là compte.
+    send(
+        &mut a,
+        ClientMsg::Shot {
+            shot,
+            round: Some(0),
+            turn: Some(1),
+        },
+    )
+    .await;
+    // B n'apprend qu'un seul tir, celui du tour 1.
+    assert_eq!(recv(&mut b).await, ServerMsg::OpponentReady { player: 0 });
+    let ServerMsg::Turn { shots, .. } = recv(&mut b).await else {
+        panic!("Turn attendu")
+    };
+    assert_eq!(shots, vec![Some(shot), None]);
 }
 
 #[tokio::test]
@@ -502,6 +598,8 @@ async fn back_to_room_during_the_match() {
                 angle: 1.0,
                 power: 0.5,
             },
+            round: None,
+            turn: None,
         },
     )
     .await;
@@ -519,7 +617,15 @@ async fn play_until_over(a: &mut Ws, b: &mut Ws, seed: u64, cfg: &Config) {
         assert!(matches!(recv(a).await, ServerMsg::Prepare { .. }));
         assert!(matches!(recv(b).await, ServerMsg::Prepare { .. }));
         let shot: Shot = best_shot(&local.world, 0, 1, cfg).into();
-        send(a, ClientMsg::Shot { shot }).await;
+        send(
+            a,
+            ClientMsg::Shot {
+                shot,
+                round: None,
+                turn: None,
+            },
+        )
+        .await;
         assert_eq!(recv(b).await, ServerMsg::OpponentReady { player: 0 });
         let _ = recv(a).await;
         let _ = recv(b).await;
