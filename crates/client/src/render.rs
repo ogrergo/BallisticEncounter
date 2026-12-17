@@ -1,5 +1,6 @@
 //! Dessin du monde, en formes simples. Unités : mètres.
 
+use crate::i18n::tr;
 use ballistic_core::{
     Aabb, Archer, Arrow, ArrowKind, ArrowState, Config, ObstacleLook, Shape, Shot, Side, Vec2 as V,
     World,
@@ -711,7 +712,11 @@ pub fn toggle(label: &str, detail: &str, on: bool, center: Vec2, width: f32) -> 
     let tx = bx + size + 16.0;
     text(label, tx, center.y - 4.0, 24.0, INK);
     text(detail, tx, center.y + 19.0, 17.0, QUIET);
-    let state = if on { "OUI" } else { "NON" };
+    let state = if on {
+        tr("OUI", "ON")
+    } else {
+        tr("NON", "OFF")
+    };
     let m = measure(state, 22.0);
     text(
         state,
@@ -856,5 +861,60 @@ pub fn wind_streaks(wind: f32, wind_max: f32) {
             1.0,
         );
         draw_line(x, y, x - dir * len, y, 1.5, color);
+    }
+}
+
+/// Petit drapeau de langue dans `r` : tricolore français, ou drapeau
+/// britannique simplifié pour l'anglais. Couleurs opaques.
+pub fn flag(english: bool, r: Rect) {
+    let white = WHITE;
+    if english {
+        let blue = Color::new(0.0, 0.14, 0.49, 1.0);
+        let red = Color::new(0.78, 0.06, 0.18, 1.0);
+        draw_rectangle(r.x, r.y, r.w, r.h, blue);
+        for mirror in [false, true] {
+            diagonal_band(r, r.h * 0.1, mirror, white);
+            diagonal_band(r, r.h * 0.04, mirror, red);
+        }
+        let (c, t) = (r.center(), r.h / 3.0);
+        draw_rectangle(c.x - t / 2.0, r.y, t, r.h, white);
+        draw_rectangle(r.x, c.y - t / 2.0, r.w, t, white);
+        let t = r.h / 5.0;
+        draw_rectangle(c.x - t / 2.0, r.y, t, r.h, red);
+        draw_rectangle(r.x, c.y - t / 2.0, r.w, t, red);
+    } else {
+        let w = r.w / 3.0;
+        draw_rectangle(r.x, r.y, w, r.h, Color::new(0.0, 0.14, 0.58, 1.0));
+        draw_rectangle(r.x + w, r.y, w, r.h, white);
+        draw_rectangle(
+            r.x + 2.0 * w,
+            r.y,
+            r.w - 2.0 * w,
+            r.h,
+            Color::new(0.94, 0.25, 0.21, 1.0),
+        );
+    }
+}
+
+/// Bande de demi-largeur `half` le long d'une diagonale de `r` (du coin haut
+/// gauche au coin bas droit, ou l'autre si `mirror`), coupée aux bords.
+fn diagonal_band(r: Rect, half: f32, mirror: bool, color: Color) {
+    let len = (r.w * r.w + r.h * r.h).sqrt();
+    let (dx, dy) = (half * len / r.h, half * len / r.w);
+    // Hexagone dans un repère où la diagonale va de (0, 0) à (w, h).
+    let pts = [
+        (0.0, 0.0),
+        (dx, 0.0),
+        (r.w, r.h - dy),
+        (r.w, r.h),
+        (r.w - dx, r.h),
+        (0.0, dy),
+    ]
+    .map(|(x, y)| {
+        let x = if mirror { r.w - x } else { x };
+        vec2(r.x + x, r.y + y)
+    });
+    for i in 1..pts.len() - 1 {
+        draw_triangle(pts[0], pts[i], pts[i + 1], color);
     }
 }

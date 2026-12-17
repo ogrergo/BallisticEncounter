@@ -7,6 +7,7 @@
 
 use crate::aim::Aim;
 use crate::flight::Flight;
+use crate::i18n::{tr, tr_fr};
 use crate::mobile;
 use crate::net::{Net, NetState};
 use crate::render;
@@ -192,9 +193,9 @@ impl Duel {
     }
 
     /// Pseudo d'un archer choisi dans le salon (en ligne seulement).
-    fn pseudo(&self, i: usize) -> Option<&str> {
+    fn pseudo(&self, i: usize) -> Option<String> {
         match &self.opponent {
-            Opponent::Online(o) => o.names.get(i).map(String::as_str),
+            Opponent::Online(o) => o.names.get(i).map(|n| tr_fr(n)),
             Opponent::Ai { .. } => None,
         }
     }
@@ -204,11 +205,11 @@ impl Duel {
         if let Some(name) = self.pseudo(i) {
             name.to_string()
         } else if i == self.me {
-            "Toi".into()
+            tr("Toi", "You").into()
         } else if self.players() == 2 {
             self.them_name()
         } else {
-            format!("J{}", i + 1)
+            format!("{}{}", tr("J", "P"), i + 1)
         }
     }
 
@@ -324,9 +325,9 @@ impl Duel {
         if let Some(name) = self.pseudo(self.them) {
             name.to_string()
         } else if self.is_online() {
-            "L'adversaire".to_string()
+            tr("L'adversaire", "The opponent").to_string()
         } else {
-            "L'IA".to_string()
+            tr("L'IA", "The AI").to_string()
         }
     }
 
@@ -442,9 +443,9 @@ impl Duel {
         let now = get_time();
         let mut gone = None;
         let left = if online.opponent_ready.len() > 2 {
-            "Un joueur est parti"
+            tr("Un joueur est parti", "A player left")
         } else {
-            "Ton adversaire est parti"
+            tr("Ton adversaire est parti", "Your opponent left")
         };
         for (age, msg) in online.net.poll_aged() {
             match msg {
@@ -458,7 +459,10 @@ impl Duel {
             }
         }
         if gone.is_none() && online.net.state() == NetState::Lost {
-            gone = Some("Connexion au serveur perdue");
+            gone = Some(tr(
+                "Connexion au serveur perdue",
+                "Lost connection to the server",
+            ));
         }
         if let Some(message) = gone {
             if !matches!(self.phase, Phase::Gone { .. }) {
@@ -504,9 +508,13 @@ impl Duel {
         let notice = match self.phase {
             Phase::Gone { message } => Some(message.to_string()),
             // Un autre joueur a choisi « Retour au salon » dans son menu.
-            _ if !over && !self.room_asked => {
-                Some("Un joueur a ramene tout le monde au salon".to_string())
-            }
+            _ if !over && !self.room_asked => Some(
+                tr(
+                    "Un joueur a ramene tout le monde au salon",
+                    "A player brought everyone back to the room",
+                )
+                .to_string(),
+            ),
             _ => None,
         };
         let online = self.online_mut()?;
@@ -950,8 +958,11 @@ impl Duel {
             // Les pseudos s'il y en a, sinon « Toi » contre « Adversaire » ou « IA ».
             let (me_name, them_name) = match (self.pseudo(me), self.pseudo(them)) {
                 (Some(a), Some(b)) => (a.to_string(), b.to_string()),
-                _ if self.is_online() => ("Toi".to_string(), "Adversaire".to_string()),
-                _ => ("Toi".to_string(), "IA".to_string()),
+                _ if self.is_online() => (
+                    tr("Toi", "You").to_string(),
+                    tr("Adversaire", "Opponent").to_string(),
+                ),
+                _ => (tr("Toi", "You").to_string(), tr("IA", "AI").to_string()),
             };
             vec![
                 (me_name, render::player_color(me)),
@@ -974,11 +985,19 @@ impl Duel {
         };
         render::centered_spans(&spans, 40.0, 34.0);
         render::centered_text(
-            &format!(
-                "Manche {}   (premier a {} manches)",
-                self.game.round + 1,
-                self.cfg.rounds_to_win
-            ),
+            &if crate::i18n::english() {
+                format!(
+                    "Round {}   (first to {} rounds)",
+                    self.game.round + 1,
+                    self.cfg.rounds_to_win
+                )
+            } else {
+                format!(
+                    "Manche {}   (premier a {} manches)",
+                    self.game.round + 1,
+                    self.cfg.rounds_to_win
+                )
+            },
             68.0,
             20.0,
             render::QUIET,
@@ -987,7 +1006,10 @@ impl Duel {
         let spectating = self.spectating();
         if spectating && matches!(self.phase, Phase::Aiming | Phase::WaitTurn) {
             render::centered_text(
-                "Elimine : tu regardes la fin de la manche",
+                tr(
+                    "Elimine : tu regardes la fin de la manche",
+                    "Eliminated: you are watching the end of the round",
+                ),
                 112.0,
                 24.0,
                 render::ACCENT,
@@ -997,7 +1019,11 @@ impl Duel {
             let kind = self.next_kind();
             if kind != ArrowKind::Normal {
                 render::centered_text(
-                    &format!("Ta fleche : {}", kind.name()),
+                    &format!(
+                        "{} {}",
+                        tr("Ta fleche :", "Your arrow:"),
+                        tr_fr(kind.name())
+                    ),
                     140.0,
                     24.0,
                     render::kind_color(kind),
@@ -1007,16 +1033,22 @@ impl Duel {
         self.draw_mechanics();
         if self.phase == Phase::Aiming && !spectating {
             hint(mobile::pick(
-                "Pose le doigt et glisse vers l'arriere pour viser, leve-le pour tirer.",
-                "Clic + glisser vers l'arriere pour viser, relacher pour tirer.   Echap : pause",
+                tr("Pose le doigt et glisse vers l'arriere pour viser, leve-le pour tirer.", "Put your finger down and drag back to aim, lift it to shoot."),
+                tr("Clic + glisser vers l'arriere pour viser, relacher pour tirer.   Echap : pause", "Click and drag back to aim, release to shoot.   Esc: pause"),
             ));
         }
         if self.phase == Phase::WaitTurn && !spectating {
             render::centered_text(
                 if self.players() > 2 {
-                    "En attente des autres joueurs..."
+                    tr(
+                        "En attente des autres joueurs...",
+                        "Waiting for the other players...",
+                    )
                 } else {
-                    "En attente de l'adversaire..."
+                    tr(
+                        "En attente de l'adversaire...",
+                        "Waiting for the opponent...",
+                    )
                 },
                 screen_height() * 0.2,
                 28.0,
@@ -1024,7 +1056,10 @@ impl Duel {
             );
         }
         if self.phase == Phase::WaitServer {
-            hint("En attente de l'adversaire...");
+            hint(tr(
+                "En attente de l'adversaire...",
+                "Waiting for the opponent...",
+            ));
         }
 
         // Le résumé du dernier tour, et en ligne pendant l'attente du tour suivant
@@ -1044,13 +1079,16 @@ impl Duel {
         }
         if let Phase::Recap { .. } = self.phase {
             hint(mobile::pick(
-                "Touche l'ecran pour continuer",
-                "Clic : continuer",
+                tr(
+                    "Touche l'ecran pour continuer",
+                    "Tap the screen to continue",
+                ),
+                tr("Clic : continuer", "Click: continue"),
             ));
         }
 
         if self.shows_back() {
-            mobile::draw_back("Menu");
+            mobile::draw_back(tr("Menu", "Menu"));
         }
 
         if self.menu {
@@ -1060,21 +1098,29 @@ impl Duel {
         match (self.phase, self.game.phase) {
             (Phase::Banner { .. }, MatchPhase::RoundOver { winner }) => {
                 let text = match winner {
-                    Some(w) if w == self.me => "Manche gagnee !".to_string(),
-                    Some(_) if self.players() == 2 => "Manche perdue".to_string(),
-                    Some(w) => format!("{} gagne la manche", self.name(w)),
-                    None => "Manche nulle".to_string(),
+                    Some(w) if w == self.me => tr("Manche gagnee !", "Round won!").to_string(),
+                    Some(_) if self.players() == 2 => tr("Manche perdue", "Round lost").to_string(),
+                    Some(w) => format!(
+                        "{} {}",
+                        self.name(w),
+                        tr("gagne la manche", "wins the round")
+                    ),
+                    None => tr("Manche nulle", "Round drawn").to_string(),
                 };
                 let color = winner.map_or(render::ACCENT, render::player_color);
                 render::centered_text(&text, screen_height() * 0.3, 56.0, color);
             }
             (Phase::Over, MatchPhase::MatchOver { winner }) => {
                 let text = if winner == self.me {
-                    "Victoire !".to_string()
+                    tr("Victoire !", "Victory!").to_string()
                 } else if self.players() == 2 {
-                    "Defaite".to_string()
+                    tr("Defaite", "Defeat").to_string()
                 } else {
-                    format!("{} gagne le match", self.name(winner))
+                    format!(
+                        "{} {}",
+                        self.name(winner),
+                        tr("gagne le match", "wins the match")
+                    )
                 };
                 let color = render::player_color(winner);
                 render::centered_text(&text, screen_height() * 0.28, 64.0, color);
@@ -1083,7 +1129,10 @@ impl Duel {
                 let me_waiting = matches!(self.online_mut(), Some(o) if o.rematch_sent);
                 if me_waiting {
                     render::centered_text(
-                        "Revanche demandee, en attente des autres...",
+                        tr(
+                            "Revanche demandee, en attente des autres...",
+                            "Rematch requested, waiting for the others...",
+                        ),
                         y - 40.0,
                         24.0,
                         render::QUIET,
@@ -1091,7 +1140,8 @@ impl Duel {
                 }
                 // Un bouton pour changer la carte et les mécaniques avant de rejouer.
                 let gap = 250.0;
-                if !me_waiting && render::button("Revanche", vec2(c - gap, y), 220.0) {
+                if !me_waiting && render::button(tr("Revanche", "Rematch"), vec2(c - gap, y), 220.0)
+                {
                     match self.online_mut() {
                         Some(online) => {
                             online.net.send(&ClientMsg::Rematch);
@@ -1100,27 +1150,30 @@ impl Duel {
                         None => return Outcome::Restart,
                     }
                 }
-                if render::button("Reglages", vec2(c, y), 220.0) {
+                if render::button(tr("Reglages", "Settings"), vec2(c, y), 220.0) {
                     match self.online_mut() {
                         // Le serveur renvoie l'état du salon à tous.
                         Some(online) => online.net.send(&ClientMsg::BackToRoom),
                         None => return Outcome::Settings,
                     }
                 }
-                if render::button("Menu", vec2(c + gap, y), 220.0) {
+                if render::button(tr("Menu", "Menu"), vec2(c + gap, y), 220.0) {
                     return Outcome::BackToMenu;
                 }
                 let hint = if self.is_online() {
-                    "Reglages : tout le monde revient au salon pour changer carte et mecaniques"
+                    tr("Reglages : tout le monde revient au salon pour changer carte et mecaniques", "Settings: everyone goes back to the room to change map and mechanics")
                 } else {
-                    "Reglages : changer carte et mecaniques"
+                    tr(
+                        "Reglages : changer carte et mecaniques",
+                        "Settings: change map and mechanics",
+                    )
                 };
                 render::centered_text(hint, y + 60.0, 20.0, render::QUIET);
             }
             (Phase::Gone { message }, _) => {
                 render::centered_text(message, screen_height() * 0.3, 44.0, render::ACCENT);
                 let c = screen_width() / 2.0;
-                if render::button("Menu", vec2(c, screen_height() * 0.42), 220.0) {
+                if render::button(tr("Menu", "Menu"), vec2(c, screen_height() * 0.42), 220.0) {
                     return Outcome::BackToMenu;
                 }
             }
@@ -1142,24 +1195,27 @@ impl Duel {
         // Opaque : une couleur transparente laisserait voir la page blanche.
         draw_rectangle(c.x - w / 2.0, top, w, h, render::BACKGROUND);
         draw_rectangle_lines(c.x - w / 2.0, top, w, h, 3.0, render::INK);
-        render::centered_text("Pause", top + 56.0, 44.0, render::INK);
+        render::centered_text(tr("Pause", "Pause"), top + 56.0, 44.0, render::INK);
         let note = if online {
-            "La partie continue pendant ce temps"
+            tr(
+                "La partie continue pendant ce temps",
+                "The game goes on meanwhile",
+            )
         } else {
-            mobile::pick("", "Echap : reprendre")
+            mobile::pick("", tr("Echap : reprendre", "Esc: resume"))
         };
         render::centered_text(note, top + 90.0, 20.0, render::QUIET);
         let mut y = top + 140.0;
-        if render::button("Reprendre", vec2(c.x, y), 360.0) {
+        if render::button(tr("Reprendre", "Resume"), vec2(c.x, y), 360.0) {
             self.menu = false;
         }
         y += 76.0;
         let label = if self.room_asked {
-            "Retour au salon..."
+            tr("Retour au salon...", "Back to the room...")
         } else if online {
-            "Retour au salon"
+            tr("Retour au salon", "Back to the room")
         } else {
-            "Reglages"
+            tr("Reglages", "Settings")
         };
         if render::button(label, vec2(c.x, y), 360.0) {
             match self.online_mut() {
@@ -1172,12 +1228,15 @@ impl Duel {
             }
         }
         y += 76.0;
-        if render::button("Quitter", vec2(c.x, y), 360.0) {
+        if render::button(tr("Quitter", "Quit"), vec2(c.x, y), 360.0) {
             return Outcome::BackToMenu;
         }
         if online {
             render::centered_text(
-                "Retour au salon : tout le monde y revient, pour changer les reglages",
+                tr(
+                    "Retour au salon : tout le monde y revient, pour changer les reglages",
+                    "Back to the room: everyone goes back there to change the settings",
+                ),
                 top + h - 26.0,
                 20.0,
                 render::QUIET,
@@ -1207,13 +1266,21 @@ impl Duel {
         if let Opponent::Online(o) = &self.opponent {
             let ready = o.opponent_ready.iter().filter(|&&r| r).count();
             if self.players() == 2 && ready > 0 {
-                render::centered_text("Adversaire pret", 112.0, 20.0, render::QUIET);
+                render::centered_text(
+                    tr("Adversaire pret", "Opponent ready"),
+                    112.0,
+                    20.0,
+                    render::QUIET,
+                );
             } else if self.players() > 2 {
                 let others = (0..self.players())
                     .filter(|&i| i != self.me && self.game.world.archers[i].is_alive())
                     .count();
                 render::centered_text(
-                    &format!("Adversaires prets : {ready} / {others}"),
+                    &format!(
+                        "{} {ready} / {others}",
+                        tr("Adversaires prets :", "Opponents ready:")
+                    ),
                     112.0,
                     20.0,
                     render::QUIET,
@@ -1228,14 +1295,20 @@ impl Duel {
         // La carte jouée : en aléatoire, celle tirée pour cette manche.
         let map = self.flight.world.map;
         let map_line = if self.cfg.map == MapKind::Random {
-            Some(format!("Carte : {} (aleatoire)", map.name()))
+            Some(format!(
+                "{} {} {}",
+                tr("Carte :", "Map:"),
+                tr_fr(map.name()),
+                tr("(aleatoire)", "(random)")
+            ))
         } else {
-            (map != MapKind::default()).then(|| format!("Carte : {}", map.name()))
+            (map != MapKind::default())
+                .then(|| format!("{} {}", tr("Carte :", "Map:"), tr_fr(map.name())))
         };
         let rules = self.rules();
         let names = map_line
             .into_iter()
-            .chain(rules.enabled().map(|m| m.name().to_string()));
+            .chain(rules.enabled().map(|m| tr_fr(m.name())));
         for (i, name) in names.enumerate() {
             render::text(&name, 20.0, 32.0 + i as f32 * 26.0, 21.0, render::QUIET);
         }
@@ -1254,53 +1327,85 @@ impl Duel {
         let hurt: Vec<usize> = (0..self.players()).filter(|&i| dmg(i) > 0).collect();
         if hurt.is_empty() {
             return if r.collided {
-                "Les fleches se sont percutees !".into()
+                tr("Les fleches se sont percutees !", "The arrows collided!").into()
             } else if self.players() == 2 {
-                "Rate des deux cotes".into()
+                tr("Rate des deux cotes", "Both missed").into()
             } else {
-                "Personne n'est touche".into()
+                tr("Personne n'est touche", "Nobody was hit").into()
             };
         }
         if self.players() == 2 {
             return match (dmg(self.them) > 0, dmg(self.me) > 0) {
-                (true, true) => "Touches tous les deux !".into(),
+                (true, true) => tr("Touches tous les deux !", "Both hit!").into(),
                 (true, false) => {
-                    format!("Touche ! {} perd {} PV", self.them_name(), dmg(self.them))
+                    if crate::i18n::english() {
+                        format!("Hit! {} loses {} HP", self.them_name(), dmg(self.them))
+                    } else {
+                        format!("Touche ! {} perd {} PV", self.them_name(), dmg(self.them))
+                    }
                 }
-                _ => format!("Tu es touche : -{} PV", dmg(self.me)),
+                _ => format!(
+                    "{} -{} {}",
+                    tr("Tu es touche :", "You are hit:"),
+                    dmg(self.me),
+                    tr("PV", "HP")
+                ),
             };
         }
         let list: Vec<String> = hurt
             .iter()
             .map(|&i| format!("{} -{}", self.name(i), dmg(i)))
             .collect();
-        format!("Touches : {}", list.join(", "))
+        format!("{} {}", tr("Touches :", "Hit:"), list.join(", "))
     }
 
     fn detail(&self) -> Option<String> {
         let r = &self.recap;
         if let Some(kind) = r.won {
             return Some(format!(
-                "Ballon perce : ta prochaine fleche est {}",
-                kind.name()
+                "{} {}",
+                tr(
+                    "Ballon perce : ta prochaine fleche est",
+                    "Balloon popped: your next arrow is"
+                ),
+                tr_fr(kind.name())
             ));
         }
         if r.collided || r.damage.get(self.them).copied().unwrap_or(0) > 0 {
             return None;
         }
         if !r.me_fired {
-            return Some("Tu n'as pas tire a temps".to_string());
+            return Some(tr("Tu n'as pas tire a temps", "You did not shoot in time").to_string());
         }
         if r.space {
             return Some(match r.away {
+                Some(d) if crate::i18n::english() => {
+                    format!("Your arrow landed {:.0} m from the target", d)
+                }
                 Some(d) => format!("Ta fleche est tombee a {:.0} m de la cible", d),
-                None => "Ta fleche s'est perdue dans le vide".to_string(),
+                None => tr(
+                    "Ta fleche s'est perdue dans le vide",
+                    "Your arrow was lost in the void",
+                )
+                .to_string(),
             });
         }
         Some(match r.miss {
-            Some(d) if d < 0.0 => format!("Ta fleche : trop courte de {:.0} m", -d),
-            Some(d) => format!("Ta fleche : trop longue de {:.0} m", d),
-            None => "Ta fleche est sortie de la carte".to_string(),
+            Some(d) if d < 0.0 => format!(
+                "{} {:.0} m",
+                tr("Ta fleche : trop courte de", "Your arrow: short by"),
+                -d
+            ),
+            Some(d) => format!(
+                "{} {:.0} m",
+                tr("Ta fleche : trop longue de", "Your arrow: long by"),
+                d
+            ),
+            None => tr(
+                "Ta fleche est sortie de la carte",
+                "Your arrow left the map",
+            )
+            .to_string(),
         })
     }
 }

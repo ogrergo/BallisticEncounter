@@ -2,6 +2,7 @@
 //! rejoindre un avec son code, puis choisir ensemble la carte et les
 //! mécaniques du match.
 
+use crate::i18n::tr;
 use crate::mobile;
 use crate::net::{Net, NetState};
 use crate::picker::{Action, Picker};
@@ -133,7 +134,13 @@ impl Lobby {
                 };
             }
             None => {
-                self.error = Some("Le serveur en ligne n'est pas encore configure".into());
+                self.error = Some(
+                    tr(
+                        "Le serveur en ligne n'est pas encore configure",
+                        "The online server is not set up yet",
+                    )
+                    .into(),
+                );
                 self.stage = Stage::Choose;
             }
         }
@@ -207,13 +214,25 @@ impl Lobby {
                         room: None,
                     };
                 }
-                NetState::Lost => self.fail("Impossible de joindre le serveur".into()),
+                NetState::Lost => self.fail(
+                    tr(
+                        "Impossible de joindre le serveur",
+                        "Cannot reach the server",
+                    )
+                    .into(),
+                ),
             },
             Stage::Waiting {
                 net, code, room, ..
             } => {
                 if net.state() == NetState::Lost {
-                    self.fail("Connexion au serveur perdue".into());
+                    self.fail(
+                        tr(
+                            "Connexion au serveur perdue",
+                            "Lost connection to the server",
+                        )
+                        .into(),
+                    );
                     return LobbyOutcome::Continue;
                 }
                 let mut received = std::mem::take(&mut self.pending);
@@ -265,7 +284,7 @@ impl Lobby {
                             };
                         }
                         ServerMsg::Error { message } => {
-                            self.fail(message);
+                            self.fail(crate::i18n::tr_fr(&message));
                             return LobbyOutcome::Continue;
                         }
                         _ => {}
@@ -307,7 +326,12 @@ impl Lobby {
         // le clavier virtuel ne lui laisse pas de place non plus.
         let in_room = matches!(self.stage, Stage::Waiting { room: Some(_), .. });
         if !in_room && !keyboard_up() {
-            render::centered_text("Duel en ligne", screen_height() * 0.22, 56.0, render::INK);
+            render::centered_text(
+                tr("Duel en ligne", "Online duel"),
+                screen_height() * 0.22,
+                56.0,
+                render::INK,
+            );
         }
         if let Some(error) = &self.error {
             let y = if keyboard_up() {
@@ -320,25 +344,44 @@ impl Lobby {
         match &self.stage {
             Stage::Choose => {
                 name_field(&self.name, c + vec2(0.0, -10.0));
-                if render::button("Creer un salon", c + vec2(0.0, 76.0), 320.0) {
+                if render::button(
+                    tr("Creer un salon", "Create a room"),
+                    c + vec2(0.0, 76.0),
+                    320.0,
+                ) {
                     self.connect(ClientMsg::Create);
-                } else if render::button("Rejoindre un salon", c + vec2(0.0, 152.0), 320.0) {
+                } else if render::button(
+                    tr("Rejoindre un salon", "Join a room"),
+                    c + vec2(0.0, 152.0),
+                    320.0,
+                ) {
                     self.error = None;
                     // Vide les touches tapées avant d'arriver ici.
                     while get_char_pressed().is_some() {}
                     self.stage = Stage::Typing {
                         code: String::new(),
                     };
-                } else if render::button("Retour", c + vec2(0.0, 228.0), 320.0) {
+                } else if render::button(tr("Retour", "Back"), c + vec2(0.0, 228.0), 320.0) {
                     return LobbyOutcome::Back;
                 }
                 hint(mobile::pick(
-                    "Touche le champ pour changer de pseudo",
-                    "Tape ton pseudo au clavier    Echap : retour",
+                    tr(
+                        "Touche le champ pour changer de pseudo",
+                        "Tap the field to change your name",
+                    ),
+                    tr(
+                        "Tape ton pseudo au clavier    Echap : retour",
+                        "Type your name    Esc: back",
+                    ),
                 ));
             }
             Stage::Typing { code } => {
-                render::centered_text("Tape le code du salon :", c.y - 40.0, 28.0, render::QUIET);
+                render::centered_text(
+                    tr("Tape le code du salon :", "Type the room code:"),
+                    c.y - 40.0,
+                    28.0,
+                    render::QUIET,
+                );
                 let shown: String = (0..CODE_LEN)
                     .map(|i| code.chars().nth(i).unwrap_or('_'))
                     .flat_map(|ch| [ch, ' '])
@@ -346,18 +389,29 @@ impl Lobby {
                 render::centered_text(shown.trim_end(), c.y + 30.0, 72.0, render::INK);
                 if code.len() == CODE_LEN {
                     let code = code.clone();
-                    if render::button("Rejoindre", c + vec2(0.0, 120.0), 320.0) {
+                    if render::button(tr("Rejoindre", "Join"), c + vec2(0.0, 120.0), 320.0) {
                         self.connect(ClientMsg::Join { code });
                     }
                 }
                 hint(mobile::pick(
-                    "Touche le code pour ouvrir le clavier",
-                    "Entree : rejoindre    Echap : retour",
+                    tr(
+                        "Touche le code pour ouvrir le clavier",
+                        "Tap the code to open the keyboard",
+                    ),
+                    tr(
+                        "Entree : rejoindre    Echap : retour",
+                        "Enter: join    Esc: back",
+                    ),
                 ));
-                mobile::draw_back("Retour");
+                mobile::draw_back(tr("Retour", "Back"));
             }
             Stage::Connecting { .. } => {
-                render::centered_text("Connexion au serveur...", c.y, 28.0, render::QUIET);
+                render::centered_text(
+                    tr("Connexion au serveur...", "Connecting to the server..."),
+                    c.y,
+                    28.0,
+                    render::QUIET,
+                );
             }
             Stage::Waiting {
                 net,
@@ -372,7 +426,12 @@ impl Lobby {
                 draw_room(net, code.as_deref(), room, &mut self.picker, notice);
             }
             Stage::Waiting { room: None, .. } => {
-                render::centered_text("Connexion au salon...", c.y, 28.0, render::QUIET);
+                render::centered_text(
+                    tr("Connexion au salon...", "Joining the room..."),
+                    c.y,
+                    28.0,
+                    render::QUIET,
+                );
             }
         }
         LobbyOutcome::Continue
@@ -394,26 +453,40 @@ fn draw_room(
     let h = screen_height();
     let alone = room.players < 2;
     let top = h * 0.07;
-    let who = format!("{} / {} joueurs", room.players, MAX_PLAYERS);
+    let who = format!(
+        "{} / {} {}",
+        room.players,
+        MAX_PLAYERS,
+        tr("joueurs", "players")
+    );
     match code {
         Some(code) => {
             let spaced: String = code.chars().flat_map(|ch| [ch, ' ']).collect();
             render::centered_text(
-                &format!("Code du salon : {}    ({who})", spaced.trim_end()),
+                &format!(
+                    "{} {}    ({who})",
+                    tr("Code du salon :", "Room code:"),
+                    spaced.trim_end()
+                ),
                 top,
                 34.0,
                 render::ACCENT,
             );
         }
-        None => render::centered_text(&format!("Dans le salon ({who})"), top, 28.0, render::QUIET),
+        None => render::centered_text(
+            &format!("{} ({who})", tr("Dans le salon", "In the room")),
+            top,
+            28.0,
+            render::QUIET,
+        ),
     }
     draw_players(room, top + 36.0);
 
     let mine = room.ready.get(room.you).copied().unwrap_or(false);
     let buttons: &[&str] = match (alone, mine) {
         (true, _) => &[],
-        (false, true) => &["Annuler"],
-        (false, false) => &["Pret !"],
+        (false, true) => &[tr("Annuler", "Cancel")],
+        (false, false) => &[tr("Pret !", "Ready!")],
     };
     let (action, bottom) = picker.draw(&room.rules, top + 62.0, buttons);
     match action {
@@ -436,7 +509,10 @@ fn draw_room(
     }
     if alone {
         render::centered_text(
-            "En attente d'autres joueurs (2 a 4)...",
+            tr(
+                "En attente d'autres joueurs (2 a 4)...",
+                "Waiting for other players (2 to 4)...",
+            ),
             y,
             24.0,
             render::QUIET,
@@ -450,27 +526,38 @@ fn draw_room(
             .filter(|&(i, &r)| r && i != room.you)
             .count();
         let status = if mine && others_ready + 1 == n {
-            "C'est parti !".to_string()
+            tr("C'est parti !", "Here we go!").to_string()
         } else if n == 2 {
             match (mine, others_ready == 1) {
-                (true, _) => "En attente de ton adversaire...".to_string(),
-                (false, true) => "Ton adversaire est pret".to_string(),
-                (false, false) => "Le match commence quand les deux sont prets".to_string(),
+                (true, _) => tr(
+                    "En attente de ton adversaire...",
+                    "Waiting for your opponent...",
+                )
+                .to_string(),
+                (false, true) => {
+                    tr("Ton adversaire est pret", "Your opponent is ready").to_string()
+                }
+                (false, false) => tr(
+                    "Le match commence quand les deux sont prets",
+                    "The match starts when both are ready",
+                )
+                .to_string(),
             }
         } else {
-            format!(
-                "Prets : {} / {}. Le match commence quand tout le monde est pret",
-                others_ready + usize::from(mine),
-                n
-            )
+            let ready = others_ready + usize::from(mine);
+            if crate::i18n::english() {
+                format!("Ready: {ready} / {n}. The match starts when everyone is ready")
+            } else {
+                format!("Prets : {ready} / {n}. Le match commence quand tout le monde est pret")
+            }
         };
         render::centered_text(&status, y, 22.0, render::QUIET);
     }
     hint(mobile::pick(
-        "Un changement annule les \"pret\"",
-        "Fleches : se deplacer    Entree : choisir    Un changement annule les \"pret\"    Echap : quitter",
+        tr("Un changement annule les \"pret\"", "A change cancels \"ready\""),
+        tr("Fleches : se deplacer    Entree : choisir    Un changement annule les \"pret\"    Echap : quitter", "Arrow keys: move    Enter: select    A change cancels \"ready\"    Esc: leave"),
     ));
-    mobile::draw_back("Quitter");
+    mobile::draw_back(tr("Quitter", "Leave"));
 }
 
 /// Le clavier virtuel cache-t-il une partie de l'écran ?
@@ -493,7 +580,7 @@ fn code_rect(c: Vec2) -> Rect {
 fn name_field(name: &str, center: Vec2) {
     let (w, h) = (320.0, 52.0);
     render::centered_text(
-        "Ton pseudo :",
+        tr("Ton pseudo :", "Your name:"),
         center.y - h / 2.0 - 12.0,
         22.0,
         render::QUIET,
@@ -502,7 +589,11 @@ fn name_field(name: &str, center: Vec2) {
     draw_rectangle(rect.x, rect.y, rect.w, rect.h, WHITE);
     draw_rectangle_lines(rect.x, rect.y, rect.w, rect.h, 2.0, render::ACCENT);
     let size = 30.0;
-    let shown = if name.is_empty() { "Joueur" } else { name };
+    let shown = if name.is_empty() {
+        tr("Joueur", "Player")
+    } else {
+        name
+    };
     let color = if name.is_empty() {
         render::QUIET
     } else {
@@ -532,12 +623,16 @@ fn draw_players(room: &RoomState, y: f32) {
             let name = room
                 .names
                 .get(i)
-                .cloned()
-                .unwrap_or_else(|| format!("Joueur {}", i + 1));
+                .map(|n| crate::i18n::tr_fr(n))
+                .unwrap_or_else(|| format!("{} {}", tr("Joueur", "Player"), i + 1));
             let ready = room.ready.get(i).copied().unwrap_or(false);
-            let you = if i == room.you { " (toi)" } else { "" };
+            let you = if i == room.you {
+                tr(" (toi)", " (you)")
+            } else {
+                ""
+            };
             let label = if ready {
-                format!("{name}{you} (pret)")
+                format!("{name}{you} {}", tr("(pret)", "(ready)"))
             } else {
                 format!("{name}{you}")
             };

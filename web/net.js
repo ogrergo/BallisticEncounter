@@ -25,7 +25,7 @@
 
     miniquad_add_plugin({
         name: "ballistic_net",
-        version: 2,
+        version: 3,
         register_plugin: function (importObject) {
             importObject.env.net_server_url = function (ptr, cap) {
                 var bytes = encoder.encode(serverUrl());
@@ -82,6 +82,19 @@
             };
             importObject.env.net_save_name = function (ptr, len) {
                 try { window.localStorage.setItem("ballistic_name", read(ptr, len)); } catch (e) {}
+            };
+            // Langue (0 : français, 1 : anglais), mémorisée dans le navigateur ;
+            // la première fois, celle du navigateur.
+            importObject.env.net_load_lang = function () {
+                var lang = null;
+                try { lang = window.localStorage.getItem("ballistic_lang"); } catch (e) {}
+                if (lang === "fr") return 0;
+                if (lang === "en") return 1;
+                var nav = (navigator.language || "fr").toLowerCase();
+                return nav.indexOf("fr") === 0 ? 0 : 1;
+            };
+            importObject.env.net_save_lang = function (english) {
+                try { window.localStorage.setItem("ballistic_lang", english ? "en" : "fr"); } catch (e) {}
             };
             importObject.env.net_close = function () {
                 if (socket) { socket.onclose = null; socket.close(); socket = null; }
