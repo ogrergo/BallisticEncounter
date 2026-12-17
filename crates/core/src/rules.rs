@@ -30,8 +30,6 @@ pub enum Mechanic {
     Obstacles,
     /// Une seconde flèche part 0,3 s après la première, avec le même réglage.
     DoubleShot,
-    /// Flèche lourde : plus lente, 2 dégâts.
-    HeavyArrow,
     /// Flèche explosive : un souffle repousse archers et flèches proches.
     ExplosiveArrow,
     /// Flèche de téléportation : le tireur apparaît où elle se plante.
@@ -50,14 +48,13 @@ pub enum Mechanic {
 
 impl Mechanic {
     /// Toutes les mécaniques, dans l'ordre d'affichage du salon.
-    pub const ALL: [Mechanic; 13] = [
+    pub const ALL: [Mechanic; 12] = [
         Mechanic::Wind,
         Mechanic::AirDrag,
         Mechanic::RockBounce,
         Mechanic::Obstacles,
         Mechanic::SuddenDeath,
         Mechanic::DoubleShot,
-        Mechanic::HeavyArrow,
         Mechanic::ExplosiveArrow,
         Mechanic::TeleportArrow,
         Mechanic::BouncyArrow,
@@ -74,7 +71,6 @@ impl Mechanic {
             Mechanic::RockBounce => "rock_bounce",
             Mechanic::Obstacles => "obstacles",
             Mechanic::DoubleShot => "double_shot",
-            Mechanic::HeavyArrow => "heavy_arrow",
             Mechanic::ExplosiveArrow => "explosive_arrow",
             Mechanic::TeleportArrow => "teleport_arrow",
             Mechanic::BouncyArrow => "bouncy_arrow",
@@ -86,7 +82,8 @@ impl Mechanic {
     }
 
     /// Depuis un identifiant. L'ancien « vent tournant » est devenu le vent ;
-    /// les cases retirées (aperçus, jauge, gravité faible…) donnent `None`.
+    /// les cases retirées (aperçus, jauge, gravité faible, flèche lourde…)
+    /// donnent `None`.
     pub fn from_id(id: &str) -> Option<Self> {
         if id == "wind_per_turn" {
             return Some(Mechanic::Wind);
@@ -102,7 +99,6 @@ impl Mechanic {
             Mechanic::RockBounce => "Roche",
             Mechanic::Obstacles => "Obstacles",
             Mechanic::DoubleShot => "Deux fleches",
-            Mechanic::HeavyArrow => "Fleche lourde",
             Mechanic::ExplosiveArrow => "Fleche explosive",
             Mechanic::TeleportArrow => "Fleche teleportation",
             Mechanic::BouncyArrow => "Fleche rebondissante",
@@ -121,13 +117,12 @@ impl Mechanic {
             Mechanic::Obstacles => "Rochers, murs et arbres",
             Mechanic::SuddenDeath => "1 PV : premiere touche gagne",
             Mechanic::DoubleShot => "Une 2e fleche part 0,3 s apres",
-            Mechanic::HeavyArrow => "Plus lente, enleve 2 PV",
             Mechanic::ExplosiveArrow => "Souffle qui repousse tout",
             Mechanic::TeleportArrow => "Tu apparais ou elle se plante",
             Mechanic::BouncyArrow => "Rebondit sur sol et obstacles",
             Mechanic::Balloons => "Perce-les : fleche speciale",
             Mechanic::ShotgunArrow => "5 fleches tirees en cone",
-            Mechanic::BoomerangArrow => "Fait demi-tour et revient",
+            Mechanic::BoomerangArrow => "Va, freine et revient vers toi",
             Mechanic::AirDrag => "Les tirs longs ralentissent",
         }
     }
@@ -135,8 +130,7 @@ impl Mechanic {
     /// Sélecteur du salon où la mécanique est rangée.
     pub fn category(self) -> Category {
         match self {
-            Mechanic::HeavyArrow
-            | Mechanic::ExplosiveArrow
+            Mechanic::ExplosiveArrow
             | Mechanic::TeleportArrow
             | Mechanic::BouncyArrow
             | Mechanic::ShotgunArrow
@@ -154,7 +148,6 @@ impl Mechanic {
     /// Flèche spéciale apportée par la mécanique, s'il y en a une.
     pub fn arrow_kind(self) -> Option<ArrowKind> {
         match self {
-            Mechanic::HeavyArrow => Some(ArrowKind::Heavy),
             Mechanic::ExplosiveArrow => Some(ArrowKind::Explosive),
             Mechanic::TeleportArrow => Some(ArrowKind::Teleport),
             Mechanic::BouncyArrow => Some(ArrowKind::Bouncy),
@@ -304,8 +297,14 @@ mod tests {
         assert_eq!(Rules::default().config(), Config::default());
         // Ancienne case, désormais toujours active : ignorée.
         assert_eq!(Rules::from_ids(&["arrow_physics"]), Rules::default());
-        // Cases retirées (gravité faible, aperçus, jauge) : ignorées.
-        for id in ["low_gravity", "aim_preview", "short_preview", "power_gauge"] {
+        // Cases retirées (gravité faible, aperçus, jauge, flèche lourde) : ignorées.
+        for id in [
+            "low_gravity",
+            "aim_preview",
+            "short_preview",
+            "power_gauge",
+            "heavy_arrow",
+        ] {
             assert_eq!(Rules::from_ids(&[id]), Rules::default(), "{id}");
         }
         // L'ancien vent tournant est le vent.
@@ -328,11 +327,11 @@ mod tests {
     #[test]
     fn special_arrows_fill_the_arsenal() {
         let mut rules = Rules::default();
-        rules.set(Mechanic::HeavyArrow, true);
+        rules.set(Mechanic::ExplosiveArrow, true);
         rules.set(Mechanic::BouncyArrow, true);
         assert_eq!(
             rules.config().arsenal,
-            vec![ArrowKind::Heavy, ArrowKind::Bouncy]
+            vec![ArrowKind::Explosive, ArrowKind::Bouncy]
         );
         assert!(rules.config_for(4).map_width > rules.config().map_width);
     }

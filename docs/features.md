@@ -57,7 +57,7 @@ fichier à jour.
 
 | Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
-| Flèche lourde (plus lente, 2 dégâts) | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Flèche lourde » : vitesse × 0,75, enlève 2 PV. |
+| Flèche lourde (plus lente, 2 dégâts) | Option du salon (tout le monde) | ❌ Écarté | M | Retirée du jeu (avis de Louis : les flèches lentes ne sont pas intéressantes). L'ancienne case « Flèche lourde » est ignorée. |
 | Flèche explosive (dégâts de zone) | Option du salon (tout le monde) | ❌ Écarté | M | Remplacée par la flèche explosive à souffle (PR 34). |
 | Flèche fantôme (ne percute pas les autres flèches) | Option du salon (tout le monde) | ❌ Écarté | S |  |
 | Bouclier : tirer pour parer au lieu d'attaquer | Option du salon (tout le monde) | 💡 Idée | M | Joue avec la collision des flèches. |
@@ -67,8 +67,7 @@ fichier à jour.
 | Bonus à tirer (petits ballons) | Option du salon (tout le monde) | ✅ Implémenté |  | Case « Ballons bonus » : 2 ballons qui repoussent à chaque tour ; en percer un donne une flèche spéciale pour le tir suivant, tirée parmi les flèches cochées (toutes si aucune). |
 | Flèche shotgun | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Flèche shotgun » : 5 flèches en cône de 0,2 rad (11°), 1 PV chacune ; les flèches d'une gerbe ne se percutent pas entre elles. |
 | Flèche explosive à souffle | Option du salon (tout le monde) | ✅ Implémenté | M | Remplace le dégât de zone. Souffle de 5 m : archers repoussés jusqu'à 8 m (le tireur aussi), flèches en vol déviées, flèches plantées arrachées. Pas de dégâts de zone ; une touche directe enlève 1 PV. |
-| Flèche boomerang | Option du salon (tout le monde) | 🔨 En cours | M | Case « Flèche boomerang » (à tester) : part 1,4 × plus vite et subit un rappel horizontal de 12 m/s² vers l'arrière. Tirée bas, elle touche au loin à l'aller ; plus haut, elle fait demi-tour et retombe au retour ; vers 39°, elle revient à son tireur qui la rattrape sans dommage. |
-| Revoir ou écarter la flèche lourde | Option du salon (tout le monde) | 💡 Idée | S | Avis de Louis : les flèches lentes sont nulles, pas très intéressantes. Gardée dans le jeu pour l'instant. |
+| Flèche boomerang | Option du salon (tout le monde) | 🔨 En cours | M | Case « Flèche boomerang » (à tester) : dessinée comme un vrai boomerang qui tourne sur lui-même en vol ; part 1,4 × plus vite et subit un rappel horizontal de 12 m/s² vers l'arrière. Tirée bas, elle touche au loin à l'aller ; plus haut, elle fait demi-tour et retombe au retour ; vers 39°, elle revient à son tireur qui la rattrape sans dommage (un rond bleu le montre). |
 
 ## Déplacement et carte
 
@@ -156,18 +155,17 @@ qui part après la fin du match ramène aussi les autres au salon.
 | Obstacles | 2 obstacles (rocher, mur ou arbre) entre les archers. |
 | Mort subite | 1 PV : la première touche gagne la manche. |
 | Deux flèches | Une seconde flèche part 0,3 s après la première, même réglage. |
-| Flèche lourde | Vitesse × 0,75, enlève 2 PV. |
 | Flèche explosive | Souffle de 5 m sans dégâts : repousse les archers (jusqu'à 8 m, tireur compris), dévie les flèches en vol, arrache les flèches plantées. Touche directe : 1 PV. |
 | Flèche shotgun | 5 flèches en cône (0,2 rad), 1 PV chacune. |
 | Flèche téléportation | Le tireur apparaît là où elle se plante (pas dans un archer), à la fin du tour. |
 | Flèche rebondissante | Rebondit sur le sol, les obstacles et les flèches plantées en perdant très peu de vitesse (12 fois au plus). |
-| Flèche boomerang | Part plus vite, fait demi-tour en vol et revient ; son tireur la rattrape sans dommage. |
+| Flèche boomerang | Un boomerang qui tourne en vol : il part plus vite, freine, fait demi-tour et revient. Tiré bas, il touche au loin à l'aller ; tiré haut, il retombe au retour ; son tireur le rattrape sans dommage. |
 | Ballons bonus | 2 ballons en l'air, qui repoussent à chaque tour : en percer un donne une flèche spéciale au tir suivant. |
 
 Toujours actifs, sans case : l'aperçu court (0,6 s de trajectoire) et la jauge
 de force avec le repère du tir précédent. Les anciennes cases « Aperçu de
-trajectoire », « Aperçu court », « Jauge de force » et « Vent tournant » sont
-retirées (un ancien « vent tournant » devient le vent).
+trajectoire », « Aperçu court », « Jauge de force », « Flèche lourde » et « Vent tournant »
+sont retirées (un ancien « vent tournant » devient le vent).
 
 **Flèches spéciales** : les cases « Flèche … » forment l'arsenal du
 match. Sans les ballons, c'est le mode *flèche absolue* : toutes les flèches

@@ -60,19 +60,6 @@ fn double_shot_fires_a_second_arrow_later() {
 }
 
 #[test]
-fn heavy_arrow_removes_two_hp() {
-    let cfg = Config {
-        arsenal: vec![ArrowKind::Heavy],
-        ..Config::default()
-    };
-    let mut w = World::duel(5, &cfg);
-    assert_eq!(w.arrow_kind, Some(ArrowKind::Heavy));
-    let shot = best_shot(&w, 0, 1, &cfg);
-    let hp = w.play_turn(&[Some(shot), None], &cfg).hp;
-    assert_eq!(hp[1], cfg.archer_hp - 2);
-}
-
-#[test]
 fn explosion_pushes_archers_without_hurting_them() {
     let cfg = Config::default();
     let mut w = flat_duel(&cfg, 10.0, 40.0);

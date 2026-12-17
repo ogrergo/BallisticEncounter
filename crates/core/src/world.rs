@@ -24,6 +24,8 @@ const BLAST_PUSH: f32 = 8.0;
 const BLAST_SPEED: f32 = 30.0;
 /// Rotation d'une flèche plantée arrachée par le souffle (rad/s).
 const BLAST_SPIN: f32 = 12.0;
+/// Masse d'une flèche (unité arbitraire : toutes pèsent pareil).
+const ARROW_MASS: f32 = 1.0;
 /// Flèches tirées d'un coup par la flèche shotgun.
 pub const SHOTGUN_PELLETS: usize = 5;
 /// Rappel du boomerang (m/s²) : une poussée à l'horizontale (pour son
@@ -114,8 +116,6 @@ pub struct Shot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArrowKind {
     Normal,
-    /// Plus lente, enlève 2 PV.
-    Heavy,
     /// Explose à l'impact : le souffle repousse archers et flèches proches.
     Explosive,
     /// Son tireur apparaît là où elle se plante, à la fin du tour.
@@ -131,8 +131,7 @@ pub enum ArrowKind {
 
 impl ArrowKind {
     /// Les flèches spéciales.
-    pub const SPECIALS: [ArrowKind; 6] = [
-        ArrowKind::Heavy,
+    pub const SPECIALS: [ArrowKind; 5] = [
         ArrowKind::Explosive,
         ArrowKind::Teleport,
         ArrowKind::Bouncy,
@@ -144,7 +143,6 @@ impl ArrowKind {
     pub fn name(self) -> &'static str {
         match self {
             ArrowKind::Normal => "Normale",
-            ArrowKind::Heavy => "Lourde",
             ArrowKind::Explosive => "Explosive",
             ArrowKind::Teleport => "Teleportation",
             ArrowKind::Bouncy => "Rebondissante",
@@ -153,18 +151,9 @@ impl ArrowKind {
         }
     }
 
-    /// PV enlevés par une touche directe.
-    pub fn damage(self) -> u8 {
-        match self {
-            ArrowKind::Heavy => 2,
-            _ => 1,
-        }
-    }
-
     /// Facteur sur la vitesse de départ.
     pub fn speed_factor(self) -> f32 {
         match self {
-            ArrowKind::Heavy => 0.75,
             ArrowKind::Boomerang => 1.4,
             _ => 1.0,
         }
@@ -377,14 +366,6 @@ impl Arrow {
         let dir = Vec2::from_angle(self.angle);
         let tip_vel = vel + dir.perp() * (self.spin * cfg.arrow_length * COM_FROM_TIP);
         tip_vel.normalized().dot(dir) > PLANT_ALIGNMENT && tip_vel.length() > PLANT_MIN_SPEED
-    }
-
-    /// Masse relative : la flèche lourde pèse le double.
-    fn mass(&self) -> f32 {
-        match self.kind {
-            ArrowKind::Heavy => 2.0,
-            _ => 1.0,
-        }
     }
 
     /// Vrai si la flèche bouge encore (en vol ou en chute).
@@ -1416,7 +1397,7 @@ impl World {
                             arrow.in_archer = Some(archer);
                             direct = Some(archer);
                             let dmg = &mut self.pending_damage[archer];
-                            *dmg = dmg.saturating_add(old.kind.damage());
+                            *dmg = dmg.saturating_add(1);
                             Event::HitArcher {
                                 arrow: i,
                                 archer,
@@ -1539,7 +1520,7 @@ impl World {
             n = -n;
         }
 
-        let (ma, mb) = (a.mass(), b.mass());
+        let (ma, mb) = (ARROW_MASS, ARROW_MASS);
         let l2 = cfg.arrow_length * cfg.arrow_length / 12.0;
         let (ia, ib) = (ma * l2, mb * l2);
         let (ra, rb) = (contact - a.center(cfg), contact - b.center(cfg));
@@ -1603,7 +1584,7 @@ impl World {
             self.rest_against(i, angle, tip, contact, n, cfg);
             return false;
         }
-        let m = a.mass();
+        let m = ARROW_MASS;
         let inertia = m * cfg.arrow_length * cfg.arrow_length / 12.0;
         let k = |dir: Vec2| 1.0 / m + r.cross(dir) * r.cross(dir) / inertia;
         let jn = (1.0 + STONE_RESTITUTION) * approach / k(n);
