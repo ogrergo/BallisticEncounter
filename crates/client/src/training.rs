@@ -2,6 +2,7 @@
 
 use crate::aim::Aim;
 use crate::flight::Flight;
+use crate::i18n::tr;
 use crate::render;
 use crate::view::View;
 use ballistic_core::{Config, Event, World};
@@ -145,7 +146,12 @@ impl Training {
             render::trail(trail, px);
         }
         render::target(world, self.debug);
-        render::arrows(&self.flight.displayed_arrows(&self.cfg), &self.cfg, px);
+        render::arrows(
+            &self.flight.displayed_arrows(&self.cfg),
+            &self.cfg,
+            None,
+            px,
+        );
         let shot = match self.phase {
             Phase::Aiming => self.aim.current(),
             _ => None,
@@ -160,13 +166,20 @@ impl Training {
 
         set_default_camera();
         let text = format!(
-            "Entrainement   Touches : {} / {} tirs",
-            world.hits, self.shots
+            "{}   {} {} / {} {}",
+            tr("Entrainement", "Training"),
+            tr("Touches :", "Hits:"),
+            world.hits,
+            self.shots,
+            tr("tirs", "shots")
         );
         render::text(&text, 20.0, 34.0, 28.0, render::INK);
         if crate::mobile::touch() {
             render::text(
-                "Pose le doigt et glisse vers l'arriere pour viser, leve-le pour tirer.",
+                tr(
+                    "Pose le doigt et glisse vers l'arriere pour viser, leve-le pour tirer.",
+                    "Put your finger down and drag back to aim, lift it to shoot.",
+                ),
                 20.0,
                 screen_height() - 18.0,
                 21.0,
@@ -174,14 +187,20 @@ impl Training {
             );
         } else {
             render::text(
-                "Clic + glisser vers l'arriere pour viser, relacher pour tirer.",
+                tr(
+                    "Clic + glisser vers l'arriere pour viser, relacher pour tirer.",
+                    "Click and drag back to aim, release to shoot.",
+                ),
                 20.0,
                 screen_height() - 44.0,
                 21.0,
                 render::QUIET,
             );
             render::text(
-                "N : nouvelle carte   R : retirer les fleches   D : debug   Echap : menu",
+                tr(
+                    "N : nouvelle carte   R : retirer les fleches   D : debug   Echap : menu",
+                    "N: new map   R: clear arrows   D: debug   Esc: menu",
+                ),
                 20.0,
                 screen_height() - 18.0,
                 21.0,
@@ -190,7 +209,12 @@ impl Training {
         }
         crate::mobile::draw_back("Menu");
         if let Phase::Result { hit: true, .. } = self.phase {
-            render::centered_text("Touche !", screen_height() * 0.3, 48.0, render::ACCENT);
+            render::centered_text(
+                tr("Touche !", "Hit!"),
+                screen_height() * 0.3,
+                48.0,
+                render::ACCENT,
+            );
         }
     }
 }

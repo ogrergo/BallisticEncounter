@@ -1,6 +1,11 @@
 use crate::{Config, MapKind, Rng, Vec2};
 use core::f32::consts::TAU;
 
+/// Hauteur libre au plus bas sous le plafond de la grotte (m).
+pub const CAVE_MIN_CLEAR: f32 = 10.0;
+/// Hauteur libre au plus bas au-dessus d'un archer, dans la grotte (m).
+pub const CAVE_ARCHER_CLEAR: f32 = 14.0;
+
 /// Sol : une polyligne de gauche à droite, à pas régulier.
 ///
 /// Elle couvre la map plus `terrain_extension` de chaque côté.
@@ -34,6 +39,72 @@ impl Terrain {
                 .sum();
             cfg.ground_base + hills
         })
+    }
+
+    /// Plafond de la grotte, au-dessus du sol `ground` : une voûte irrégulière
+    /// vers 20 à 24 m au-dessus du sol moyen, et des stalactites (pointes vers
+    /// le bas). Le plafond reste toujours à `CAVE_MIN_CLEAR` m au moins
+    /// au-dessus du sol, et plus haut au-dessus des archers (`archer_xs`).
+    /// Mêmes points que le sol mais plus serrés, pour des pointes nettes.
+    pub fn cave_ceiling(rng: &mut Rng, cfg: &Config, ground: &Terrain, archer_xs: &[f32]) -> Self {
+        let base = cfg.ground_base + rng.range(20.0, 23.0);
+        let waves: Vec<(f32, f32, f32)> = (0..2)
+            .map(|i| {
+                let wavelength = cfg.map_width / rng.range(0.8, 2.0) / (i * 2 + 1) as f32;
+                let amplitude = rng.range(1.0, 2.5) / (i + 1) as f32;
+                (wavelength, amplitude, rng.range(0.0, TAU))
+            })
+            .collect();
+        let vault = |x: f32| {
+            let v: f32 = waves
+                .iter()
+                .map(|&(wl, amp, ph)| amp * libm::sinf(TAU * x / wl + ph))
+                .sum();
+            (base + v).max(ground.height_at(x) + 14.0)
+        };
+        // Hauteur libre au plus bas sous une stalactite : au-dessus des
+        // archers, assez pour un tir en cloche ; ailleurs, les ballons
+        // (jusqu'à 18 m) peuvent être dessous mais elles descendent bas.
+        let clear_at = |x: f32| {
+            let near = archer_xs.iter().any(|&a| (a - x).abs() < 4.0);
+            if near {
+                CAVE_ARCHER_CLEAR
+            } else {
+                CAVE_MIN_CLEAR
+            }
+        };
+        let count = 6 + (rng.next_u64() % 5) as usize;
+        let spikes: Vec<(f32, f32, f32)> = (0..count)
+            .filter_map(|_| {
+                let x = rng.range(-5.0, cfg.map_width + 5.0);
+                let length = rng.range(3.0, 9.0);
+                let half = length * rng.range(0.15, 0.25);
+                // Raccourcie si elle descendrait trop près du sol.
+                let mut lowest_room = f32::INFINITY;
+                let mut s = x - half;
+                while s <= x + half {
+                    lowest_room = lowest_room.min(vault(s) - ground.height_at(s) - clear_at(s));
+                    s += 0.25;
+                }
+                let length = length.min(lowest_room);
+                (length >= 1.5).then_some((x, length, half))
+            })
+            .collect();
+        let step = 0.25;
+        let start = -cfg.terrain_extension;
+        let end = cfg.map_width + cfg.terrain_extension;
+        let n = libm::ceilf((end - start) / step) as usize;
+        let points = (0..=n)
+            .map(|i| {
+                let x = (start + i as f32 * step).min(end);
+                let drop = spikes
+                    .iter()
+                    .map(|&(sx, len, half)| len * (1.0 - (x - sx).abs() / half).max(0.0))
+                    .fold(0.0, f32::max);
+                Vec2::new(x, vault(x) - drop)
+            })
+            .collect();
+        Self { points }
     }
 
     /// Terrain plat à la hauteur `height` (utile pour les tests).

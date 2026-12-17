@@ -1,6 +1,7 @@
 //! Salon local avant une partie contre l'IA : on choisit la carte et on coche les mécaniques à essayer, sans serveur. Mêmes
 //! sélecteurs que le salon en ligne.
 
+use crate::i18n::tr;
 use crate::picker::{Action, Picker};
 use crate::render;
 use ballistic_core::Rules;
@@ -27,8 +28,12 @@ pub fn draw(rules: &mut Rules, picker: &mut Picker) -> SetupOutcome {
     }
     let h = screen_height();
     let top = h * 0.07;
-    render::centered_text("Contre l'IA", top, 34.0, render::INK);
-    let (action, _) = picker.draw(rules, top + 30.0, &["Jouer", "Retour"]);
+    render::centered_text(tr("Contre l'IA", "Against the AI"), top, 34.0, render::INK);
+    let (action, _) = picker.draw(
+        rules,
+        top + 30.0,
+        &[tr("Jouer", "Play"), tr("Retour", "Back")],
+    );
     match action {
         Some(Action::Map(map)) => rules.map = map,
         Some(Action::NewMap) => rules.map_seed = Some(new_map_seed()),
@@ -40,7 +45,10 @@ pub fn draw(rules: &mut Rules, picker: &mut Picker) -> SetupOutcome {
     render::text(
         crate::mobile::pick(
             "",
-            "Fleches : se deplacer    Entree : choisir    Echap : retour",
+            tr(
+                "Fleches : se deplacer    Entree : choisir    Echap : retour",
+                "Arrow keys: move    Enter: select    Esc: back",
+            ),
         ),
         20.0,
         h - 18.0,

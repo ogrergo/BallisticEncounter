@@ -4,6 +4,9 @@
 use ballistic_core::{Arrow, ArrowState, Config, Event, Shot, Vec2 as V, World};
 use ballistic_proto::timing;
 
+/// Au-delà de ce déplacement (m) en un pas, c'est un saut d'un bord à l'autre.
+const WRAP_JUMP: f32 = 8.0;
+
 pub struct Flight {
     pub world: World,
     /// Flèches au pas précédent, pour interpoler l'affichage.
@@ -96,6 +99,9 @@ impl Flight {
             .iter()
             .enumerate()
             .map(|(i, cur)| match self.prev.get(i) {
+                // Carte Boucle : la flèche vient de passer d'un bord à
+                // l'autre, on ne la fait pas traverser l'écran.
+                Some(prev) if (cur.pos - prev.pos).length() > WRAP_JUMP => *cur,
                 Some(prev) if cur.state == ArrowState::Flying => {
                     let dir = V::from_angle(prev.angle).lerp(V::from_angle(cur.angle), alpha);
                     Arrow {

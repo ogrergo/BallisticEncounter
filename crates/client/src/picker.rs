@@ -7,6 +7,7 @@
 //! développeur) : l'écran reçoit une [`Action`] et l'applique à sa façon
 //! (message au serveur, ou réglage local).
 
+use crate::i18n::{tr, tr_fr};
 use crate::render;
 use ballistic_core::{Category, MapKind, Mechanic, Rules};
 use macroquad::prelude::*;
@@ -155,13 +156,15 @@ impl Picker {
             let line = match (rules.map, rules.map_seed) {
                 // Le fond du salon est la 1re manche : on dit laquelle.
                 (MapKind::Random, Some(seed)) => format!(
-                    "{}  -  1re manche : {}",
-                    rules.map.description(),
-                    MapKind::Random.pick(seed, None).name()
+                    "{}  -  {} {}",
+                    tr_fr(rules.map.description()),
+                    tr("1re manche :", "round 1:"),
+                    tr_fr(MapKind::Random.pick(seed, None).name())
                 ),
                 _ => format!(
-                    "{}  -  nouvelle carte a chaque manche",
-                    rules.map.description()
+                    "{}  -  {}",
+                    tr_fr(rules.map.description()),
+                    tr("nouvelle carte a chaque manche", "new map every round")
                 ),
             };
             render::centered_text(&line, y, 18.0, render::QUIET);
@@ -223,7 +226,7 @@ fn layout(top: f32, buttons: &[&str]) -> (Vec<Vec<Placed>>, Vec<Title>) {
     let options = shown(Category::Options);
     if !options.is_empty() {
         titles.push(Title {
-            text: "Options de jeu",
+            text: tr("Options de jeu", "Game options"),
             y: y + 16.0,
         });
         y += TITLE_H;
@@ -250,7 +253,7 @@ fn layout(top: f32, buttons: &[&str]) -> (Vec<Vec<Placed>>, Vec<Title>) {
     let arrows = shown(Category::Arrows);
     if !arrows.is_empty() {
         titles.push(Title {
-            text: "Fleches speciales",
+            text: tr("Fleches speciales", "Special arrows"),
             y: y + 16.0,
         });
         y += TITLE_H;
@@ -278,7 +281,7 @@ fn draw_item(p: &Placed, rules: &Rules, buttons: &[&str], hover: bool) {
             let on = rules.map == m;
             card(r, on, hover);
             centered_label(
-                m.name(),
+                &tr_fr(m.name()),
                 r,
                 21.0,
                 if on { render::ACCENT } else { render::INK },
@@ -286,16 +289,26 @@ fn draw_item(p: &Placed, rules: &Rules, buttons: &[&str], hover: bool) {
         }
         Item::NewMap => {
             card(r, false, hover);
-            centered_label("Nouvelle carte", r, 21.0, render::INK);
+            centered_label(tr("Nouvelle carte", "New map"), r, 21.0, render::INK);
         }
         Item::Mechanic(m) => {
             let on = rules.is_on(m);
             if m.category() == Category::Arrows {
                 // Sous le titre « Fleches speciales », « Fleche » est sous-entendu.
-                let short = capitalized(m.name().strip_prefix("Fleche ").unwrap_or(m.name()));
-                arrow_card(m, &short, on, r, hover);
+                let name = tr_fr(m.name());
+                let short = name
+                    .strip_prefix("Fleche ")
+                    .or_else(|| name.strip_suffix(" arrow"))
+                    .unwrap_or(&name);
+                arrow_card(m, &capitalized(short), on, r, hover);
             } else {
-                render::toggle(m.name(), m.description(), on, r.center(), r.w);
+                render::toggle(
+                    &tr_fr(m.name()),
+                    &tr_fr(m.description()),
+                    on,
+                    r.center(),
+                    r.w,
+                );
             }
         }
         Item::Button(i) => {
