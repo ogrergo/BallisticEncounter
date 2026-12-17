@@ -245,6 +245,28 @@ fn big_planet_arrows_go_around_to_hit() {
 }
 
 #[test]
+fn big_planet_mountains_stop_the_flat_orbit() {
+    // Sans montagnes, un tir presque à l'horizontale se mettait en orbite et
+    // touchait l'adversaire sur toutes les cartes : il doit se planter.
+    let cfg = cfg_for(MapKind::BigPlanet, 2);
+    for seed in 0..10 {
+        let w = World::duel(seed, &cfg);
+        let up = w.archers[0].up;
+        for side in [1.0f32, -1.0] {
+            for tilt in [0.0f32, 3.0] {
+                let angle = up.angle() + side * (90.0 - tilt).to_radians();
+                for k in 0..=70 {
+                    let power = 0.3 + 0.01 * k as f32;
+                    let mut sim = w.clone();
+                    let hp = sim.play_turn(&[Some(Shot { angle, power }), None], &cfg).hp[1];
+                    assert_eq!(hp, cfg.archer_hp, "graine {seed}, {tilt}°, force {power}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn teleport_lands_standing_on_a_body() {
     use ballistic_core::{ArrowKind, Mechanic};
     for map in NEW_MAPS {

@@ -1083,6 +1083,8 @@ impl World {
             self.bodies
                 .iter()
                 .filter_map(|b| b.stand(p))
+                // Pas sous une montagne de la grosse planète.
+                .filter(|&(q, u)| self.bodies.iter().all(|b| !b.contains(q + u * 0.3)))
                 .min_by(|x, y| (p - x.0).length().total_cmp(&(p - y.0).length()))
         };
         let free = |pos: Vec2| {

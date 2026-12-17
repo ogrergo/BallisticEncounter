@@ -99,8 +99,8 @@ comment ça marche » plus bas).
 | Montagne | Option du salon (tout le monde) | ✅ Implémenté | S | Une haute montagne entre chaque paire d'archers voisins : il faut tirer en cloche. PR 33. |
 | Cube (boîte fermée) | Option du salon (tout le monde) | ✅ Implémenté | S | Sol plat, deux murs et un plafond à 22 m : les flèches y rebondissent (4 rebonds au plus). PR 33. |
 | Monde carré | À décider | ❌ Écarté | L | Retiré (PR 49) : on n'arrivait pas à se toucher. Remplacé par la grosse planète. |
-| Grosse planète | Option du salon (tout le monde) | ✅ Implémenté | M | Remplace le monde carré. Une seule grosse planète (rayon 16 à 20 m, +3 m par joueur au-delà de 2), archers répartis tout autour ; en duel, aux antipodes. L'adversaire est caché : il faut faire tourner la flèche autour grâce à la gravité. L'IA touche 20 fois sur 20. PR 49. |
-| Carte « planètes » | Option du salon (tout le monde) | ✅ Implémenté | L | Chaque archer sur sa planète, plus 2 ou 3 petites planètes au hasard dans le champ (4 ou 5 planètes en tout en duel) ; chaque planète attire les flèches. Une flèche lente retombe ou se met en orbite, une rapide s'échappe en se courbant ; elle reste tant qu'elle est en vue (60 s de vol au plus, animation accélérée après 10 s). PR 36, PR 49. |
+| Grosse planète | Option du salon (tout le monde) | ✅ Implémenté | M | Remplace le monde carré. Une seule grosse planète (rayon 16 à 20 m, +3 m par joueur au-delà de 2), archers répartis tout autour ; en duel, aux antipodes. L'adversaire est caché : il faut faire tourner la flèche autour grâce à la gravité. Une ou deux montagnes (5 à 9 m) sur chaque chemin entre deux archers : le tir rasant qui se met en orbite s'y plante, il faut passer par-dessus. L'IA touche 20 fois sur 20. PR 49, montagnes PR 64. |
+| Carte « planètes » | Option du salon (tout le monde) | ✅ Implémenté | L | Chaque archer sur sa planète, plus 1 à 3 petites planètes au hasard dans le champ (3 à 5 planètes en tout en duel) ; chaque planète attire les flèches. Une flèche lente retombe ou se met en orbite, une rapide s'échappe en se courbant ; elle reste tant qu'elle est en vue (60 s de vol au plus, animation accélérée après 10 s). PR 36, PR 49. |
 | Planètes : 3 à 5 planètes au lieu de 4 à 5 | Option du salon (tout le monde) | 💡 Idée | S | Louis aimait bien les parties à 3 planètes : en duel, 1 à 3 petites planètes au hasard en plus de celles des archers. |
 | Carte « Boucle » (les bords se rejoignent) | Option du salon (tout le monde) | ✅ Implémenté | M | Des îlots flottants dans une boîte sans bord : ce qui sort à gauche revient par la droite, ce qui sort en haut revient par le bas (et inversement). On peut toucher l'adversaire « par l'autre côté » ; une flèche ratée retombe d'en haut, de plus en plus vite, et se perd au bout de 10 s de vol. Bords de la boîte en pointillé. L'IA touche 20 fois sur 20. PR 62. |
 | Plateformes | À décider | 💡 Idée | M | Plateformes en l'air que les flèches ne peuvent pas traverser ; les archers peuvent être posés dessus. |
@@ -216,7 +216,7 @@ local contre l'IA.
 | Montagne | Une montagne entre chaque paire d'archers voisins. |
 | Cube | Sol plat, murs et plafond : les flèches y rebondissent. |
 | Planètes | Archers sur des planètes qui attirent les flèches (orbites possibles ; une flèche reste tant qu'elle est en vue, 60 s de vol au plus, animation accélérée après 10 s). |
-| Grosse planète | Une seule grosse planète, archers aux antipodes : la flèche doit faire le tour. |
+| Grosse planète | Une seule grosse planète avec des montagnes, archers aux antipodes : la flèche doit faire le tour en passant par-dessus. |
 | Îles flottantes | Archers sur des îlots en l'air, rien dessous. |
 
 Planètes, grosse planète et îles sont des cartes « de corps solides »

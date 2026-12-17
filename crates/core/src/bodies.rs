@@ -28,6 +28,9 @@ pub struct Body {
     pub shape: Shape,
     /// Attraction de la planète (G·M, m³/s²), 0 pour un corps qui n'attire pas.
     pub mu: f32,
+    /// Faux pour une montagne de la grosse planète : un archer ne s'y pose
+    /// pas (téléportation, souffle), il reste sur la planète.
+    pub standable: bool,
 }
 
 /// D'où vient la gravité.
@@ -68,6 +71,7 @@ impl Body {
         Self {
             shape: Shape::Disc { center, radius },
             mu,
+            standable: true,
         }
     }
 
@@ -135,6 +139,9 @@ impl Body {
     /// Place debout la plus proche de `p` : pieds sur la surface, et la
     /// direction de la tête. `None` si le corps n'a pas de face où se tenir.
     pub fn stand(&self, p: Vec2) -> Option<(Vec2, Vec2)> {
+        if !self.standable {
+            return None;
+        }
         match &self.shape {
             Shape::Disc { .. } => Some(self.surface(p)),
             // On ne tient que sur les faces tournées vers le haut (dessus d'une île).
@@ -284,7 +291,7 @@ fn planets(rng: &mut Rng, cfg: &Config) -> Layout {
         spots.push((center + up * radius, up));
     }
     // Petites planètes dans le champ, au-dessus ou en dessous de la ligne
-    // des archers : 4 ou 5 planètes en tout en duel, un peu plus à 3-4.
+    // des archers : 3 à 5 planètes en tout en duel, un peu plus à 3-4.
     let lo = xs.iter().copied().fold(f32::INFINITY, f32::min);
     let hi = xs.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     let mid = bodies
@@ -295,7 +302,7 @@ fn planets(rng: &mut Rng, cfg: &Config) -> Layout {
         })
         .sum::<f32>()
         / bodies.len() as f32;
-    let small = xs.len().max(3) - 1 + (rng.next_u64() % 2) as usize;
+    let small = xs.len().max(3) - 2 + (rng.next_u64() % 3) as usize;
     let mut placed = 0;
     for _ in 0..200 {
         if placed == small {
@@ -355,7 +362,47 @@ fn big_planet(rng: &mut Rng, cfg: &Config) -> Layout {
             (center + up * radius, up)
         })
         .collect();
-    let bodies = vec![Body::disc(center, radius, g * radius * radius)];
+    let mut bodies = vec![Body::disc(center, radius, g * radius * radius)];
+    // Une montagne entre chaque archer et le suivant (en duel, une sur
+    // chaque chemin autour de la planète) : le tir rasant qui se met en
+    // orbite s'y plante, il faut passer par-dessus.
+    let mut angles: Vec<f32> = spots.iter().map(|&(_, up)| up.angle()).collect();
+    angles.sort_by(f32::total_cmp);
+    for i in 0..angles.len() {
+        let a0 = angles[i];
+        let a1 = if i + 1 < angles.len() {
+            angles[i + 1]
+        } else {
+            angles[0] + 2.0 * PI
+        };
+        let gap = a1 - a0;
+        // Une ou deux montagnes, plus ou moins près de chaque archer : la
+        // bonne hausse change d'une carte à l'autre.
+        let count = 1 + (rng.next_u64() % 2) as usize;
+        let mut placed: Vec<(f32, f32)> = Vec::new();
+        for _ in 0..count * 10 {
+            if placed.len() == count {
+                break;
+            }
+            let at = a0 + gap * rng.range(0.25, 0.75);
+            // Demi-largeur de la base (angle), sans approcher les archers.
+            let half = (rng.range(4.5, 7.0) / radius).min(gap * 0.15);
+            // Deux montagnes côte à côte, pas l'une dans l'autre.
+            if placed.iter().any(|&(a, h)| (a - at).abs() < h + half) {
+                continue;
+            }
+            placed.push((at, half));
+            let height = rng.range(MOUNTAIN_HEIGHT.0, MOUNTAIN_HEIGHT.1);
+            bodies.push(mountain(
+                center,
+                radius,
+                at,
+                half,
+                height,
+                rng.range(-0.35, 0.35),
+            ));
+        }
+    }
     Layout {
         bounds: grow(union(&bodies), 70.0),
         view: Some(view(&bodies, &spots)),
@@ -364,6 +411,34 @@ fn big_planet(rng: &mut Rng, cfg: &Config) -> Layout {
         spots,
         max_flight: Some(MAX_FLIGHT),
         wrap: None,
+    }
+}
+
+/// Hauteur des montagnes de la grosse planète (m), tirée entre ces bornes.
+const MOUNTAIN_HEIGHT: (f32, f32) = (5.0, 9.0);
+
+/// Montagne posée sur la planète (centre, rayon) à l'angle `at` : un
+/// triangle dont la base, de demi-largeur `half` (angle), s'enfonce dans la
+/// planète, et dont le sommet est à `height` m au-dessus du sol, décalé de
+/// `tilt` (part de la demi-largeur) pour qu'elle ne soit pas symétrique.
+fn mountain(center: Vec2, radius: f32, at: f32, half: f32, height: f32, tilt: f32) -> Body {
+    let base = radius - 1.5;
+    let points = vec![
+        center + Vec2::from_angle(at - half) * base,
+        center + Vec2::from_angle(at + tilt * half) * (radius + height),
+        center + Vec2::from_angle(at + half) * base,
+    ];
+    // Sens trigonométrique, comme le veut `Shape::Poly`.
+    let (a, b, c) = (points[0], points[1], points[2]);
+    let points = if (b - a).cross(c - a) > 0.0 {
+        points
+    } else {
+        vec![a, c, b]
+    };
+    Body {
+        shape: Shape::Poly(points),
+        mu: 0.0,
+        standable: false,
     }
 }
 
@@ -381,6 +456,7 @@ fn island(x: f32, top: f32, width: f32, depth: f32) -> Body {
     Body {
         shape: Shape::Poly(points),
         mu: 0.0,
+        standable: true,
     }
 }
 
@@ -504,15 +580,18 @@ mod tests {
     }
 
     #[test]
-    fn planets_has_four_or_five_planets_in_a_duel() {
+    fn planets_has_three_to_five_planets_in_a_duel() {
         let c = cfg(MapKind::Planets);
         let mut counts = [0; 8];
         for seed in 0..100 {
             let n = layout(seed, &c).unwrap().bodies.len();
             counts[n.min(7)] += 1;
         }
-        assert_eq!(counts[4] + counts[5], 100, "{counts:?}");
-        assert!(counts[4] > 20 && counts[5] > 20, "{counts:?}");
+        assert_eq!(counts[3] + counts[4] + counts[5], 100, "{counts:?}");
+        assert!(
+            counts[3] > 15 && counts[4] > 15 && counts[5] > 15,
+            "{counts:?}"
+        );
     }
 
     #[test]
@@ -520,7 +599,9 @@ mod tests {
         let c = cfg(MapKind::BigPlanet);
         for seed in 0..50 {
             let l = layout(seed, &c).unwrap();
-            assert_eq!(l.bodies.len(), 1);
+            // La planète et une ou deux montagnes de chaque côté.
+            assert!((3..=5).contains(&l.bodies.len()), "graine {seed}");
+            assert!(l.bodies[1..].iter().all(|b| !b.standable && b.mu == 0.0));
             let (a, b) = (l.spots[0].1, l.spots[1].1);
             // Presque opposés : à moins de 15° des antipodes.
             assert!(a.dot(b) < -(15f32.to_radians().cos()), "graine {seed}");
