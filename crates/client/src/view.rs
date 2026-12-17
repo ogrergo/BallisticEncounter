@@ -58,6 +58,15 @@ impl View {
     /// Tous les corps solides (planètes, îles) et les archers,
     /// avec de la marge pour les tirs en cloche.
     fn around_bodies(world: &World, cfg: &Config) -> Self {
+        if let Some(b) = world.wrap {
+            // Carte Boucle : toute la boîte, juste ses bords en plus.
+            let (lo, hi) = (vec2(b.min.x, b.min.y), vec2(b.max.x, b.max.y));
+            let size = (hi - lo) * 1.04;
+            return Self {
+                center: (lo + hi) / 2.0,
+                width: size.x.max(size.y * aspect()),
+            };
+        }
         let (mut lo, mut hi) = (
             vec2(f32::INFINITY, f32::INFINITY),
             vec2(f32::NEG_INFINITY, f32::NEG_INFINITY),

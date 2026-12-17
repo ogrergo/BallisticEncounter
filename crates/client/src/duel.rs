@@ -842,7 +842,13 @@ impl Duel {
         for (_, trail) in &self.flight.trails {
             render::trail(trail, px);
         }
-        render::arrows(&self.flight.displayed_arrows(&self.cfg), &self.cfg, px);
+        render::arrows(
+            &self.flight.displayed_arrows(&self.cfg),
+            &self.cfg,
+            world.wrap,
+            px,
+        );
+        render::wrap_frame(world, px);
         for &(at, color, age) in &self.impacts {
             render::impact(at, color, age / IMPACT_GROW, px);
         }
