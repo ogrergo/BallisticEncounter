@@ -1,6 +1,6 @@
 //! Salons : un `Match` de 2 à 4 joueurs, piloté par une tâche tokio.
 
-use ballistic_core::{Config, MapKind, Match, Mechanic, Phase, Rules, MAX_PLAYERS};
+use ballistic_core::{Character, Config, GameMode, MapKind, Match, Phase, Settings, MAX_PLAYERS};
 use ballistic_proto::{timing, ClientMsg, ServerMsg};
 use rand::Rng;
 use std::collections::HashMap;
@@ -99,15 +99,14 @@ impl Lobby {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Stage {
-    /// Salon avant le match : les joueurs arrivent (2 à 4), règlent les
-    /// mécaniques, puis chacun se dit prêt.
+    /// Salon avant le match : les joueurs arrivent (2 à 4), choisissent la
+    /// carte, le mode et leur personnage, puis chacun se dit prêt.
     Waiting,
     /// Les joueurs règlent leur tir.
     Preparing,
-    /// Les clients affichent le tour joué.
+    /// Les clients affichent le tour joué. Après le dernier tour du match,
+    /// tout le monde repasse au salon.
     Displaying,
-    /// Match fini : on attend une éventuelle revanche.
-    Over,
 }
 
 struct Room {
@@ -119,10 +118,10 @@ struct Room {
     order: Vec<usize>,
     game: Option<Match>,
     stage: Stage,
-    /// Joueurs du match qui ont demandé une revanche (match fini seulement).
-    rematch: Vec<bool>,
-    /// Mécaniques choisies dans le salon.
-    rules: Rules,
+    /// Carte et mode choisis dans le salon.
+    settings: Settings,
+    /// Personnage choisi à chaque place.
+    characters: [Character; MAX_PLAYERS],
     /// Pseudo choisi à chaque place (vide = « Joueur N »).
     names: [String; MAX_PLAYERS],
     /// Places prêtes à lancer le match (salon seulement).
@@ -143,8 +142,11 @@ impl Room {
             order: Vec::new(),
             game: None,
             stage: Stage::Waiting,
-            rematch: Vec::new(),
-            rules: Rules::default().with_map_seed(Some(new_map_seed())),
+            settings: Settings {
+                map_seed: Some(new_map_seed()),
+                ..Settings::default()
+            },
+            characters: std::array::from_fn(Character::for_slot),
             names: Default::default(),
             ready: [false; MAX_PLAYERS],
             deadline,
@@ -214,20 +216,30 @@ impl Room {
         let present = self.present();
         let ready: Vec<bool> = present.iter().map(|&s| self.ready[s]).collect();
         let names: Vec<String> = present.iter().map(|&s| self.name(s)).collect();
+        let characters = self.character_ids(&present);
         for (you, &slot) in present.iter().enumerate() {
             self.send_slot(
                 slot,
                 ServerMsg::Room {
-                    mechanics: self.rules.ids(),
+                    mode: self.settings.mode.id().to_string(),
                     players: present.len() as u8,
                     ready: ready.clone(),
                     you,
-                    map: self.rules.map.id().to_string(),
+                    map: self.settings.map.id().to_string(),
                     names: names.clone(),
-                    map_seed: self.rules.map_seed,
+                    map_seed: self.settings.map_seed,
+                    characters: characters.clone(),
                 },
             );
         }
+    }
+
+    /// Identifiants des personnages des places `slots`.
+    fn character_ids(&self, slots: &[usize]) -> Vec<String> {
+        slots
+            .iter()
+            .map(|&s| self.characters[s].id().to_string())
+            .collect()
     }
 
     /// Joueur du match assis à la place `slot`.
@@ -246,6 +258,7 @@ impl Room {
                 };
                 self.slots[slot] = Some(out);
                 self.names[slot].clear();
+                self.characters[slot] = Character::for_slot(slot);
                 let _ = reply.send(Ok(slot));
                 // Plus d'expiration : les joueurs règlent le salon.
                 self.deadline = None;
@@ -253,27 +266,33 @@ impl Room {
                 self.send_room();
             }
             RoomEvent::Msg { player: slot, msg } => match (self.stage, msg) {
-                (Stage::Waiting, ClientMsg::SetMechanic { id, on }) => {
-                    if let Some(m) = Mechanic::from_id(&id) {
-                        if self.rules.is_on(m) != on {
-                            self.rules.set(m, on);
+                (Stage::Waiting, ClientMsg::SetMode { id }) => {
+                    if let Some(mode) = GameMode::from_id(&id) {
+                        if self.settings.mode != mode {
+                            self.settings.mode = mode;
                             // Les règles ont changé : chacun doit revalider.
                             self.ready = [false; MAX_PLAYERS];
                         }
                     }
                     self.send_room();
                 }
+                (Stage::Waiting, ClientMsg::SetCharacter { id }) => {
+                    if let Some(c) = Character::from_id(&id) {
+                        self.characters[slot] = c;
+                    }
+                    self.send_room();
+                }
                 (Stage::Waiting, ClientMsg::SetMap { id }) => {
                     if let Some(map) = MapKind::from_id(&id) {
-                        if self.rules.map != map {
-                            self.rules.map = map;
+                        if self.settings.map != map {
+                            self.settings.map = map;
                             self.ready = [false; MAX_PLAYERS];
                         }
                     }
                     self.send_room();
                 }
                 (Stage::Waiting, ClientMsg::NewMap) => {
-                    self.rules.map_seed = Some(new_map_seed());
+                    self.settings.map_seed = Some(new_map_seed());
                     self.ready = [false; MAX_PLAYERS];
                     self.send_room();
                 }
@@ -298,21 +317,12 @@ impl Room {
                         self.on_shot(player, shot);
                     }
                 }
-                // Accepté dès que le match est fini, même pendant l'affichage du dernier tour.
-                (_, ClientMsg::Rematch) if self.match_over() => {
-                    if let Some(player) = self.player_of(slot) {
-                        self.rematch[player] = true;
-                    }
-                    if self.stage == Stage::Over && self.rematch.iter().all(|&r| r) {
-                        self.start_match();
-                    }
-                }
                 // Accepté à tout moment du match (menu pause), même en plein
                 // tour : tout le monde revient au salon, réglages gardés.
-                (Stage::Preparing | Stage::Displaying | Stage::Over, ClientMsg::BackToRoom) => {
+                (Stage::Preparing | Stage::Displaying, ClientMsg::BackToRoom) => {
                     self.back_to_room()
                 }
-                // Tir hors délai, revanche en cours de match… : ignoré.
+                // Tir hors délai, réglage en plein match… : ignoré.
                 _ => {}
             },
             RoomEvent::Left { player: slot } => {
@@ -355,7 +365,6 @@ impl Room {
             }
             Stage::Preparing => self.resolve(),
             Stage::Displaying => self.after_display(),
-            Stage::Over => {}
         }
         true
     }
@@ -367,7 +376,6 @@ impl Room {
         self.stage = Stage::Waiting;
         self.game = None;
         self.order.clear();
-        self.rematch.clear();
         self.ready = [false; MAX_PLAYERS];
         self.deadline =
             (self.present().len() < 2).then(|| Instant::now() + self.timing.waiting_timeout);
@@ -383,26 +391,24 @@ impl Room {
 
     fn start_match(&mut self) {
         let seed: u64 = rand::rng().random();
-        // Revanche : les mêmes joueurs, dans le même ordre.
-        if self.stage == Stage::Waiting {
-            self.order = self.present();
-        }
+        self.order = self.present();
         let n = self.order.len();
-        self.rematch = vec![false; n];
-        self.cfg = self.rules.config_for(n);
+        self.cfg = self.settings.config_for(n);
         self.game = Some(Match::new(seed, &self.cfg));
         let names: Vec<String> = self.order.iter().map(|&s| self.name(s)).collect();
+        let characters = self.character_ids(&self.order);
         for you in 0..n {
             self.send(
                 you,
                 ServerMsg::Start {
                     seed,
                     you,
-                    mechanics: self.rules.ids(),
+                    mode: self.settings.mode.id().to_string(),
                     players: n,
-                    map: self.rules.map.id().to_string(),
+                    map: self.settings.map.id().to_string(),
                     names: names.clone(),
-                    map_seed: self.rules.map_seed,
+                    map_seed: self.settings.map_seed,
+                    characters: characters.clone(),
                 },
             );
         }
@@ -476,12 +482,9 @@ impl Room {
                 game.next_round(&self.cfg);
                 self.start_turn();
             }
-            Phase::MatchOver { .. } => {
-                self.stage = Stage::Over;
-                if self.rematch.iter().all(|&r| r) {
-                    self.start_match();
-                }
-            }
+            // Match fini : tout le monde repasse au salon. Chaque client
+            // garde l'écran de fin jusqu'à un clic.
+            Phase::MatchOver { .. } => self.back_to_room(),
         }
     }
 }

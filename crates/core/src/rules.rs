@@ -3,19 +3,11 @@
 //! Une mécanique ne fait que modifier la [`Config`] du match : le serveur et
 //! les deux clients en tirent la même configuration, la simulation reste
 //! déterministe. Pour en ajouter une : une variante dans [`Mechanic`], son
-//! texte, sa [`Category`] et son effet dans [`Rules::config`]. Toutes les
-//! mécaniques sont proposées dans le salon.
+//! texte et son effet dans [`Rules::config`]. Le salon ne propose pas les
+//! mécaniques une à une : elles viennent de la carte
+//! ([`MapKind::preset`]) et du mode de jeu ([`GameMode`](crate::GameMode)).
 
 use crate::{ArrowKind, Config, MapKind};
-
-/// Sélecteur du salon où une mécanique est rangée.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Category {
-    /// Options générales du match (vent, obstacles, mort subite…).
-    Options,
-    /// Flèches spéciales, et la façon de les obtenir (ballons).
-    Arrows,
-}
 
 /// Une mécanique qu'on peut activer ou non.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,24 +119,6 @@ impl Mechanic {
         }
     }
 
-    /// Sélecteur du salon où la mécanique est rangée.
-    pub fn category(self) -> Category {
-        match self {
-            Mechanic::ExplosiveArrow
-            | Mechanic::TeleportArrow
-            | Mechanic::BouncyArrow
-            | Mechanic::ShotgunArrow
-            | Mechanic::BoomerangArrow
-            | Mechanic::Balloons => Category::Arrows,
-            Mechanic::Wind
-            | Mechanic::SuddenDeath
-            | Mechanic::RockBounce
-            | Mechanic::Obstacles
-            | Mechanic::DoubleShot
-            | Mechanic::AirDrag => Category::Options,
-        }
-    }
-
     /// Flèche spéciale apportée par la mécanique, s'il y en a une.
     pub fn arrow_kind(self) -> Option<ArrowKind> {
         match self {
@@ -154,6 +128,17 @@ impl Mechanic {
             Mechanic::ShotgunArrow => Some(ArrowKind::Shotgun),
             Mechanic::BoomerangArrow => Some(ArrowKind::Boomerang),
             _ => None,
+        }
+    }
+
+    /// Effet d'une mécanique de carte (vent, roche, obstacles) sur `cfg` ;
+    /// les autres ne font rien ici.
+    pub(crate) fn apply_to_map(self, cfg: &mut Config) {
+        match self {
+            Mechanic::Wind => cfg.wind_max = WIND_MAX,
+            Mechanic::RockBounce => cfg.rock_zones = ROCK_ZONES,
+            Mechanic::Obstacles => cfg.obstacles = OBSTACLES,
+            _ => {}
         }
     }
 
@@ -230,14 +215,8 @@ impl Rules {
         let mut cfg = Config::default().with_players(players);
         cfg.map = self.map;
         cfg.map_seed = self.map_seed;
-        if self.is_on(Mechanic::Wind) {
-            cfg.wind_max = WIND_MAX;
-        }
-        if self.is_on(Mechanic::RockBounce) {
-            cfg.rock_zones = ROCK_ZONES;
-        }
-        if self.is_on(Mechanic::Obstacles) {
-            cfg.obstacles = OBSTACLES;
+        for m in self.enabled() {
+            m.apply_to_map(&mut cfg);
         }
         if self.is_on(Mechanic::DoubleShot) {
             cfg.arrows_per_turn = 2;
@@ -343,13 +322,5 @@ mod tests {
         assert_eq!(Rules::default().config().map, MapKind::Hills);
         let seeded = Rules::default().with_map_seed(Some(42));
         assert_eq!(seeded.config().map_seed, Some(42));
-    }
-
-    #[test]
-    fn arrows_and_balloons_are_in_the_arrow_picker() {
-        for m in Mechanic::ALL {
-            let arrow = m.arrow_kind().is_some() || m == Mechanic::Balloons;
-            assert_eq!(m.category() == Category::Arrows, arrow, "{m:?}");
-        }
     }
 }

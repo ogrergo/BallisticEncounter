@@ -92,9 +92,36 @@ const DICT: &[(&str, &str)] = &[
         "Islands in the sky: nothing below, mind the void",
     ),
     (
+        "Pas de bord : sors a gauche, reviens par la droite",
+        "No edges: leave on the left, come back on the right",
+    ),
+    (
+        "Un plafond a stalactites : les fleches s'y plantent",
+        "A ceiling of stalactites: arrows stick into it",
+    ),
+    (
         "Une autre carte au hasard a chaque manche",
         "A different random map every round",
     ),
+    // Modes de jeu (core/modes.rs).
+    ("Deathmatch", "Deathmatch"),
+    ("Ballons", "Balloons"),
+    ("Classique", "Classic"),
+    (
+        "1 PV chacun, une fleche speciale au hasard par manche",
+        "1 HP each, a random special arrow every round",
+    ),
+    (
+        "3 PV, perce les ballons pour gagner des fleches",
+        "3 HP, pop balloons to win special arrows",
+    ),
+    ("3 PV, fleches normales", "3 HP, normal arrows"),
+    // Personnages (core/characters.rs).
+    ("Archer", "Archer"),
+    ("Rodeur", "Ranger"),
+    ("Chevalier", "Knight"),
+    ("Viking", "Viking"),
+    ("Sorcier", "Wizard"),
     // Mécaniques (core/rules.rs).
     ("Vent", "Wind"),
     ("Mort subite", "Sudden death"),

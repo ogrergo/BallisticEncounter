@@ -1,9 +1,8 @@
 //! Dessin du monde, en formes simples. Unités : mètres.
 
-use crate::i18n::tr;
 use ballistic_core::{
-    Aabb, Archer, Arrow, ArrowKind, ArrowState, Config, ObstacleLook, Shape, Shot, Side, Vec2 as V,
-    World,
+    Aabb, Archer, Arrow, ArrowKind, ArrowState, Character, Config, ObstacleLook, Shape, Shot, Side,
+    Vec2 as V, World,
 };
 use macroquad::prelude::*;
 
@@ -19,6 +18,11 @@ const ROCK: Color = Color::new(0.45, 0.45, 0.47, 1.0);
 const WOOD: Color = Color::new(0.45, 0.33, 0.22, 1.0);
 const LEAVES: Color = Color::new(0.35, 0.55, 0.30, 1.0);
 const BALLOON: Color = Color::new(0.95, 0.75, 0.15, 1.0);
+/// Couvre-chefs des personnages (opaques).
+const RANGER: Color = Color::new(0.20, 0.45, 0.20, 1.0);
+const STEEL: Color = Color::new(0.62, 0.64, 0.68, 1.0);
+const HORN: Color = Color::new(0.93, 0.89, 0.76, 1.0);
+const WIZARD: Color = Color::new(0.36, 0.22, 0.58, 1.0);
 /// Roche du plafond de la grotte.
 const CAVE: Color = Color::new(0.50, 0.48, 0.45, 1.0);
 /// Hors de la boîte de la carte Boucle : le fond, assombri (opaque).
@@ -455,134 +459,6 @@ fn draw_arrow_scaled(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32, k: f32) {
     }
 }
 
-/// Petit dessin d'une flèche spéciale, en coordonnées écran, centré sur
-/// `center` dans une case d'environ `size` × `size` pixels : la flèche telle
-/// qu'elle apparaît en jeu, plus ce qu'elle fait (rebond, gerbe, souffle…).
-pub fn arrow_icon(kind: ArrowKind, center: Vec2, size: f32) {
-    let len = size * 0.8;
-    // Pixels par mètre : la flèche de 1,1 m fait `len` pixels.
-    let k = len / 1.1 * 0.75;
-    let color = kind_color(kind);
-    let flat = |c: Vec2, angle: f32, len: f32| {
-        let d = vec2(angle.cos(), -angle.sin()) * (len / 2.0);
-        (c - d, c + d)
-    };
-    match kind {
-        ArrowKind::Shotgun => {
-            // Une gerbe de cinq flèches en éventail.
-            let from = center - vec2(size * 0.42, 0.0);
-            for i in 0..5 {
-                let a = (i as f32 - 2.0) * 0.22;
-                let d = vec2(a.cos(), -a.sin());
-                let tail = from + d * (size * 0.12);
-                let tip = from + d * (size * 0.84);
-                draw_arrow_scaled(tail, tip, kind, 1.0, k * 0.6);
-            }
-        }
-        ArrowKind::Bouncy => {
-            // Elle tombe, touche le sol et repart.
-            let ground = center.y + size * 0.32;
-            draw_line(
-                center.x - size * 0.5,
-                ground,
-                center.x + size * 0.5,
-                ground,
-                3.0,
-                GROUND,
-            );
-            let hit = vec2(center.x - size * 0.05, ground - 2.0);
-            dotted(center + vec2(-size * 0.5, -size * 0.3), hit, color);
-            let (tail, tip) = (
-                hit + vec2(size * 0.06, -size * 0.06),
-                hit + vec2(size * 0.45, -size * 0.55),
-            );
-            draw_arrow_scaled(tail, tip, kind, 1.0, k * 0.8);
-        }
-        ArrowKind::Explosive => {
-            let (tail, tip) = flat(center - vec2(size * 0.12, 0.0), 0.0, len * 0.75);
-            draw_arrow_scaled(tail, tip, kind, 1.0, k);
-            // Le souffle autour de la pointe.
-            for (r, w) in [(size * 0.16, 3.0), (size * 0.26, 2.0)] {
-                draw_circle_lines(tip.x + size * 0.05, tip.y, r, w, color);
-            }
-        }
-        ArrowKind::Teleport => {
-            let (tail, tip) = flat(center - vec2(size * 0.15, size * 0.05), 0.0, len * 0.7);
-            dotted(tip, tip + vec2(size * 0.22, size * 0.0), color);
-            // L'archer réapparaît au bout.
-            let feet = vec2(center.x + size * 0.38, center.y + size * 0.3);
-            let h = size * 0.5;
-            let hip = feet - vec2(0.0, h * 0.5);
-            let neck = feet - vec2(0.0, h * 0.8);
-            for (a, b) in [
-                (hip, feet - vec2(h * 0.12, 0.0)),
-                (hip, feet + vec2(h * 0.12, 0.0)),
-                (hip, neck),
-            ] {
-                draw_line(a.x, a.y, b.x, b.y, 3.0, color);
-            }
-            draw_circle_lines(neck.x, neck.y - h * 0.1, h * 0.1, 3.0, color);
-            draw_arrow_scaled(tail, tip, kind, 1.0, k * 0.9);
-        }
-        ArrowKind::Boomerang => {
-            // Il part vers la droite en montant, fait demi-tour et revient
-            // vers la gauche, vers son point de départ.
-            let p0 = center + vec2(-size * 0.42, size * 0.0);
-            let p1 = center + vec2(size * 0.75, -size * 0.65);
-            let p2 = center + vec2(size * 0.75, size * 0.45);
-            let p3 = center + vec2(-size * 0.15, size * 0.35);
-            let at = |t: f32| {
-                let u = 1.0 - t;
-                p0 * (u * u * u)
-                    + p1 * (3.0 * u * u * t)
-                    + p2 * (3.0 * u * t * t)
-                    + p3 * (t * t * t)
-            };
-            let n = 16;
-            for i in 2..n - 1 {
-                let p = at(i as f32 / n as f32 * 0.92);
-                draw_circle(p.x, p.y, 2.0, color);
-            }
-            // Une pointe au bout des pointillés : il revient vers son départ.
-            let end = at(0.92);
-            let back = (end - at(0.85)).normalize();
-            let side = vec2(-back.y, back.x);
-            for s in [1.0, -1.0] {
-                let e = end - back * 7.0 + side * (6.0 * s);
-                draw_line(end.x, end.y, e.x, e.y, 2.5, color);
-            }
-            draw_boomerang(p0, 0.6, 1.0, k * 0.8);
-        }
-        ArrowKind::Normal => {
-            let (tail, tip) = flat(center, 0.0, len);
-            draw_arrow_scaled(tail, tip, kind, 1.0, k * 1.2);
-        }
-    }
-}
-
-/// Ballon bonus en coordonnées écran, avec une flèche qui file vers lui.
-pub fn balloon_icon(center: Vec2, size: f32) {
-    let r = size * 0.2;
-    let c = center + vec2(size * 0.22, -size * 0.1);
-    draw_line(c.x, c.y + r, c.x - 4.0, c.y + r + size * 0.28, 2.0, QUIET);
-    draw_circle(c.x, c.y, r, BALLOON);
-    draw_circle_lines(c.x, c.y, r, 2.5, INK);
-    draw_circle(c.x - r * 0.3, c.y - r * 0.3, r * 0.2, WHITE);
-    let k = size / 1.1 * 0.5;
-    let tail = center + vec2(-size * 0.5, size * 0.2);
-    let tip = center + vec2(-size * 0.05, size * 0.0);
-    draw_arrow_scaled(tail, tip, ArrowKind::Normal, 1.0, k);
-}
-
-/// Pointillés de `a` à `b`, en coordonnées écran.
-fn dotted(a: Vec2, b: Vec2, color: Color) {
-    let n = (a.distance(b) / 9.0).max(1.0) as usize;
-    for i in 0..=n {
-        let p = a.lerp(b, i as f32 / n as f32);
-        draw_circle(p.x, p.y, 2.0, color);
-    }
-}
-
 /// Stickman avec son arc. `shot` = réglage en cours, pour bander l'arc ;
 /// sans réglage, l'arc est tenu au repos, tourné vers l'adversaire.
 /// `kind` : pouvoir de la flèche encochée.
@@ -654,6 +530,103 @@ pub fn archer_with(
     if shot.is_some() {
         draw_arrow(nock, v(pose.tip), kind, px);
     }
+}
+
+/// Couvre-chef du personnage, sur la tête d'un archer dessiné par [`archer`].
+pub fn archer_hat(archer: &Archer, cfg: &Config, character: Character, px: f32) {
+    let up = v(archer.up);
+    let h = cfg.archer_height;
+    let head = v(archer.pos) + up * (h * 0.9);
+    let right = vec2(up.y, -up.x);
+    let front = match archer.side {
+        Side::Left => right,
+        Side::Right => -right,
+    };
+    hat(character, head, up, front, h * 0.09, LINE.max(px * 2.0));
+}
+
+/// Couvre-chef d'un personnage sur une tête de centre `head` et de rayon
+/// `r`, debout le long de `up` et tourné vers `front` (la plume et la
+/// pointe partent derrière). Marche dans le monde (y vers le haut) comme à
+/// l'écran (`up` = (0, -1)).
+pub fn hat(character: Character, head: Vec2, up: Vec2, front: Vec2, r: f32, line: f32) {
+    let at = |u: f32, f: f32| head + up * (r * u) + front * (r * f);
+    let tri = |a: Vec2, b: Vec2, c: Vec2, color: Color| draw_triangle(a, b, c, color);
+    match character {
+        Character::Archer => {}
+        Character::Ranger => {
+            // Chapeau pointu vert, pointe vers l'arrière, plume rouge.
+            tri(at(0.4, -1.3), at(0.4, 1.3), at(1.9, -1.6), RANGER);
+            draw_line(
+                at(0.4, -1.5).x,
+                at(0.4, -1.5).y,
+                at(0.4, 1.5).x,
+                at(0.4, 1.5).y,
+                line,
+                RANGER,
+            );
+            let (a, b) = (at(0.8, -0.2), at(2.3, -0.9));
+            draw_line(a.x, a.y, b.x, b.y, line, ACCENT);
+        }
+        Character::Knight => {
+            // Casque gris fermé, fente noire devant.
+            let c = at(0.1, 0.0);
+            draw_circle(c.x, c.y, r * 1.25, STEEL);
+            let (a, b) = (at(0.15, 0.1), at(0.15, 1.2));
+            draw_line(a.x, a.y, b.x, b.y, line, INK);
+            let (a, b) = (at(1.2, 0.0), at(2.0, -0.6));
+            draw_line(a.x, a.y, b.x, b.y, line * 1.6, ACCENT);
+        }
+        Character::Viking => {
+            // Calotte grise et deux cornes claires.
+            tri(at(0.3, -1.2), at(0.3, 1.2), at(1.3, 0.0), STEEL);
+            draw_circle(at(0.5, 0.0).x, at(0.5, 0.0).y, r * 0.75, STEEL);
+            for f in [-1.0, 1.0] {
+                tri(at(0.5, 0.8 * f), at(0.9, 0.8 * f), at(1.9, 1.7 * f), HORN);
+            }
+        }
+        Character::Wizard => {
+            // Grand chapeau pointu violet à large bord.
+            tri(at(0.45, -1.1), at(0.45, 1.1), at(3.3, -0.5), WIZARD);
+            let (a, b) = (at(0.45, -1.8), at(0.45, 1.8));
+            draw_line(a.x, a.y, b.x, b.y, line * 1.5, WIZARD);
+            let s = at(1.6, 0.05);
+            draw_circle(s.x, s.y, r * 0.22, BALLOON);
+        }
+    }
+}
+
+/// Un personnage en petit, à l'écran (salon) : stickman de la couleur
+/// `color` avec son couvre-chef, tourné vers la droite.
+pub fn character_icon(character: Character, center: Vec2, size: f32, color: Color) {
+    let h = size;
+    let feet = center + vec2(0.0, h * 0.5);
+    let up = vec2(0.0, -1.0);
+    let line = (h * 0.05).max(2.0);
+    let hip = feet + up * (h * 0.45);
+    let neck = feet + up * (h * 0.72);
+    let head = feet + up * (h * 0.83);
+    let r = h * 0.1;
+    for dx in [-0.18, 0.18] {
+        draw_line(hip.x, hip.y, feet.x + dx * h, feet.y, line, color);
+    }
+    draw_line(hip.x, hip.y, neck.x, neck.y, line, color);
+    draw_circle_lines(head.x, head.y, r, line, color);
+    // Bras tendus vers l'arc, à droite.
+    let shoulder = feet + up * (h * 0.66);
+    let grip = shoulder + vec2(h * 0.28, 0.0);
+    draw_line(shoulder.x, shoulder.y, grip.x, grip.y, line, color);
+    let mut prev = None;
+    for i in 0..=10 {
+        let t = i as f32 / 5.0 - 1.0;
+        let p = grip + vec2(-h * 0.1 * t * t, h * 0.3 * t);
+        if let Some(q) = prev {
+            let q: Vec2 = q;
+            draw_line(q.x, q.y, p.x, p.y, line * 1.2, color);
+        }
+        prev = Some(p);
+    }
+    hat(character, head, up, vec2(1.0, 0.0), r, line);
 }
 
 /// Points de vie : une pastille par PV au-dessus de la tête.
@@ -742,54 +715,6 @@ pub fn explosion(at: V, radius: f32, t: f32, px: f32) {
     if t < 0.3 {
         draw_circle(at.x, at.y, radius * 0.3 * (1.0 - t / 0.3), fade(1.0));
     }
-}
-
-/// Case à cocher avec un titre et une ligne d'explication, en coordonnées
-/// écran. Renvoie vrai si elle est cliquée.
-pub fn toggle(label: &str, detail: &str, on: bool, center: Vec2, width: f32) -> bool {
-    let h = 58.0;
-    let rect = Rect::new(center.x - width / 2.0, center.y - h / 2.0, width, h);
-    let hover = rect.contains(Vec2::from(mouse_position()));
-    let alpha = if hover { 1.0 } else { 0.75 };
-    draw_rectangle(
-        rect.x,
-        rect.y,
-        rect.w,
-        rect.h,
-        Color::new(1.0, 1.0, 1.0, alpha),
-    );
-    draw_rectangle_lines(
-        rect.x,
-        rect.y,
-        rect.w,
-        rect.h,
-        2.0,
-        if on { ACCENT } else { INK },
-    );
-
-    let size = 26.0;
-    let (bx, by) = (rect.x + 16.0, center.y - size / 2.0);
-    draw_rectangle_lines(bx, by, size, size, 2.0, INK);
-    if on {
-        draw_rectangle(bx + 5.0, by + 5.0, size - 10.0, size - 10.0, ACCENT);
-    }
-    let tx = bx + size + 16.0;
-    text(label, tx, center.y - 4.0, 24.0, INK);
-    text(detail, tx, center.y + 19.0, 17.0, QUIET);
-    let state = if on {
-        tr("OUI", "ON")
-    } else {
-        tr("NON", "OFF")
-    };
-    let m = measure(state, 22.0);
-    text(
-        state,
-        rect.x + rect.w - m.width - 16.0,
-        center.y + 7.0,
-        22.0,
-        if on { ACCENT } else { QUIET },
-    );
-    hover && is_mouse_button_pressed(MouseButton::Left)
 }
 
 /// Trajectoire prévue pendant la visée : des points espacés.

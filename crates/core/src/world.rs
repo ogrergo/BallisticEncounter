@@ -484,6 +484,9 @@ pub struct World {
     pub tick: u64,
     /// Vent : accélération horizontale des flèches en vol (m/s², positif vers la droite).
     pub wind: f32,
+    /// Vent le plus fort de la manche (0 = pas de vent) : celui de la
+    /// configuration, ou de la carte tirée en carte aléatoire.
+    pub wind_max: f32,
     /// Zones de roche (abscisses de début et de fin) : les flèches y rebondissent.
     pub rock_zones: Vec<(f32, f32)>,
     pub obstacles: Vec<Obstacle>,
@@ -552,12 +555,23 @@ impl World {
     /// Avec la carte [`MapKind::Random`], le type est tiré de la même graine
     /// que la carte (voir [`MapKind::pick`]).
     pub fn duel(seed: u64, cfg: &Config) -> Self {
+        Self::duel_after(seed, cfg, None)
+    }
+
+    /// Comme [`World::duel`], en sachant le type de carte de la manche
+    /// d'avant : en carte aléatoire, la nouvelle est d'un autre type. La
+    /// carte tirée apporte alors ses réglages (vent, roche, obstacles, voir
+    /// [`MapKind::preset`]).
+    pub fn duel_after(seed: u64, cfg: &Config, previous: Option<MapKind>) -> Self {
         let map_seed = cfg.map_seed.unwrap_or(seed);
         if cfg.map == MapKind::Random {
-            let picked = Config {
-                map: MapKind::Random.pick(map_seed, None),
+            let mut picked = Config {
+                map: MapKind::Random.pick(map_seed, previous),
                 ..cfg.clone()
             };
+            for &m in picked.map.preset() {
+                m.apply_to_map(&mut picked);
+            }
             return Self::duel(seed, &picked);
         }
         if let Some(layout) = bodies::layout(map_seed, cfg) {
@@ -683,6 +697,7 @@ impl World {
             pending_teleport: vec![None; n],
             tick: 0,
             wind: 0.0,
+            wind_max: 0.0,
             rock_zones: Vec::new(),
             obstacles: Vec::new(),
             balloons: Vec::new(),
@@ -709,6 +724,7 @@ impl World {
         let down = self.gravity == Gravity::Down;
         let ground = self.bodies.is_empty();
         if cfg.wind_max > 0.0 && down {
+            self.wind_max = cfg.wind_max;
             self.wind = draw_wind(&mut Rng::new(self.seed ^ 0x57_1D_57_1D), cfg.wind_max);
         }
         let mut rng = Rng::new(map_seed ^ 0x0B57_AC1E);
@@ -738,10 +754,10 @@ impl World {
     /// les ballons percés repoussent.
     pub fn new_turn(&mut self, turn: u32, cfg: &Config) {
         let salt = u64::from(turn).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        if cfg.wind_max > 0.0 && self.gravity == Gravity::Down {
+        if self.wind_max > 0.0 {
             self.wind = draw_wind(
                 &mut Rng::new(self.seed ^ 0x57_1D_57_1D ^ salt),
-                cfg.wind_max,
+                self.wind_max,
             );
         }
         let mut rng = Rng::new(self.seed ^ 0xBA11_0075 ^ salt);

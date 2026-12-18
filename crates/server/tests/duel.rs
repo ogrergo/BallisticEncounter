@@ -1,6 +1,6 @@
 //! Deux faux clients WebSocket jouent contre le serveur.
 
-use ballistic_core::{best_shot, Config, Match, Phase, Rules};
+use ballistic_core::{best_shot, Character, Config, MapKind, Match, Phase, Settings};
 use ballistic_proto::{ClientMsg, ServerMsg, Shot};
 use ballistic_server::{app, AppState, Timing};
 use futures_util::{SinkExt, StreamExt};
@@ -75,10 +75,18 @@ thread_local! {
     static LAST_MAP_SEED: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
 }
 
-/// Les réglages `rules` avec la carte du dernier match lancé, pour rejouer
-/// le match en local.
-fn played(rules: Rules) -> Rules {
-    rules.with_map_seed(LAST_MAP_SEED.with(|s| s.get()))
+/// Les réglages `settings` avec la carte du dernier match lancé, pour
+/// rejouer le match en local.
+fn played(settings: Settings) -> Settings {
+    Settings {
+        map_seed: LAST_MAP_SEED.with(|s| s.get()),
+        ..settings
+    }
+}
+
+/// Réglages d'un match lancé avec ce mode et cette carte.
+fn settings_of(mode: &str, map: &str) -> Settings {
+    played(Settings::from_ids(map, mode, None))
 }
 
 async fn recv_raw(ws: &mut Ws) -> ServerMsg {
@@ -94,19 +102,23 @@ async fn recv_raw(ws: &mut Ws) -> ServerMsg {
     }
 }
 
-fn room(mechanics: &[&str], ready: &[bool], you: usize) -> ServerMsg {
-    room_on("hills", mechanics, ready, you)
+/// Salon par défaut (collines, deathmatch, personnage proposé à chaque place).
+fn room(ready: &[bool], you: usize) -> ServerMsg {
+    room_on("hills", "deathmatch", ready, you)
 }
 
-fn room_on(map: &str, mechanics: &[&str], ready: &[bool], you: usize) -> ServerMsg {
+fn room_on(map: &str, mode: &str, ready: &[bool], you: usize) -> ServerMsg {
     ServerMsg::Room {
-        mechanics: mechanics.iter().map(|s| s.to_string()).collect(),
+        mode: mode.into(),
         players: ready.len() as u8,
         ready: ready.to_vec(),
         you,
         map: map.into(),
         names: (1..=ready.len()).map(|i| format!("Joueur {i}")).collect(),
         map_seed: None,
+        characters: (0..ready.len())
+            .map(|i| Character::for_slot(i).id().to_string())
+            .collect(),
     }
 }
 
@@ -118,7 +130,7 @@ async fn join(url: &str) -> (Ws, Ws) {
         panic!("Created attendu")
     };
     assert_eq!(code.len(), 4);
-    assert_eq!(recv(&mut a).await, room(&[], &[false], 0));
+    assert_eq!(recv(&mut a).await, room(&[false], 0));
     let mut b = connect(url).await;
     // Le code est insensible à la casse.
     send(
@@ -128,20 +140,20 @@ async fn join(url: &str) -> (Ws, Ws) {
         },
     )
     .await;
-    assert_eq!(recv(&mut a).await, room(&[], &[false, false], 0));
-    assert_eq!(recv(&mut b).await, room(&[], &[false, false], 1));
+    assert_eq!(recv(&mut a).await, room(&[false, false], 0));
+    assert_eq!(recv(&mut b).await, room(&[false, false], 1));
     (a, b)
 }
 
-/// Les deux joueurs se disent prêts ; renvoie la graine et les mécaniques.
-async fn start(a: &mut Ws, b: &mut Ws) -> (u64, Vec<String>) {
-    let (seed, mechanics, map) = start_on(a, b).await;
+/// Les deux joueurs se disent prêts ; renvoie la graine et le mode.
+async fn start(a: &mut Ws, b: &mut Ws) -> (u64, String) {
+    let (seed, mode, map) = start_on(a, b).await;
     assert_eq!(map, "hills");
-    (seed, mechanics)
+    (seed, mode)
 }
 
 /// Comme [`start`], et renvoie aussi la carte.
-async fn start_on(a: &mut Ws, b: &mut Ws) -> (u64, Vec<String>, String) {
+async fn start_on(a: &mut Ws, b: &mut Ws) -> (u64, String, String) {
     send(a, ClientMsg::Ready { ready: true }).await;
     let _ = recv(a).await;
     let _ = recv(b).await;
@@ -151,11 +163,12 @@ async fn start_on(a: &mut Ws, b: &mut Ws) -> (u64, Vec<String>, String) {
     let ServerMsg::Start {
         seed,
         you: 0,
-        mechanics,
+        mode,
         players: 2,
         map,
         names,
         map_seed: None,
+        characters,
     } = recv(a).await
     else {
         panic!("Start attendu pour A")
@@ -165,21 +178,22 @@ async fn start_on(a: &mut Ws, b: &mut Ws) -> (u64, Vec<String>, String) {
         ServerMsg::Start {
             seed,
             you: 1,
-            mechanics: mechanics.clone(),
+            mode: mode.clone(),
             players: 2,
             map: map.clone(),
             names,
             map_seed: None,
+            characters,
         }
     );
-    (seed, mechanics, map)
+    (seed, mode, map)
 }
 
-/// Salon rejoint puis match lancé sans mécanique ; renvoie la graine.
+/// Salon rejoint puis match lancé avec les réglages par défaut ; renvoie la graine.
 async fn pair(url: &str) -> (Ws, Ws, u64) {
     let (mut a, mut b) = join(url).await;
-    let (seed, mechanics) = start(&mut a, &mut b).await;
-    assert_eq!(mechanics, Vec::<String>::new());
+    let (seed, mode) = start(&mut a, &mut b).await;
+    assert_eq!(mode, "deathmatch");
     (a, b, seed)
 }
 
@@ -228,45 +242,44 @@ async fn names_are_shared_in_the_room() {
     assert_eq!(names, vec!["Robin des Bois", "Zoé"]);
 }
 
-/// Les mécaniques réglées par l'un sont vues par l'autre, remettent « prêt »
-/// à zéro, et partent dans le `Start`.
+/// Le mode choisi par l'un est vu par l'autre, remet « prêt » à zéro, et
+/// part dans le `Start`.
 #[tokio::test]
-async fn mechanics_are_shared_in_the_room() {
+async fn the_mode_is_shared_in_the_room() {
     let url = server(1000).await;
     let (mut a, mut b) = join(&url).await;
     send(&mut a, ClientMsg::Ready { ready: true }).await;
-    assert_eq!(recv(&mut b).await, room(&[], &[true, false], 1));
+    assert_eq!(recv(&mut b).await, room(&[true, false], 1));
     let _ = recv(&mut a).await;
 
     send(
         &mut b,
-        ClientMsg::SetMechanic {
-            id: "sudden_death".into(),
-            on: true,
+        ClientMsg::SetMode {
+            id: "classic".into(),
         },
     )
     .await;
-    let expected = |you| room(&["sudden_death"], &[false, false], you);
+    let expected = |you| room_on("hills", "classic", &[false, false], you);
     assert_eq!(recv(&mut a).await, expected(0));
     assert_eq!(recv(&mut b).await, expected(1));
 
     // Identifiant inconnu : ignoré.
     send(
         &mut a,
-        ClientMsg::SetMechanic {
-            id: "inconnue".into(),
-            on: true,
+        ClientMsg::SetMode {
+            id: "inconnu".into(),
         },
     )
     .await;
     assert_eq!(recv(&mut a).await, expected(0));
     assert_eq!(recv(&mut b).await, expected(1));
 
-    let (seed, mechanics) = start(&mut a, &mut b).await;
-    assert_eq!(mechanics, vec!["sudden_death"]);
+    let (seed, mode) = start(&mut a, &mut b).await;
+    assert_eq!(mode, "classic");
 
-    // Mort subite : le premier tir au but gagne la manche.
-    let cfg = played(Rules::from_ids(&mechanics)).config();
+    // Classique : 3 PV, un tir au but en enlève un.
+    let cfg = settings_of(&mode, "hills").config_for(2);
+    assert_eq!(cfg.archer_hp, 3);
     let local = Match::new(seed, &cfg);
     assert!(matches!(recv(&mut a).await, ServerMsg::Prepare { .. }));
     let _ = recv(&mut b).await;
@@ -284,7 +297,45 @@ async fn mechanics_are_shared_in_the_room() {
     let ServerMsg::Turn { hp, .. } = recv(&mut a).await else {
         panic!("Turn attendu")
     };
-    assert_eq!(hp, vec![1, 0]);
+    assert_eq!(hp, vec![3, 2]);
+}
+
+/// Chacun choisit son personnage : vu de tous, sans annuler les « prêt »,
+/// et il part dans le `Start`.
+#[tokio::test]
+async fn characters_are_shared_in_the_room() {
+    let url = server(1000).await;
+    let (mut a, mut b) = join(&url).await;
+    send(&mut a, ClientMsg::Ready { ready: true }).await;
+    let _ = recv(&mut a).await;
+    let _ = recv(&mut b).await;
+    send(
+        &mut b,
+        ClientMsg::SetCharacter {
+            id: "wizard".into(),
+        },
+    )
+    .await;
+    let ServerMsg::Room {
+        characters, ready, ..
+    } = recv(&mut a).await
+    else {
+        panic!("Room attendu")
+    };
+    assert_eq!(characters, vec!["archer", "wizard"]);
+    assert_eq!(ready, vec![true, false]);
+    let _ = recv(&mut b).await;
+    // Inconnu : ignoré.
+    send(&mut b, ClientMsg::SetCharacter { id: "?".into() }).await;
+    let _ = recv(&mut a).await;
+    let _ = recv(&mut b).await;
+    send(&mut b, ClientMsg::Ready { ready: true }).await;
+    let _ = recv(&mut a).await;
+    let _ = recv(&mut b).await;
+    let ServerMsg::Start { characters, .. } = recv(&mut a).await else {
+        panic!("Start attendu")
+    };
+    assert_eq!(characters, vec!["archer", "wizard"]);
 }
 
 /// La carte choisie par l'un est vue par tous, remet « prêt » à zéro, et
@@ -298,7 +349,7 @@ async fn the_map_is_shared_in_the_room() {
     let _ = recv(&mut b).await;
 
     send(&mut b, ClientMsg::SetMap { id: "cube".into() }).await;
-    let expected = |you| room_on("cube", &[], &[false, false], you);
+    let expected = |you| room_on("cube", "deathmatch", &[false, false], you);
     assert_eq!(recv(&mut a).await, expected(0));
     assert_eq!(recv(&mut b).await, expected(1));
 
@@ -307,12 +358,12 @@ async fn the_map_is_shared_in_the_room() {
     assert_eq!(recv(&mut a).await, expected(0));
     assert_eq!(recv(&mut b).await, expected(1));
 
-    let (seed, mechanics, map) = start_on(&mut a, &mut b).await;
+    let (seed, mode, map) = start_on(&mut a, &mut b).await;
     assert_eq!(map, "cube");
-    let rules = played(Rules::from_ids(&mechanics))
-        .with_map(ballistic_core::MapKind::from_id(&map).unwrap());
-    let local = Match::new(seed, &rules.config());
-    assert_eq!(local.world.terrain.points[0].y, rules.config().ground_base);
+    let cfg = settings_of(&mode, &map).config_for(2);
+    assert_eq!(cfg.map, MapKind::Cube);
+    let local = Match::new(seed, &cfg);
+    assert_eq!(local.world.terrain.points[0].y, cfg.ground_base);
 }
 
 #[tokio::test]
@@ -397,7 +448,7 @@ async fn three_players_play_together() {
         seed = s;
         assert!(matches!(recv(w).await, ServerMsg::Prepare { .. }));
     }
-    let cfg = played(Rules::default()).config_for(3);
+    let cfg = played(Settings::default()).config_for(3);
     let local = Match::new(seed, &cfg);
     assert_eq!(local.players(), 3);
     let shot: Shot = best_shot(&local.world, 1, 2, &cfg).into();
@@ -429,7 +480,7 @@ async fn full_match_matches_local_simulation() {
     // sur une machine de CI chargée) avant qu'il expire.
     let url = server(1000).await;
     let (mut a, mut b, seed) = pair(&url).await;
-    let cfg = played(Rules::default()).config();
+    let cfg = played(Settings::default()).config_for(2);
     let mut local = Match::new(seed, &cfg);
     for _ in 0..50 {
         let prep = recv(&mut a).await;
@@ -466,17 +517,9 @@ async fn full_match_matches_local_simulation() {
             Phase::RoundOver { .. } => local.next_round(&cfg),
             Phase::MatchOver { winner } => {
                 assert_eq!(winner, 0);
-                // Revanche : les deux demandent, un nouveau match commence.
-                send(&mut a, ClientMsg::Rematch).await;
-                send(&mut b, ClientMsg::Rematch).await;
-                assert!(matches!(
-                    recv(&mut a).await,
-                    ServerMsg::Start { you: 0, .. }
-                ));
-                assert!(matches!(
-                    recv(&mut b).await,
-                    ServerMsg::Start { you: 1, .. }
-                ));
+                // Match fini : tout le monde repasse au salon, sans revanche.
+                assert_eq!(recv(&mut a).await, room(&[false, false], 0));
+                assert_eq!(recv(&mut b).await, room(&[false, false], 1));
                 return;
             }
         }
@@ -575,7 +618,7 @@ async fn leaving_notifies_the_opponent() {
         }
     }
     // Le salon reste ouvert : A y revient, seul.
-    assert_eq!(recv(&mut a).await, room(&[], &[false], 0));
+    assert_eq!(recv(&mut a).await, room(&[false], 0));
 }
 
 /// Menu pause : en plein match, un joueur ramène tout le monde au salon ;
@@ -588,8 +631,8 @@ async fn back_to_room_during_the_match() {
     assert!(matches!(recv(&mut a).await, ServerMsg::Prepare { .. }));
     assert!(matches!(recv(&mut b).await, ServerMsg::Prepare { .. }));
     send(&mut b, ClientMsg::BackToRoom).await;
-    assert_eq!(recv(&mut a).await, room(&[], &[false, false], 0));
-    assert_eq!(recv(&mut b).await, room(&[], &[false, false], 1));
+    assert_eq!(recv(&mut a).await, room(&[false, false], 0));
+    assert_eq!(recv(&mut b).await, room(&[false, false], 1));
     // Un tir en retard est ignoré ; les réglages se changent à nouveau.
     send(
         &mut a,
@@ -604,8 +647,14 @@ async fn back_to_room_during_the_match() {
     )
     .await;
     send(&mut a, ClientMsg::SetMap { id: "cube".into() }).await;
-    assert_eq!(recv(&mut a).await, room_on("cube", &[], &[false, false], 0));
-    assert_eq!(recv(&mut b).await, room_on("cube", &[], &[false, false], 1));
+    assert_eq!(
+        recv(&mut a).await,
+        room_on("cube", "deathmatch", &[false, false], 0)
+    );
+    assert_eq!(
+        recv(&mut b).await,
+        room_on("cube", "deathmatch", &[false, false], 1)
+    );
     let (_, _, map) = start_on(&mut a, &mut b).await;
     assert_eq!(map, "cube");
 }
@@ -640,38 +689,45 @@ async fn play_until_over(a: &mut Ws, b: &mut Ws, seed: u64, cfg: &Config) {
     panic!("le match ne s'est pas terminé");
 }
 
-/// Match fini : un joueur ramène tout le monde au salon, on change la carte
-/// et les mécaniques, puis un nouveau match part avec ces réglages.
+/// Match fini : tout le monde repasse au salon de lui-même ; on change la
+/// carte et le mode, puis un nouveau match part avec ces réglages.
 #[tokio::test]
 async fn back_to_room_between_matches() {
     // Chrono assez long pour que A calcule son tir (`best_shot`, lent en
     // debug sur une machine de CI chargée) avant qu'il expire.
     let url = server(1000).await;
     let (mut a, mut b, seed) = pair(&url).await;
-    play_until_over(&mut a, &mut b, seed, &played(Rules::default()).config()).await;
+    play_until_over(
+        &mut a,
+        &mut b,
+        seed,
+        &played(Settings::default()).config_for(2),
+    )
+    .await;
+    assert_eq!(recv(&mut a).await, room(&[false, false], 0));
+    assert_eq!(recv(&mut b).await, room(&[false, false], 1));
+    // Un vieux « retour au salon » après coup ne change rien.
     send(&mut b, ClientMsg::BackToRoom).await;
-    assert_eq!(recv(&mut a).await, room(&[], &[false, false], 0));
-    assert_eq!(recv(&mut b).await, room(&[], &[false, false], 1));
-    // Une revanche demandée après coup ne relance rien.
-    send(&mut a, ClientMsg::Rematch).await;
     send(&mut a, ClientMsg::SetMap { id: "cube".into() }).await;
-    assert_eq!(recv(&mut a).await, room_on("cube", &[], &[false, false], 0));
-    assert_eq!(recv(&mut b).await, room_on("cube", &[], &[false, false], 1));
+    assert_eq!(
+        recv(&mut a).await,
+        room_on("cube", "deathmatch", &[false, false], 0)
+    );
+    assert_eq!(
+        recv(&mut b).await,
+        room_on("cube", "deathmatch", &[false, false], 1)
+    );
     send(
         &mut b,
-        ClientMsg::SetMechanic {
-            id: "air_drag".into(),
-            on: true,
+        ClientMsg::SetMode {
+            id: "balloons".into(),
         },
     )
     .await;
     let _ = recv(&mut a).await;
     let _ = recv(&mut b).await;
-    let (_, mechanics, map) = start_on(&mut a, &mut b).await;
-    assert_eq!(
-        (mechanics, map.as_str()),
-        (vec!["air_drag".to_string()], "cube")
-    );
+    let (_, mode, map) = start_on(&mut a, &mut b).await;
+    assert_eq!((mode.as_str(), map.as_str()), ("balloons", "cube"));
 }
 
 /// Match fini : si un joueur part, les autres reviennent au salon au lieu
@@ -682,9 +738,16 @@ async fn leaving_after_the_match_keeps_the_room() {
     // debug sur une machine de CI chargée) avant qu'il expire.
     let url = server(1000).await;
     let (mut a, mut b, seed) = pair(&url).await;
-    play_until_over(&mut a, &mut b, seed, &played(Rules::default()).config()).await;
+    play_until_over(
+        &mut a,
+        &mut b,
+        seed,
+        &played(Settings::default()).config_for(2),
+    )
+    .await;
+    assert_eq!(recv(&mut a).await, room(&[false, false], 0));
     drop(b);
-    assert_eq!(recv(&mut a).await, room(&[], &[false], 0));
+    assert_eq!(recv(&mut a).await, room(&[false], 0));
 }
 
 /// « Nouvelle carte » tire une autre graine, la même pour tous, annule les

@@ -1,16 +1,17 @@
 //! Réglages du salon sur une seule page : la carte (type et « Nouvelle
-//! carte »), les options de jeu, puis les flèches spéciales, chacune avec son
-//! dessin. On s'y déplace à la souris ou aux flèches du clavier ; Entrée ou
-//! Espace choisit la case en surbrillance.
+//! carte »), le mode de jeu, puis son personnage. On s'y déplace à la souris
+//! ou aux flèches du clavier ; Entrée ou Espace choisit la case en
+//! surbrillance.
 //!
-//! Partagé par le salon en ligne et le salon local contre l'IA (mode
-//! développeur) : l'écran reçoit une [`Action`] et l'applique à sa façon
-//! (message au serveur, ou réglage local).
+//! Partagé par le salon en ligne et le salon local contre l'IA : l'écran
+//! reçoit une [`Action`] et l'applique à sa façon (message au serveur, ou
+//! réglage local).
 
 use crate::i18n::{tr, tr_fr};
 use crate::render;
-use ballistic_core::{Category, MapKind, Mechanic, Rules};
+use ballistic_core::{Character, GameMode, MapKind, Settings};
 use macroquad::prelude::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Ce que le joueur vient de choisir.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -19,10 +20,25 @@ pub enum Action {
     Map(MapKind),
     /// Tirer une nouvelle carte du même type (nouvelle graine).
     NewMap,
-    /// Cocher ou décocher une mécanique.
-    Toggle(Mechanic),
+    /// Passer à ce mode de jeu.
+    Mode(GameMode),
+    /// Prendre ce personnage.
+    Character(Character),
     /// Un des boutons du bas (« Prêt », « Jouer »…), par son rang.
     Button(usize),
+}
+
+/// Personnage choisi en dernier (salon en ligne ou contre l'IA), repris
+/// d'office dans le salon suivant.
+static CHARACTER: AtomicUsize = AtomicUsize::new(0);
+
+/// Le personnage choisi en dernier.
+pub fn remembered_character() -> Character {
+    Character::ALL[CHARACTER.load(Ordering::Relaxed) % Character::ALL.len()]
+}
+
+pub fn remember_character(c: Character) {
+    CHARACTER.store(c.index(), Ordering::Relaxed);
 }
 
 /// Une case qu'on peut viser au clavier ou cliquer.
@@ -30,7 +46,8 @@ pub enum Action {
 enum Item {
     Map(MapKind),
     NewMap,
-    Mechanic(Mechanic),
+    Mode(GameMode),
+    Character(Character),
     Button(usize),
 }
 
@@ -41,7 +58,7 @@ struct Placed {
     rect: Rect,
 }
 
-/// Un titre de partie (« Options de jeu »…) et son ordonnée.
+/// Un titre de partie (« Mode de jeu »…) et son ordonnée.
 struct Title {
     text: &'static str,
     y: f32,
@@ -54,12 +71,12 @@ const TITLE_H: f32 = 24.0;
 /// Puces de carte.
 const CHIP_W: f32 = 170.0;
 const CHIP_H: f32 = 44.0;
-/// Cases d'option (la hauteur est celle de `render::toggle`).
-const OPTION_W: f32 = 400.0;
-const OPTION_H: f32 = 58.0;
-/// Cases de flèche : toutes sur une ligne.
-const ARROW_W: f32 = 196.0;
-const ARROW_H: f32 = 92.0;
+/// Cases de mode de jeu.
+const MODE_W: f32 = 360.0;
+const MODE_H: f32 = 64.0;
+/// Cases de personnage.
+const CHARACTER_W: f32 = 130.0;
+const CHARACTER_H: f32 = 112.0;
 /// Boutons du bas.
 const BUTTON_W: f32 = 300.0;
 const BUTTON_H: f32 = 56.0;
@@ -76,9 +93,18 @@ impl Picker {
         Self { row: 0, col: 0 }
     }
 
-    /// Dessine les réglages à partir de `top`, puis les `buttons` côte à
-    /// côte en dessous. Renvoie ce qui a été choisi, et le bas des boutons.
-    pub fn draw(&mut self, rules: &Rules, top: f32, buttons: &[&str]) -> (Option<Action>, f32) {
+    /// Dessine les réglages communs `settings` et notre personnage `me`
+    /// (dans notre couleur `color`) à partir de `top`, puis les `buttons`
+    /// côte à côte en dessous. Renvoie ce qui a été choisi, et le bas des
+    /// boutons.
+    pub fn draw(
+        &mut self,
+        settings: &Settings,
+        me: Character,
+        color: Color,
+        top: f32,
+        buttons: &[&str],
+    ) -> (Option<Action>, f32) {
         let mut action = None;
         let (rows, titles) = layout(top, buttons);
         self.clamp(&rows);
@@ -131,13 +157,16 @@ impl Picker {
                 }
             }
         }
+        if let Some(Action::Character(c)) = action {
+            remember_character(c);
+        }
 
         for t in &titles {
             render::centered_text(t.text, t.y, 20.0, render::QUIET);
         }
         let focus = self.focused(&rows).map(|p| p.item);
         for p in rows.iter().flatten() {
-            draw_item(p, rules, buttons, p.rect.contains(mouse));
+            draw_item(p, settings, me, color, buttons, p.rect.contains(mouse));
             if Some(p.item) == focus {
                 let r = p.rect;
                 draw_rectangle_lines(
@@ -150,24 +179,10 @@ impl Picker {
                 );
             }
         }
-        // Sous les cartes : ce que fait la carte choisie.
+        // Sous les cartes : ce que fait la carte choisie, et ce qu'elle apporte.
         if let Some(chips) = rows.first() {
             let y = chips[0].rect.bottom() + 20.0;
-            let line = match (rules.map, rules.map_seed) {
-                // Le fond du salon est la 1re manche : on dit laquelle.
-                (MapKind::Random, Some(seed)) => format!(
-                    "{}  -  {} {}",
-                    tr_fr(rules.map.description()),
-                    tr("1re manche :", "round 1:"),
-                    tr_fr(MapKind::Random.pick(seed, None).name())
-                ),
-                _ => format!(
-                    "{}  -  {}",
-                    tr_fr(rules.map.description()),
-                    tr("nouvelle carte a chaque manche", "new map every round")
-                ),
-            };
-            render::centered_text(&line, y, 18.0, render::QUIET);
+            render::centered_text(&map_line(settings), y, 18.0, render::QUIET);
         }
         let bottom = rows
             .last()
@@ -187,80 +202,82 @@ impl Picker {
     }
 }
 
+/// La ligne sous les cartes : description, réglages de la carte (vent,
+/// obstacles…), et laquelle sert à la 1re manche en carte aléatoire.
+fn map_line(settings: &Settings) -> String {
+    let mut parts = vec![tr_fr(settings.map.description())];
+    let preset: Vec<String> = settings
+        .map
+        .preset()
+        .iter()
+        .map(|m| tr_fr(m.name()))
+        .collect();
+    if !preset.is_empty() {
+        parts.push(preset.join(", "));
+    }
+    parts.push(match (settings.map, settings.map_seed) {
+        // Le fond du salon est la 1re manche : on dit laquelle.
+        (MapKind::Random, Some(seed)) => format!(
+            "{} {}",
+            tr("1re manche :", "round 1:"),
+            tr_fr(MapKind::Random.pick(seed, None).name())
+        ),
+        _ => tr("nouvelle carte a chaque manche", "new map every round").to_string(),
+    });
+    parts.join("  -  ")
+}
+
 impl Item {
     fn action(self) -> Action {
         match self {
             Item::Map(m) => Action::Map(m),
             Item::NewMap => Action::NewMap,
-            Item::Mechanic(m) => Action::Toggle(m),
+            Item::Mode(m) => Action::Mode(m),
+            Item::Character(c) => Action::Character(c),
             Item::Button(i) => Action::Button(i),
         }
     }
 }
 
-/// Les cases ligne par ligne (cartes, options, flèches, boutons) et les
+/// Les cases ligne par ligne (cartes, modes, personnages, boutons) et les
 /// titres des parties.
 fn layout(top: f32, buttons: &[&str]) -> (Vec<Vec<Placed>>, Vec<Title>) {
     let sw = screen_width();
     let mut rows = Vec::new();
     let mut titles = Vec::new();
+    let mut y = top;
+    let mut title = |text, y: &mut f32| {
+        titles.push(Title { text, y: *y + 16.0 });
+        *y += TITLE_H;
+    };
 
     // Carte : un bouton par type, puis « Nouvelle carte ».
+    title(tr("Carte", "Map"), &mut y);
     let mut chips: Vec<Item> = MapKind::ALL.into_iter().map(Item::Map).collect();
     chips.push(Item::NewMap);
     let chip_w = CHIP_W.min((sw - 40.0) / chips.len() as f32 - GAP);
-    let mut y = top;
     rows.push(centered_row(chips, chip_w, CHIP_H, y + CHIP_H / 2.0));
     // La description de la carte passe dessous.
     y += CHIP_H + 36.0;
 
-    let shown = |category| -> Vec<Item> {
-        Mechanic::ALL
-            .into_iter()
-            .filter(|m| m.category() == category)
-            .map(Item::Mechanic)
-            .collect()
-    };
+    // Mode de jeu.
+    title(tr("Mode de jeu", "Game mode"), &mut y);
+    let modes: Vec<Item> = GameMode::ALL.into_iter().map(Item::Mode).collect();
+    let w = MODE_W.min((sw - 40.0) / modes.len() as f32 - GAP);
+    rows.push(centered_row(modes, w, MODE_H, y + MODE_H / 2.0));
+    y += MODE_H + GAP + 6.0;
 
-    // Options de jeu : sur trois colonnes au plus.
-    let options = shown(Category::Options);
-    if !options.is_empty() {
-        titles.push(Title {
-            text: tr("Options de jeu", "Game options"),
-            y: y + 16.0,
-        });
-        y += TITLE_H;
-        let cols = (((sw - 40.0 + GAP) / (OPTION_W + GAP)) as usize).clamp(1, 3);
-        let w = OPTION_W.min((sw - 40.0) / cols as f32 - GAP);
-        let left = sw / 2.0 - (cols as f32 * (w + GAP) - GAP) / 2.0;
-        for chunk in options.chunks(cols) {
-            rows.push(
-                chunk
-                    .iter()
-                    .enumerate()
-                    .map(|(c, &item)| Placed {
-                        item,
-                        rect: Rect::new(left + c as f32 * (w + GAP), y, w, OPTION_H),
-                    })
-                    .collect(),
-            );
-            y += OPTION_H + GAP;
-        }
-        y += 6.0;
-    }
-
-    // Flèches spéciales : toutes sur une ligne, avec leur dessin.
-    let arrows = shown(Category::Arrows);
-    if !arrows.is_empty() {
-        titles.push(Title {
-            text: tr("Fleches speciales", "Special arrows"),
-            y: y + 16.0,
-        });
-        y += TITLE_H;
-        let w = ARROW_W.min((sw - 40.0) / arrows.len() as f32 - GAP);
-        rows.push(centered_row(arrows, w, ARROW_H, y + ARROW_H / 2.0));
-        y += ARROW_H + GAP;
-    }
+    // Personnage : le sien seulement.
+    title(tr("Ton personnage", "Your character"), &mut y);
+    let characters: Vec<Item> = Character::ALL.into_iter().map(Item::Character).collect();
+    let w = CHARACTER_W.min((sw - 40.0) / characters.len() as f32 - GAP);
+    rows.push(centered_row(
+        characters,
+        w,
+        CHARACTER_H,
+        y + CHARACTER_H / 2.0,
+    ));
+    y += CHARACTER_H + GAP;
 
     if !buttons.is_empty() {
         let y = y + 14.0 + BUTTON_H / 2.0;
@@ -274,42 +291,71 @@ fn layout(top: f32, buttons: &[&str]) -> (Vec<Vec<Placed>>, Vec<Title>) {
     (rows, titles)
 }
 
-fn draw_item(p: &Placed, rules: &Rules, buttons: &[&str], hover: bool) {
+fn draw_item(
+    p: &Placed,
+    settings: &Settings,
+    me: Character,
+    color: Color,
+    buttons: &[&str],
+    hover: bool,
+) {
     let r = p.rect;
+    let ink = |on: bool| if on { render::ACCENT } else { render::INK };
     match p.item {
         Item::Map(m) => {
-            let on = rules.map == m;
+            let on = settings.map == m;
             card(r, on, hover);
-            centered_label(
-                &tr_fr(m.name()),
-                r,
-                21.0,
-                if on { render::ACCENT } else { render::INK },
-            );
+            centered_label(&tr_fr(m.name()), r, 21.0, ink(on));
         }
         Item::NewMap => {
             card(r, false, hover);
             centered_label(tr("Nouvelle carte", "New map"), r, 21.0, render::INK);
         }
-        Item::Mechanic(m) => {
-            let on = rules.is_on(m);
-            if m.category() == Category::Arrows {
-                // Sous le titre « Fleches speciales », « Fleche » est sous-entendu.
-                let name = tr_fr(m.name());
-                let short = name
-                    .strip_prefix("Fleche ")
-                    .or_else(|| name.strip_suffix(" arrow"))
-                    .unwrap_or(&name);
-                arrow_card(m, &capitalized(short), on, r, hover);
-            } else {
-                render::toggle(
-                    &tr_fr(m.name()),
-                    &tr_fr(m.description()),
-                    on,
-                    r.center(),
-                    r.w,
-                );
-            }
+        Item::Mode(m) => {
+            let on = settings.mode == m;
+            card(r, on, hover);
+            let name = tr_fr(m.name());
+            let size = fit(&name, 24.0, r.w - 16.0);
+            let mw = render::measure(&name, size);
+            render::text(
+                &name,
+                r.center().x - mw.width / 2.0,
+                r.y + 28.0,
+                size,
+                ink(on),
+            );
+            let detail = tr_fr(m.description());
+            let size = fit(&detail, 16.0, r.w - 16.0);
+            let dw = render::measure(&detail, size);
+            render::text(
+                &detail,
+                r.center().x - dw.width / 2.0,
+                r.bottom() - 12.0,
+                size,
+                render::QUIET,
+            );
+        }
+        Item::Character(c) => {
+            let on = me == c;
+            card(r, on, hover);
+            let icon = (r.h - 36.0).min(r.w * 0.7);
+            let shown = if on { color } else { render::QUIET };
+            render::character_icon(
+                c,
+                vec2(r.center().x - 6.0, r.y + 10.0 + icon / 2.0),
+                icon,
+                shown,
+            );
+            let name = tr_fr(c.name());
+            let size = fit(&name, 20.0, r.w - 12.0);
+            let mw = render::measure(&name, size);
+            render::text(
+                &name,
+                r.center().x - mw.width / 2.0,
+                r.bottom() - 10.0,
+                size,
+                ink(on),
+            );
         }
         Item::Button(i) => {
             card(r, false, hover);
@@ -349,15 +395,6 @@ fn nearest(row: &[Placed], x: f32) -> usize {
         .map_or(0, |(i, _)| i)
 }
 
-/// Le texte avec une majuscule au début.
-fn capitalized(s: &str) -> String {
-    let mut chars = s.chars();
-    chars
-        .next()
-        .map(|c| c.to_uppercase().chain(chars).collect())
-        .unwrap_or_default()
-}
-
 fn card_fill(hover: bool) -> Color {
     Color::new(1.0, 1.0, 1.0, if hover { 1.0 } else { 0.8 })
 }
@@ -386,37 +423,10 @@ fn centered_label(label: &str, r: Rect, size: f32, color: Color) {
     );
 }
 
-/// Case d'une flèche spéciale : son dessin en haut, le nom dessous, et
-/// une case à cocher dans le coin.
-fn arrow_card(m: Mechanic, name: &str, on: bool, r: Rect, hover: bool) {
-    card(r, on, hover);
-    let icon = (r.h - 34.0).min(r.w * 0.5);
-    let ic = vec2(r.center().x - 6.0, r.y + 6.0 + icon / 2.0);
-    match m.arrow_kind() {
-        Some(kind) => render::arrow_icon(kind, ic, icon),
-        None => render::balloon_icon(ic, icon),
-    }
-    let size = fit(name, 21.0, r.w - 12.0);
-    let mw = render::measure(name, size);
-    render::text(
-        name,
-        r.center().x - mw.width / 2.0,
-        r.bottom() - 10.0,
-        size,
-        if on { render::ACCENT } else { render::INK },
-    );
-    let b = 20.0;
-    let (bx, by) = (r.right() - b - 8.0, r.y + 8.0);
-    draw_rectangle_lines(bx, by, b, b, 2.0, render::INK);
-    if on {
-        draw_rectangle(bx + 4.0, by + 4.0, b - 8.0, b - 8.0, render::ACCENT);
-    }
-}
-
 /// Taille de texte, à partir de `size`, pour que `label` tienne dans
-/// `width` (pas moins de 14).
+/// `width` (pas moins de 13).
 fn fit(label: &str, mut size: f32, width: f32) -> f32 {
-    while size > 14.0 && render::measure(label, size).width > width {
+    while size > 13.0 && render::measure(label, size).width > width {
         size -= 1.0;
     }
     size
