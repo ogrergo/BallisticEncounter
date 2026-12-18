@@ -139,10 +139,9 @@ impl Match {
             let seed = round_seed(self.seed, self.round);
             let fresh = Config {
                 map_seed: None,
-                map: cfg.map.pick(seed, Some(self.world.map)),
                 ..cfg.clone()
             };
-            self.world = World::duel(seed, &fresh);
+            self.world = World::duel_after(seed, &fresh, Some(self.world.map));
             self.shots = vec![None; self.players()];
             self.prep_ticks = 0;
             self.phase = Phase::Preparing;
