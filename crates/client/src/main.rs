@@ -15,6 +15,7 @@ mod picker;
 mod render;
 mod setup;
 mod training;
+mod victory;
 mod view;
 
 use crate::i18n::tr;

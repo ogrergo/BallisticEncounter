@@ -17,6 +17,9 @@ const DRAW_LENGTH: f32 = 0.5;
 
 /// Rayon du souffle d'une flèche explosive (m), mesuré jusqu'au corps.
 pub const EXPLOSION_RADIUS: f32 = 5.0;
+/// Rayon du feu d'une flèche explosive (m), mesuré jusqu'au corps : premier
+/// cercle, plus petit que le souffle, qui fait perdre un PV.
+pub const FIRE_RADIUS: f32 = 2.0;
 /// Recul d'un archer collé à l'explosion (m) ; il diminue jusqu'à zéro au
 /// bord du souffle.
 const BLAST_PUSH: f32 = 8.0;
@@ -435,6 +438,11 @@ pub enum Event {
     /// Une flèche explosive a explosé.
     Explosion {
         arrow: usize,
+        at: Vec2,
+    },
+    /// Un archer est brûlé par le feu d'une explosion (un PV en moins).
+    Burned {
+        archer: usize,
         at: Vec2,
     },
     /// Un archer est repoussé par le souffle d'une explosion, depuis `from`.
@@ -1895,11 +1903,13 @@ impl World {
         true
     }
 
-    /// Explosion d'une flèche : pas de dégâts de zone, mais un souffle qui
-    /// repousse les archers proches (le tireur aussi : il peut s'en servir
-    /// pour se déplacer) et les flèches autour. La poussée diminue jusqu'à
-    /// zéro au bord du souffle. Un archer touché directement perd son PV
-    /// comme avec une flèche normale, et il est repoussé dans le sens du tir.
+    /// Explosion d'une flèche, en deux temps. D'abord le feu : tout archer à
+    /// moins de `FIRE_RADIUS` perd un PV (le tireur aussi). Puis le souffle,
+    /// plus large : il repousse les archers proches (le tireur aussi : il peut
+    /// s'en servir pour se déplacer) et les flèches autour, de moins en moins
+    /// fort jusqu'au bord. Un archer touché directement perd son PV comme
+    /// avec une flèche normale (le feu ne s'y ajoute pas), et il est repoussé
+    /// dans le sens du tir.
     #[allow(clippy::too_many_arguments)]
     fn explode(
         &mut self,
@@ -1912,6 +1922,19 @@ impl World {
         kicks: &mut Vec<(usize, Vec2)>,
     ) {
         events.push(Event::Explosion { arrow, at });
+        // Premier temps : le feu, avant que le souffle ne déplace qui que ce soit.
+        for k in 0..self.archers.len() {
+            let archer = self.archers[k];
+            if !archer.is_alive() || Some(k) == direct {
+                continue;
+            }
+            if archer.hitbox(cfg).distance(at) <= FIRE_RADIUS {
+                let dmg = &mut self.pending_damage[k];
+                *dmg = dmg.saturating_add(1);
+                events.push(Event::Burned { archer: k, at });
+            }
+        }
+        // Second temps : le souffle.
         for k in 0..self.archers.len() {
             let archer = self.archers[k];
             if !archer.is_alive() {

@@ -22,7 +22,8 @@ pub enum Mechanic {
     Obstacles,
     /// Une seconde flèche part 0,3 s après la première, avec le même réglage.
     DoubleShot,
-    /// Flèche explosive : un souffle repousse archers et flèches proches.
+    /// Flèche explosive : un feu blesse tout près, puis un souffle repousse
+    /// archers et flèches plus loin.
     ExplosiveArrow,
     /// Flèche de téléportation : le tireur apparaît où elle se plante.
     TeleportArrow,
@@ -131,7 +132,7 @@ impl Mechanic {
             Mechanic::Obstacles => "Rochers, murs et arbres",
             Mechanic::SuddenDeath => "1 PV : premiere touche gagne",
             Mechanic::DoubleShot => "Une 2e fleche part 0,3 s apres",
-            Mechanic::ExplosiveArrow => "Souffle qui repousse tout",
+            Mechanic::ExplosiveArrow => "Feu en zone, puis souffle",
             Mechanic::TeleportArrow => "Tu apparais ou elle se plante",
             Mechanic::BouncyArrow => "Rebondit sur sol et obstacles",
             Mechanic::Balloons => "Perce-les : fleche speciale",
