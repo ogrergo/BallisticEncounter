@@ -459,6 +459,36 @@ fn draw_arrow_scaled(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32, k: f32) {
     }
 }
 
+/// Flèches par tir (crescendo) : `count` petites flèches debout, côte à
+/// côte, à partir de `top_left` (coordonnées écran), hautes de `height`,
+/// l'empennage dans la couleur du pouvoir `kind` (toujours dessinées en
+/// flèche, même boomerang, pour rester lisibles). Renvoie la largeur occupée.
+pub fn arrow_count(count: u32, kind: ArrowKind, top_left: Vec2, height: f32) -> f32 {
+    let step = height * 0.45;
+    let fletch = kind_color(kind);
+    for i in 0..count {
+        let x = top_left.x + height * 0.2 + i as f32 * step;
+        let (tip, tail) = (vec2(x, top_left.y), vec2(x, top_left.y + height));
+        draw_line(x, tip.y + 2.0, x, tail.y, 2.5, INK);
+        let head = height * 0.26;
+        draw_triangle(
+            tip,
+            vec2(x - height * 0.13, tip.y + head),
+            vec2(x + height * 0.13, tip.y + head),
+            INK,
+        );
+        // Empennage : deux paires de plumes rabattues vers l'arrière.
+        for back in [0.32, 0.16] {
+            let y0 = tail.y - height * back;
+            for s in [-1.0, 1.0] {
+                let end = vec2(x + s * height * 0.15, y0 + height * 0.14);
+                draw_line(x, y0, end.x, end.y, 3.0, fletch);
+            }
+        }
+    }
+    height * 0.4 + count.saturating_sub(1) as f32 * step
+}
+
 /// Stickman avec son arc. `shot` = réglage en cours, pour bander l'arc ;
 /// sans réglage, l'arc est tenu au repos, tourné vers l'adversaire.
 /// `kind` : pouvoir de la flèche encochée.

@@ -28,6 +28,16 @@ const BLAST_SPIN: f32 = 12.0;
 const ARROW_MASS: f32 = 1.0;
 /// Flèches tirées d'un coup par la flèche shotgun.
 pub const SHOTGUN_PELLETS: usize = 5;
+
+/// Flèches par tir au tour `turn` de la manche (0 pour le premier) avec le
+/// crescendo : une de plus tous les `cfg.crescendo_every` tirs, jusqu'à
+/// `cfg.crescendo_max`. Toujours 1 sans crescendo.
+pub fn crescendo_spread(turn: u32, cfg: &Config) -> u32 {
+    if cfg.crescendo_every == 0 {
+        return 1;
+    }
+    (1 + turn / cfg.crescendo_every).min(cfg.crescendo_max.max(1))
+}
 /// Rappel du boomerang (m/s²) : une poussée à l'horizontale (pour son
 /// archer), vers l'arrière du tir. Il file, ralentit, puis revient sur ses pas
 /// en retombant. Tiré à ~39° (tan = gravité / rappel), il revient à son tireur
@@ -344,6 +354,9 @@ pub struct Arrow {
     /// Pas de simulation depuis le tir (voir `World::max_flight` et
     /// `World::view`).
     pub age: u32,
+    /// Fait partie d'une gerbe (shotgun, crescendo) : les flèches d'une
+    /// même gerbe partent du même point et ne se percutent pas entre elles.
+    pub pellet: bool,
     /// Accélération de retour d'une flèche boomerang en vol (opposée à sa
     /// direction de départ) ; nulle pour les autres.
     pub pull: Vec2,
@@ -495,6 +508,9 @@ pub struct World {
     pub arrow_kind: Option<ArrowKind>,
     /// Flèches de rafale pas encore parties.
     pub volleys: Vec<Volley>,
+    /// Flèches par tir (crescendo, voir [`crescendo_spread`]) : au-delà
+    /// d'une, elles partent en gerbe.
+    pub spread: u32,
     /// Corps solides des cartes sans sol continu (planètes, grosse planète,
     /// îles) ; vide sur les cartes à sol.
     pub bodies: Vec<Body>,
@@ -703,6 +719,7 @@ impl World {
             balloons: Vec::new(),
             arrow_kind: None,
             volleys: Vec::new(),
+            spread: 1,
             bodies: Vec::new(),
             gravity: Gravity::Down,
             bounds: None,
@@ -753,6 +770,7 @@ impl World {
     /// Début du tour `turn` (après le premier) : nouveau vent s'il y en a, et
     /// les ballons percés repoussent.
     pub fn new_turn(&mut self, turn: u32, cfg: &Config) {
+        self.spread = crescendo_spread(turn, cfg);
         let salt = u64::from(turn).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         if self.wind_max > 0.0 {
             self.wind = draw_wind(
@@ -933,18 +951,26 @@ impl World {
         i
     }
 
-    /// Tire une flèche du pouvoir `kind`. Une flèche shotgun part en gerbe :
-    /// on renvoie alors l'indice de celle du milieu.
+    /// Tire une flèche du pouvoir `kind`, ou une gerbe en cône : la flèche
+    /// shotgun part à [`SHOTGUN_PELLETS`], et le crescendo ajoute
+    /// `spread - 1` flèches. On renvoie alors l'indice de celle du milieu.
     fn fire_kind(&mut self, owner: usize, shot: Shot, kind: ArrowKind, cfg: &Config) -> usize {
-        if kind != ArrowKind::Shotgun {
+        let extra = self.spread.max(1) as usize - 1;
+        let count = if kind == ArrowKind::Shotgun {
+            SHOTGUN_PELLETS + extra
+        } else {
+            1 + extra
+        };
+        if count == 1 {
             return self.fire_one(owner, shot, kind, cfg);
         }
-        let mid = (SHOTGUN_PELLETS - 1) as f32 / 2.0;
+        let mid = (count - 1) as f32 / 2.0;
         let mut center = 0;
-        for k in 0..SHOTGUN_PELLETS {
+        for k in 0..count {
             let angle = shot.angle + (k as f32 - mid) * SHOTGUN_SPREAD;
             let i = self.fire_one(owner, Shot { angle, ..shot }, kind, cfg);
-            if k == SHOTGUN_PELLETS / 2 {
+            self.arrows[i].pellet = true;
+            if k == count / 2 {
                 center = i;
             }
         }
@@ -981,6 +1007,7 @@ impl World {
             bounces: 0,
             spin: 0.0,
             age: 0,
+            pellet: false,
             pull: if kind == ArrowKind::Boomerang {
                 // L'horizontale de l'archer (perpendiculaire à sa tête), dans
                 // le sens opposé au tir.
@@ -1273,10 +1300,7 @@ impl World {
                 }
                 // Les flèches d'une même gerbe partent du même point : elles
                 // ne se percutent pas entre elles.
-                if a.kind == ArrowKind::Shotgun
-                    && b.kind == ArrowKind::Shotgun
-                    && a.owner == b.owner
-                {
+                if a.pellet && b.pellet && a.owner == b.owner {
                     continue;
                 }
                 let (Some(ma), Some(mb)) = (moves[i], moves[j]) else {
@@ -2412,6 +2436,7 @@ mod tests {
             bounces: 0,
             spin: 0.0,
             age: 0,
+            pellet: false,
             pull: Vec2::ZERO,
         });
         // Tir tendu : la flèche passe vers 1 m de haut à x = 10 m.

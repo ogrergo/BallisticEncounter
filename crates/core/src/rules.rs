@@ -36,16 +36,20 @@ pub enum Mechanic {
     AirDrag,
     /// Flèche boomerang : elle fait demi-tour en vol et revient.
     BoomerangArrow,
+    /// Crescendo : une flèche de plus par tir tous les 5 tirs de la manche
+    /// (jusqu'à 8), tirées en gerbe.
+    Crescendo,
 }
 
 impl Mechanic {
     /// Toutes les mécaniques, dans l'ordre d'affichage du salon.
-    pub const ALL: [Mechanic; 12] = [
+    pub const ALL: [Mechanic; 13] = [
         Mechanic::Wind,
         Mechanic::AirDrag,
         Mechanic::RockBounce,
         Mechanic::Obstacles,
         Mechanic::SuddenDeath,
+        Mechanic::Crescendo,
         Mechanic::DoubleShot,
         Mechanic::ExplosiveArrow,
         Mechanic::TeleportArrow,
@@ -58,8 +62,9 @@ impl Mechanic {
     /// Les modificateurs qu'on coche dans le salon (les modes de jeu en
     /// sont des lots), dans l'ordre d'affichage. Le vent, la roche et les
     /// obstacles viennent avec la carte (voir [`MapKind::preset`]).
-    pub const MODIFIERS: [Mechanic; 9] = [
+    pub const MODIFIERS: [Mechanic; 10] = [
         Mechanic::SuddenDeath,
+        Mechanic::Crescendo,
         Mechanic::Balloons,
         Mechanic::DoubleShot,
         Mechanic::AirDrag,
@@ -85,6 +90,7 @@ impl Mechanic {
             Mechanic::ShotgunArrow => "shotgun_arrow",
             Mechanic::BoomerangArrow => "boomerang_arrow",
             Mechanic::AirDrag => "air_drag",
+            Mechanic::Crescendo => "crescendo",
         }
     }
 
@@ -113,6 +119,7 @@ impl Mechanic {
             Mechanic::ShotgunArrow => "Fleche shotgun",
             Mechanic::BoomerangArrow => "Fleche boomerang",
             Mechanic::AirDrag => "Frottement de l'air",
+            Mechanic::Crescendo => "Crescendo",
         }
     }
 
@@ -131,6 +138,7 @@ impl Mechanic {
             Mechanic::ShotgunArrow => "5 fleches tirees en cone",
             Mechanic::BoomerangArrow => "Va, freine et revient vers toi",
             Mechanic::AirDrag => "Les tirs longs ralentissent",
+            Mechanic::Crescendo => "+1 fleche tous les 5 tirs (8 max)",
         }
     }
 
@@ -248,6 +256,9 @@ impl Rules {
         if self.is_on(Mechanic::SuddenDeath) {
             cfg.archer_hp = 1;
         }
+        if self.is_on(Mechanic::Crescendo) {
+            cfg.crescendo_every = CRESCENDO_EVERY;
+        }
         cfg
     }
 }
@@ -267,6 +278,8 @@ const AIR_DRAG_SPEED_MAX: f32 = 40.0;
 const ROCK_ZONES: u32 = 3;
 /// Obstacles par manche.
 const OBSTACLES: u32 = 2;
+/// Crescendo : tirs de la manche avant chaque flèche de plus.
+const CRESCENDO_EVERY: u32 = 5;
 /// Ballons en l'air en même temps.
 const BALLOONS: u32 = 2;
 

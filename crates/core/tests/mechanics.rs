@@ -152,6 +152,57 @@ fn shotgun_fires_a_cone_of_arrows() {
 }
 
 #[test]
+fn crescendo_adds_an_arrow_every_five_shots() {
+    let mut rules = Rules::default();
+    rules.set(Mechanic::Crescendo, true);
+    let cfg = rules.config();
+    let spread = |turn| ballistic_core::crescendo_spread(turn, &cfg);
+    assert_eq!(
+        [spread(0), spread(4), spread(5), spread(9), spread(10)],
+        [1, 1, 2, 2, 3]
+    );
+    assert_eq!(spread(35), 8);
+    assert_eq!(spread(500), 8);
+    assert_eq!(ballistic_core::crescendo_spread(50, &Config::default()), 1);
+
+    // Dans un match : 1 flèche au début, 2 à partir du 6e tir.
+    let mut game = Match::new(3, &cfg);
+    let miss = Shot {
+        angle: 1.5,
+        power: 0.2,
+    };
+    for turn in 0..5 {
+        assert_eq!(game.world.spread, 1, "tour {turn}");
+        game.submit(0, miss);
+        game.resolve_turn(&cfg);
+    }
+    assert_eq!(game.phase, Phase::Preparing);
+    assert_eq!(game.world.spread, 2);
+    let mut w = game.world.clone();
+    let before = w.arrows.len();
+    w.arrow_kind = None;
+    let events = events_of(&mut w, &[Some(miss), Some(miss)], &cfg);
+    assert_eq!(w.arrows.len() - before, 4);
+    assert!(!events
+        .iter()
+        .any(|e| matches!(e, Event::ArrowsCollided { .. })));
+}
+
+#[test]
+fn crescendo_widens_the_shotgun() {
+    let cfg = Config::default();
+    let mut w = flat_duel(&cfg, 20.0, 70.0);
+    w.arrow_kind = Some(ArrowKind::Shotgun);
+    w.spread = 3;
+    let shot = Shot {
+        angle: 0.5,
+        power: 0.8,
+    };
+    w.play_turn(&[Some(shot), None], &cfg);
+    assert_eq!(w.arrows.len(), ballistic_core::SHOTGUN_PELLETS + 2);
+}
+
+#[test]
 fn shotgun_can_hit_from_afar() {
     let cfg = Config::default();
     let mut w = World::duel(5, &cfg);

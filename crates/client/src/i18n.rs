@@ -126,6 +126,11 @@ const DICT: &[(&str, &str)] = &[
     ("Fleche shotgun", "Shotgun arrow"),
     ("Fleche boomerang", "Boomerang arrow"),
     ("Frottement de l'air", "Air drag"),
+    ("Crescendo", "Crescendo"),
+    (
+        "+1 fleche tous les 5 tirs (8 max)",
+        "+1 arrow every 5 shots (8 max)",
+    ),
     ("Change a chaque tour", "Changes every turn"),
     (
         "Les fleches rebondissent sur la roche",

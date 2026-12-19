@@ -13,8 +13,9 @@ use crate::{MapKind, Mechanic, Rules};
 /// c'est le mode [`GameMode::Custom`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GameMode {
-    /// Un point de vie chacun, et une flèche spéciale tirée au sort à chaque
-    /// manche, la même pour tous.
+    /// Un point de vie chacun, une flèche spéciale tirée au sort à chaque
+    /// manche, la même pour tous, et le crescendo : une flèche de plus par
+    /// tir tous les 5 tirs.
     #[default]
     Deathmatch,
     /// Trois points de vie ; des ballons à percer donnent des flèches spéciales.
@@ -55,6 +56,7 @@ impl GameMode {
         let list: &[Mechanic] = match self {
             GameMode::Deathmatch => &[
                 Mechanic::SuddenDeath,
+                Mechanic::Crescendo,
                 Mechanic::ExplosiveArrow,
                 Mechanic::TeleportArrow,
                 Mechanic::BouncyArrow,
@@ -214,6 +216,8 @@ mod tests {
     fn deathmatch_is_one_life_and_a_random_special_arrow() {
         let cfg = Settings::default().config_for(2);
         assert_eq!(cfg.archer_hp, 1);
+        assert_eq!(cfg.crescendo_every, 5);
+        assert_eq!(cfg.crescendo_max, 8);
         assert_eq!(cfg.balloons, 0);
         assert_eq!(cfg.arsenal.len(), 5);
         assert!(!cfg.arsenal.contains(&ArrowKind::Normal));
