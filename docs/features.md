@@ -69,7 +69,7 @@ fichier à jour.
 | Mode flèche absolue | Option du salon (tout le monde) | ✅ Implémenté |  | Cocher des flèches spéciales sans les ballons : toutes les flèches d'une manche ont le même pouvoir, tiré parmi celles cochées (une seule cochée = toujours elle). |
 | Bonus à tirer (petits ballons) | Option du salon (tout le monde) | ✅ Implémenté |  | Case « Ballons bonus » : 2 ballons qui repoussent à chaque tour ; en percer un donne une flèche spéciale pour le tir suivant, tirée parmi les flèches cochées (toutes si aucune). |
 | Flèche shotgun | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Flèche shotgun » : 5 flèches en cône (0,2 rad, environ 11°), 1 PV chacune ; les flèches d'une gerbe ne se percutent pas entre elles. PR 34. |
-| Flèche explosive à souffle | Option du salon (tout le monde) | ✅ Implémenté | M | Remplace le dégât de zone. Souffle de 5 m : archers repoussés jusqu'à 8 m (le tireur aussi, pour se déplacer), flèches en vol déviées, flèches plantées arrachées. Pas de dégâts de zone ; une touche directe enlève 1 PV. PR 34. |
+| Flèche explosive à souffle | Option du salon (tout le monde) | ✅ Implémenté | M | Double explosion : d'abord le feu (cercle de 2 m, 1 PV à chaque archer dedans, tireur compris), puis le souffle (cercle de 5 m) : archers repoussés jusqu'à 8 m (le tireur aussi, pour se déplacer), flèches en vol déviées, flèches plantées arrachées. Une touche directe enlève 1 PV (le feu ne s'y ajoute pas). PR 34, double explosion ensuite. |
 | Flèche boomerang | Option du salon (tout le monde) | 🔨 En cours | M | Case « Flèche boomerang » (à tester). Dessinée comme un vrai boomerang en V qui tourne sur lui-même en vol (PR 61). Part 1,4 × plus vite et subit un rappel horizontal vers l'arrière : tirée bas, elle touche au loin à l'aller ; plus haut, elle fait demi-tour et retombe au retour ; vers 39°, elle revient à son tireur qui la rattrape sans dommage (un rond bleu le montre). |
 | Flèche trou noir | Option du salon (tout le monde) | 💡 Idée | M | Très lourde : elle attire et dévie les flèches qui passent près d'elle. À décider : l'effet continue-t-il une fois plantée (puits qui reste jusqu'à la fin de la manche) ou s'arrête-t-il ? |
 | Flèche éclair | Option du salon (tout le monde) | 💡 Idée | M | Quand elle se plante, un éclair tombe du ciel sur elle ; l'électricité saute de flèche en flèche (plantées à proximité) et électrocute les archers dans le coin. |
@@ -169,7 +169,7 @@ mode ou une case annule les « prêt ». En fin de match, un clic ramène au sal
 | Obstacles | 2 obstacles (rocher, mur ou arbre) entre les archers. |
 | Mort subite | 1 PV : la première touche gagne la manche. |
 | Deux flèches | Une seconde flèche part 0,3 s après la première, même réglage. |
-| Flèche explosive | Souffle de 5 m sans dégâts : repousse les archers (jusqu'à 8 m, tireur compris), dévie les flèches en vol, arrache les flèches plantées. Touche directe : 1 PV. |
+| Flèche explosive | Feu de 2 m (1 PV, tireur compris), puis souffle de 5 m : repousse les archers (jusqu'à 8 m, tireur compris), dévie les flèches en vol, arrache les flèches plantées. Touche directe : 1 PV. |
 | Flèche shotgun | 5 flèches en cône (0,2 rad), 1 PV chacune. |
 | Flèche téléportation | Le tireur apparaît là où elle se plante (pas dans un archer), à la fin du tour. |
 | Flèche rebondissante | Rebondit sur le sol, les obstacles et les flèches plantées en perdant très peu de vitesse (12 fois au plus). |

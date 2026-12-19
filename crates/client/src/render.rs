@@ -662,13 +662,17 @@ pub fn impact(at: V, color: Color, t: f32, px: f32) {
     draw_circle_lines(at.x, at.y, r, (px * 2.5).max(LINE), color);
 }
 
-/// Explosion : une onde de choc qui s'élargit jusqu'au bord du souffle et
-/// s'efface. Couleurs opaques mélangées au fond à la main (la transparence
-/// laisse voir le blanc de la page à travers le canevas).
-pub fn explosion(at: V, radius: f32, t: f32, px: f32) {
+/// Explosion en deux temps, `t` de 0 à 1. D'abord le feu : un disque rouge
+/// orangé de `fire` (la zone qui blesse) qui jaillit puis s'éteint. Puis le
+/// souffle : une onde bleu gris qui part du bord du feu jusqu'à `blast` (la
+/// zone qui repousse), avec le cercle de sa portée qui s'efface. Couleurs
+/// opaques mélangées au fond à la main (la transparence laisse voir le blanc
+/// de la page à travers le canevas).
+pub fn explosion(at: V, fire: f32, blast: f32, t: f32, px: f32) {
     let t = t.clamp(0.0, 1.0);
-    let c = kind_color(ArrowKind::Explosive);
-    let fade = |k: f32| {
+    // Mélange de `c` avec le blanc du fond : k = 1 couleur pleine, 0 fond.
+    let mix = |c: Color, k: f32| {
+        let k = k.clamp(0.0, 1.0);
         Color::new(
             1.0 - (1.0 - c.r) * k,
             1.0 - (1.0 - c.g) * k,
@@ -676,11 +680,36 @@ pub fn explosion(at: V, radius: f32, t: f32, px: f32) {
             1.0,
         )
     };
-    let r = radius * (0.25 + 0.75 * t.sqrt());
-    let thick = (0.35 * (1.0 - t)).max(px * 2.0);
-    draw_circle_lines(at.x, at.y, r, thick, fade(1.0 - t));
-    if t < 0.3 {
-        draw_circle(at.x, at.y, radius * 0.3 * (1.0 - t / 0.3), fade(1.0));
+    let smoke = Color::new(0.40, 0.50, 0.66, 1.0);
+    let flame = Color::new(0.92, 0.22, 0.04, 1.0);
+    let core = Color::new(1.0, 0.72, 0.10, 1.0);
+    // Second temps, dessiné dessous : le souffle (de t = 0,15 à la fin).
+    let u = ((t - 0.15) / 0.85).clamp(0.0, 1.0);
+    if t >= 0.15 {
+        let k = 1.0 - u;
+        // Portée du souffle : un cercle fin qui s'efface.
+        draw_circle_lines(
+            at.x,
+            at.y,
+            blast,
+            (px * 2.0).max(0.04),
+            mix(smoke, 0.55 * k),
+        );
+        // L'onde qui part du bord du feu.
+        let ease = 1.0 - (1.0 - u) * (1.0 - u);
+        let r = fire + (blast - fire) * ease;
+        let thick = (0.45 * k).max(px * 2.0);
+        draw_circle_lines(at.x, at.y, r, thick, mix(smoke, k));
+    }
+    // Premier temps : le feu (de 0 à 0,55), au-dessus.
+    let f = t / 0.55;
+    if f < 1.0 {
+        let grow = (f / 0.2).min(1.0);
+        let k = if f < 0.4 { 1.0 } else { 1.0 - (f - 0.4) / 0.6 };
+        let r = fire * (0.5 + 0.5 * grow);
+        draw_circle(at.x, at.y, r, mix(flame, 0.85 * k));
+        draw_circle(at.x, at.y, r * 0.55, mix(core, k));
+        draw_circle_lines(at.x, at.y, r, (px * 2.5).max(0.06), mix(flame, k));
     }
 }
 
