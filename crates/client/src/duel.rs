@@ -1274,7 +1274,7 @@ impl Duel {
         let mode_line = format!(
             "{} {}",
             tr("Mode :", "Mode:"),
-            tr_fr(self.rules().mode.name())
+            tr_fr(self.rules().mode().name())
         );
         for (i, line) in [map_line, mode_line].iter().enumerate() {
             render::text(line, 20.0, 32.0 + i as f32 * 26.0, 21.0, render::QUIET);

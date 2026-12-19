@@ -59,8 +59,13 @@ pub enum ClientMsg {
     /// `clean_name` ; vide = « Joueur N »). Envoyé juste après `Create` ou `Join`.
     SetName { name: String },
     /// Dans le salon, avant le match : choisir le mode de jeu (identifiant
-    /// de `ballistic_core::GameMode`). Remet « prêt » à zéro.
+    /// de `ballistic_core::GameMode`), qui coche ses modificateurs. Remet
+    /// « prêt » à zéro.
     SetMode { id: String },
+    /// Dans le salon, avant le match : cocher ou décocher un modificateur
+    /// (identifiant de `ballistic_core::Mechanic`, parmi
+    /// `Mechanic::MODIFIERS`). Remet « prêt » à zéro.
+    SetMechanic { id: String, on: bool },
     /// Dans le salon, avant le match : choisir son personnage (identifiant
     /// de `ballistic_core::Character`). Ne touche pas aux « prêt ».
     SetCharacter { id: String },
@@ -98,9 +103,13 @@ pub enum ServerMsg {
     /// État du salon avant le match, envoyé à chaque changement (et à la
     /// fin d'un match : tout le monde repasse au salon).
     Room {
-        /// Mode de jeu (identifiant de `ballistic_core::GameMode`).
+        /// Mode de jeu (identifiant de `ballistic_core::GameMode`), d'après
+        /// les modificateurs.
         #[serde(default)]
         mode: String,
+        /// Modificateurs cochés (identifiants de `ballistic_core::Mechanic`).
+        #[serde(default)]
+        mechanics: Vec<String>,
         /// Joueurs présents (1 à 4).
         players: u8,
         /// Qui est prêt, dans l'ordre des joueurs présents.
@@ -129,6 +138,9 @@ pub enum ServerMsg {
         you: usize,
         #[serde(default)]
         mode: String,
+        /// Modificateurs du match (identifiants de `ballistic_core::Mechanic`).
+        #[serde(default)]
+        mechanics: Vec<String>,
         #[serde(default = "two")]
         players: usize,
         /// Carte du match.

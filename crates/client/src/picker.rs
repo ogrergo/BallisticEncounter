@@ -1,6 +1,10 @@
-//! Réglages du salon sur une seule page : la carte (type et « Nouvelle
-//! carte »), le mode de jeu, puis son personnage. On s'y déplace à la souris
-//! ou aux flèches du clavier ; Entrée ou Espace choisit la case en
+//! Réglages du salon sur une seule page : d'abord son chapeau (petite grille
+//! à gauche), puis la carte (avec « Autre tirage » pour la régénérer), le
+//! mode de jeu et ses modificateurs. Les modes sont des lots de
+//! modificateurs : cocher ou décocher une case passe en mode « Perso ».
+//!
+//! On s'y déplace à la souris ou aux flèches du clavier (vers la case la
+//! plus proche dans la direction) ; Entrée ou Espace choisit la case en
 //! surbrillance.
 //!
 //! Partagé par le salon en ligne et le salon local contre l'IA : l'écran
@@ -9,7 +13,7 @@
 
 use crate::i18n::{tr, tr_fr};
 use crate::render;
-use ballistic_core::{Character, GameMode, MapKind, Settings};
+use ballistic_core::{Character, GameMode, MapKind, Mechanic, Settings};
 use macroquad::prelude::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -20,19 +24,21 @@ pub enum Action {
     Map(MapKind),
     /// Tirer une nouvelle carte du même type (nouvelle graine).
     NewMap,
-    /// Passer à ce mode de jeu.
+    /// Passer à ce mode de jeu (ses modificateurs).
     Mode(GameMode),
-    /// Prendre ce personnage.
+    /// Cocher (`true`) ou décocher un modificateur.
+    Modifier(Mechanic, bool),
+    /// Prendre ce chapeau.
     Character(Character),
     /// Un des boutons du bas (« Prêt », « Jouer »…), par son rang.
     Button(usize),
 }
 
-/// Personnage choisi en dernier (salon en ligne ou contre l'IA), repris
+/// Chapeau choisi en dernier (salon en ligne ou contre l'IA), repris
 /// d'office dans le salon suivant.
 static CHARACTER: AtomicUsize = AtomicUsize::new(0);
 
-/// Le personnage choisi en dernier.
+/// Le chapeau choisi en dernier.
 pub fn remembered_character() -> Character {
     Character::ALL[CHARACTER.load(Ordering::Relaxed) % Character::ALL.len()]
 }
@@ -44,10 +50,11 @@ pub fn remember_character(c: Character) {
 /// Une case qu'on peut viser au clavier ou cliquer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Item {
+    Character(Character),
     Map(MapKind),
     NewMap,
     Mode(GameMode),
-    Character(Character),
+    Modifier(Mechanic),
     Button(usize),
 }
 
@@ -58,9 +65,10 @@ struct Placed {
     rect: Rect,
 }
 
-/// Un titre de partie (« Mode de jeu »…) et son ordonnée.
+/// Un titre de partie (« Mode de jeu »…), centré sur `x`, à hauteur `y`.
 struct Title {
     text: &'static str,
+    x: f32,
     y: f32,
 }
 
@@ -68,35 +76,58 @@ struct Title {
 const GAP: f32 = 10.0;
 /// Hauteur réservée à un titre de partie (px).
 const TITLE_H: f32 = 24.0;
-/// Puces de carte.
-const CHIP_W: f32 = 170.0;
-const CHIP_H: f32 = 44.0;
+/// Cases de chapeau (carrées), sur deux colonnes à gauche.
+const HAT: f32 = 62.0;
+const HAT_COLS: usize = 2;
+/// Marge à gauche de la grille des chapeaux.
+const HAT_LEFT: f32 = 24.0;
+/// Cases de carte : dessin au-dessus, nom dessous.
+const MAP_W: f32 = 96.0;
+const MAP_H: f32 = 72.0;
+/// Bouton « Autre tirage ».
+const REROLL_W: f32 = 150.0;
+const REROLL_H: f32 = 30.0;
 /// Cases de mode de jeu.
-const MODE_W: f32 = 360.0;
-const MODE_H: f32 = 64.0;
-/// Cases de personnage.
-const CHARACTER_W: f32 = 130.0;
-const CHARACTER_H: f32 = 112.0;
+const MODE_W: f32 = 210.0;
+const MODE_H: f32 = 40.0;
+/// Cases à cocher des modificateurs, sur trois colonnes.
+const MOD_W: f32 = 250.0;
+const MOD_H: f32 = 30.0;
+const MOD_COLS: usize = 3;
 /// Boutons du bas.
 const BUTTON_W: f32 = 300.0;
 const BUTTON_H: f32 = 56.0;
 
 /// Les réglages du salon, avec la case en surbrillance.
 pub struct Picker {
-    /// Case en surbrillance : rang de la ligne, puis de la case dans la ligne.
-    row: usize,
-    col: usize,
+    /// Case en surbrillance (le premier chapeau au départ).
+    focus: Option<Item>,
+}
+
+/// Les cases placées, les titres, et où écrire les lignes d'explication.
+struct Layout {
+    items: Vec<Placed>,
+    titles: Vec<Title>,
+    /// Centre de la colonne principale (cartes, modes…).
+    cx: f32,
+    /// Ligne sous les cartes (description) : centre, hauteur, largeur max.
+    map_line_x: f32,
+    map_line_y: f32,
+    map_line_w: f32,
+    /// Ligne sous les modificateurs (explication de la case visée).
+    mod_line_y: f32,
+    /// Bas des boutons (ou des modificateurs sans bouton).
+    bottom: f32,
 }
 
 impl Picker {
     pub fn new() -> Self {
-        Self { row: 0, col: 0 }
+        Self { focus: None }
     }
 
-    /// Dessine les réglages communs `settings` et notre personnage `me`
-    /// (dans notre couleur `color`) à partir de `top`, puis les `buttons`
-    /// côte à côte en dessous. Renvoie ce qui a été choisi, et le bas des
-    /// boutons.
+    /// Dessine les réglages communs `settings` et notre chapeau `me` (dans
+    /// notre couleur `color`) à partir de `top`, puis les `buttons` côte à
+    /// côte en dessous. Renvoie ce qui a été choisi, et le bas des boutons.
     pub fn draw(
         &mut self,
         settings: &Settings,
@@ -106,68 +137,71 @@ impl Picker {
         buttons: &[&str],
     ) -> (Option<Action>, f32) {
         let mut action = None;
-        let (rows, titles) = layout(top, buttons);
-        self.clamp(&rows);
+        let lay = layout(settings, top, buttons);
+        let items = &lay.items;
+        let mut focus = self.focused(items);
 
-        // Clavier : flèches pour se déplacer, Entrée ou Espace pour choisir.
-        let before = self.focused(&rows).map(|p| p.rect.center());
-        if is_key_pressed(KeyCode::Left) && self.col > 0 {
-            self.col -= 1;
-        }
-        if is_key_pressed(KeyCode::Right) {
-            self.col += 1;
-        }
-        let vertical = if is_key_pressed(KeyCode::Up) {
-            Some(-1)
+        // Clavier : flèches pour aller à la case voisine, Entrée ou Espace
+        // pour choisir.
+        let dir = if is_key_pressed(KeyCode::Left) {
+            Some(vec2(-1.0, 0.0))
+        } else if is_key_pressed(KeyCode::Right) {
+            Some(vec2(1.0, 0.0))
+        } else if is_key_pressed(KeyCode::Up) {
+            Some(vec2(0.0, -1.0))
         } else if is_key_pressed(KeyCode::Down) {
-            Some(1)
+            Some(vec2(0.0, 1.0))
         } else {
             None
         };
-        if let Some(d) = vertical {
-            let row = self.row as i32 + d;
-            if row >= 0 && (row as usize) < rows.len() {
-                self.row = row as usize;
-                // Sur la ligne d'arrivée, la case la plus proche en largeur.
-                if let Some(c) = before {
-                    self.col = nearest(&rows[self.row], c.x);
-                }
-            }
+        if let (Some(d), Some(i)) = (dir, focus) {
+            focus = Some(neighbour(items, i, d).unwrap_or(i));
         }
-        self.clamp(&rows);
         let activate = is_key_pressed(KeyCode::Enter)
             || is_key_pressed(KeyCode::KpEnter)
             || is_key_pressed(KeyCode::Space);
         if activate {
-            if let Some(p) = self.focused(&rows) {
-                action = Some(p.item.action());
+            if let Some(i) = focus {
+                action = Some(items[i].item.action(settings));
             }
         }
 
         // Souris : un clic choisit la case et la met en surbrillance.
         let mouse = Vec2::from(mouse_position());
+        let hovered = items.iter().position(|p| p.rect.contains(mouse));
         if is_mouse_button_pressed(MouseButton::Left) {
-            for (r, row) in rows.iter().enumerate() {
-                for (c, p) in row.iter().enumerate() {
-                    if p.rect.contains(mouse) {
-                        self.row = r;
-                        self.col = c;
-                        action = Some(p.item.action());
-                    }
-                }
+            if let Some(i) = hovered {
+                focus = Some(i);
+                action = Some(items[i].item.action(settings));
             }
         }
+        self.focus = focus.map(|i| items[i].item);
         if let Some(Action::Character(c)) = action {
             remember_character(c);
         }
 
-        for t in &titles {
-            render::centered_text(t.text, t.y, 20.0, render::QUIET);
+        for t in &lay.titles {
+            let m = render::measure(t.text, 20.0);
+            render::text(t.text, t.x - m.width / 2.0, t.y, 20.0, render::QUIET);
         }
-        let focus = self.focused(&rows).map(|p| p.item);
-        for p in rows.iter().flatten() {
-            draw_item(p, settings, me, color, buttons, p.rect.contains(mouse));
-            if Some(p.item) == focus {
+        // Fond sous les modificateurs, pour les lire par-dessus la carte.
+        let mods = items
+            .iter()
+            .filter(|p| matches!(p.item, Item::Modifier(_)))
+            .map(|p| p.rect)
+            .reduce(|a, b| a.combine_with(b));
+        if let Some(r) = mods {
+            draw_rectangle(
+                r.x - 8.0,
+                r.y - 4.0,
+                r.w + 16.0,
+                r.h + 8.0,
+                card_fill(false),
+            );
+        }
+        for (i, p) in items.iter().enumerate() {
+            draw_item(p, settings, me, color, buttons, hovered == Some(i));
+            if Some(i) == focus {
                 let r = p.rect;
                 draw_rectangle_lines(
                     r.x - 4.0,
@@ -179,27 +213,73 @@ impl Picker {
                 );
             }
         }
-        // Sous les cartes : ce que fait la carte choisie, et ce qu'elle apporte.
-        if let Some(chips) = rows.first() {
-            let y = chips[0].rect.bottom() + 20.0;
-            render::centered_text(&map_line(settings), y, 18.0, render::QUIET);
+        // Sous les cartes : ce que fait la carte choisie, ce qu'elle apporte.
+        let line = map_line(settings);
+        let size = fit(&line, 18.0, lay.map_line_w);
+        let lw = render::measure(&line, size).width;
+        draw_rectangle(
+            lay.map_line_x - lw / 2.0 - 6.0,
+            lay.map_line_y - 17.0,
+            lw + 12.0,
+            24.0,
+            Color::new(0.92, 0.92, 0.89, 0.85),
+        );
+        centered_at(&line, lay.map_line_x, lay.map_line_y, size, render::QUIET);
+        // Sous les modificateurs : l'explication de la case visée.
+        let pointed = hovered.or(focus).map(|i| items[i].item);
+        if let Some(Item::Modifier(m)) = pointed {
+            let text = format!(
+                "{}{} {}",
+                tr_fr(m.name()),
+                tr(" :", ":"),
+                tr_fr(m.description())
+            );
+            centered_at(&text, lay.cx, lay.mod_line_y, 18.0, render::QUIET);
         }
-        let bottom = rows
-            .last()
-            .and_then(|r| r.first())
-            .map_or(top, |p| p.rect.bottom());
-        (action, bottom)
+        (action, lay.bottom)
     }
 
-    fn focused(&self, rows: &[Vec<Placed>]) -> Option<Placed> {
-        rows.get(self.row).and_then(|r| r.get(self.col)).copied()
+    /// Rang de la case en surbrillance (le premier chapeau par défaut).
+    fn focused(&self, items: &[Placed]) -> Option<usize> {
+        let wanted = self.focus.unwrap_or(Item::Character(Character::ALL[0]));
+        items
+            .iter()
+            .position(|p| p.item == wanted)
+            .or((!items.is_empty()).then_some(0))
     }
+}
 
-    fn clamp(&mut self, rows: &[Vec<Placed>]) {
-        self.row = self.row.min(rows.len().saturating_sub(1));
-        let n = rows.get(self.row).map_or(0, |r| r.len());
-        self.col = self.col.min(n.saturating_sub(1));
-    }
+/// La case la plus proche de la case `from` dans la direction `dir`.
+fn neighbour(items: &[Placed], from: usize, dir: Vec2) -> Option<usize> {
+    let a = items[from].rect;
+    let start = a.center();
+    items
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| i != from)
+        .filter_map(|(i, p)| {
+            let d = p.rect.center() - start;
+            let along = d.dot(dir);
+            if along <= 1.0 {
+                return None;
+            }
+            // Écart de côté : nul si les cases se recouvrent dans ce sens.
+            let r = p.rect;
+            let side = if dir.x != 0.0 {
+                gap_1d(a.y, a.bottom(), r.y, r.bottom())
+            } else {
+                gap_1d(a.x, a.right(), r.x, r.right())
+            };
+            let cross = d.perp_dot(dir).abs();
+            Some((i, along + side * 3.0 + cross * 0.1))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
+}
+
+/// Écart entre les intervalles [a0, a1] et [b0, b1] (0 s'ils se recouvrent).
+fn gap_1d(a0: f32, a1: f32, b0: f32, b1: f32) -> f32 {
+    (b0 - a1).max(a0 - b1).max(0.0)
 }
 
 /// La ligne sous les cartes : description, réglages de la carte (vent,
@@ -228,67 +308,122 @@ fn map_line(settings: &Settings) -> String {
 }
 
 impl Item {
-    fn action(self) -> Action {
+    fn action(self, settings: &Settings) -> Action {
         match self {
+            Item::Character(c) => Action::Character(c),
             Item::Map(m) => Action::Map(m),
             Item::NewMap => Action::NewMap,
             Item::Mode(m) => Action::Mode(m),
-            Item::Character(c) => Action::Character(c),
+            Item::Modifier(m) => Action::Modifier(m, !settings.mods.is_on(m)),
             Item::Button(i) => Action::Button(i),
         }
     }
 }
 
-/// Les cases ligne par ligne (cartes, modes, personnages, boutons) et les
-/// titres des parties.
-fn layout(top: f32, buttons: &[&str]) -> (Vec<Vec<Placed>>, Vec<Title>) {
+/// Place les cases : les chapeaux en grille à gauche, puis au centre de ce
+/// qui reste les cartes, « Autre tirage », les modes, les modificateurs et
+/// les boutons.
+fn layout(settings: &Settings, top: f32, buttons: &[&str]) -> Layout {
     let sw = screen_width();
-    let mut rows = Vec::new();
+    let mut items = Vec::new();
     let mut titles = Vec::new();
+
+    // Chapeaux : petite grille à gauche, sans nom.
+    let hats_w = HAT_COLS as f32 * (HAT + GAP) - GAP;
+    titles.push(Title {
+        text: tr("Chapeau", "Hat"),
+        x: HAT_LEFT + hats_w / 2.0,
+        y: top + 16.0,
+    });
+    for (i, c) in Character::ALL.into_iter().enumerate() {
+        let (col, row) = (i % HAT_COLS, i / HAT_COLS);
+        items.push(Placed {
+            item: Item::Character(c),
+            rect: Rect::new(
+                HAT_LEFT + col as f32 * (HAT + GAP),
+                top + TITLE_H + row as f32 * (HAT + GAP),
+                HAT,
+                HAT,
+            ),
+        });
+    }
+
+    // Colonne principale, à droite des chapeaux.
+    let left = HAT_LEFT + hats_w + 2.0 * GAP;
+    let right = sw - 16.0;
+    let cx = (left + right) / 2.0;
+    let width = right - left;
     let mut y = top;
     let mut title = |text, y: &mut f32| {
-        titles.push(Title { text, y: *y + 16.0 });
+        titles.push(Title {
+            text,
+            x: cx,
+            y: *y + 16.0,
+        });
         *y += TITLE_H;
     };
 
-    // Carte : un bouton par type, puis « Nouvelle carte ».
+    // Cartes : un dessin et un nom par type.
     title(tr("Carte", "Map"), &mut y);
-    let mut chips: Vec<Item> = MapKind::ALL.into_iter().map(Item::Map).collect();
-    chips.push(Item::NewMap);
-    let chip_w = CHIP_W.min((sw - 40.0) / chips.len() as f32 - GAP);
-    rows.push(centered_row(chips, chip_w, CHIP_H, y + CHIP_H / 2.0));
-    // La description de la carte passe dessous.
-    y += CHIP_H + 36.0;
+    let maps: Vec<Item> = MapKind::ALL.into_iter().map(Item::Map).collect();
+    let w = MAP_W.min(width / maps.len() as f32 - GAP);
+    items.extend(row(maps, cx, w, MAP_H, y));
+    y += MAP_H + 8.0;
 
-    // Mode de jeu.
+    // Sous les cartes : la description, puis « Autre tirage » au bout.
+    let line = map_line(settings);
+    let lw = render::measure(&line, 18.0)
+        .width
+        .min(width - REROLL_W - 40.0);
+    let total = lw + 16.0 + REROLL_W;
+    let map_line_x = cx - total / 2.0 + lw / 2.0;
+    items.push(Placed {
+        item: Item::NewMap,
+        rect: Rect::new(cx + total / 2.0 - REROLL_W, y, REROLL_W, REROLL_H),
+    });
+    let map_line_y = y + REROLL_H / 2.0 + 6.0;
+    y += REROLL_H + 10.0;
+
+    // Mode de jeu, puis ses modificateurs.
     title(tr("Mode de jeu", "Game mode"), &mut y);
     let modes: Vec<Item> = GameMode::ALL.into_iter().map(Item::Mode).collect();
-    let w = MODE_W.min((sw - 40.0) / modes.len() as f32 - GAP);
-    rows.push(centered_row(modes, w, MODE_H, y + MODE_H / 2.0));
-    y += MODE_H + GAP + 6.0;
-
-    // Personnage : le sien seulement.
-    title(tr("Ton personnage", "Your character"), &mut y);
-    let characters: Vec<Item> = Character::ALL.into_iter().map(Item::Character).collect();
-    let w = CHARACTER_W.min((sw - 40.0) / characters.len() as f32 - GAP);
-    rows.push(centered_row(
-        characters,
-        w,
-        CHARACTER_H,
-        y + CHARACTER_H / 2.0,
-    ));
-    y += CHARACTER_H + GAP;
-
-    if !buttons.is_empty() {
-        let y = y + 14.0 + BUTTON_H / 2.0;
-        rows.push(centered_row(
-            (0..buttons.len()).map(Item::Button).collect(),
-            BUTTON_W,
-            BUTTON_H,
-            y,
-        ));
+    let w = MODE_W.min(width / modes.len() as f32 - GAP);
+    items.extend(row(modes, cx, w, MODE_H, y));
+    y += MODE_H + GAP;
+    let mods = Mechanic::MODIFIERS;
+    let w = MOD_W.min(width / MOD_COLS as f32 - GAP);
+    for chunk in mods.chunks(MOD_COLS) {
+        let line: Vec<Item> = chunk.iter().copied().map(Item::Modifier).collect();
+        // Colonnes alignées : on place comme une ligne pleine.
+        let n = line.len();
+        let mut placed = row(line, cx, w, MOD_H, y);
+        if n < MOD_COLS {
+            for (k, p) in placed.iter_mut().enumerate() {
+                p.rect.x = cx - (MOD_COLS as f32 * (w + GAP) - GAP) / 2.0 + k as f32 * (w + GAP);
+            }
+        }
+        items.extend(placed);
+        y += MOD_H + 4.0;
     }
-    (rows, titles)
+    let mod_line_y = y + 14.0;
+    y += 26.0;
+
+    let mut bottom = y;
+    if !buttons.is_empty() {
+        let buttons: Vec<Item> = (0..buttons.len()).map(Item::Button).collect();
+        items.extend(row(buttons, cx, BUTTON_W, BUTTON_H, y));
+        bottom = y + BUTTON_H;
+    }
+    Layout {
+        items,
+        titles,
+        cx,
+        map_line_x,
+        map_line_y,
+        map_line_w: lw,
+        mod_line_y,
+        bottom,
+    }
 }
 
 fn draw_item(
@@ -302,57 +437,78 @@ fn draw_item(
     let r = p.rect;
     let ink = |on: bool| if on { render::ACCENT } else { render::INK };
     match p.item {
-        Item::Map(m) => {
-            let on = settings.map == m;
-            card(r, on, hover);
-            centered_label(&tr_fr(m.name()), r, 21.0, ink(on));
-        }
-        Item::NewMap => {
-            card(r, false, hover);
-            centered_label(tr("Nouvelle carte", "New map"), r, 21.0, render::INK);
-        }
-        Item::Mode(m) => {
-            let on = settings.mode == m;
-            card(r, on, hover);
-            let name = tr_fr(m.name());
-            let size = fit(&name, 24.0, r.w - 16.0);
-            let mw = render::measure(&name, size);
-            render::text(
-                &name,
-                r.center().x - mw.width / 2.0,
-                r.y + 28.0,
-                size,
-                ink(on),
-            );
-            let detail = tr_fr(m.description());
-            let size = fit(&detail, 16.0, r.w - 16.0);
-            let dw = render::measure(&detail, size);
-            render::text(
-                &detail,
-                r.center().x - dw.width / 2.0,
-                r.bottom() - 12.0,
-                size,
-                render::QUIET,
-            );
-        }
         Item::Character(c) => {
             let on = me == c;
             card(r, on, hover);
-            let icon = (r.h - 36.0).min(r.w * 0.7);
+            let head_r = r.h * 0.17;
+            let head = vec2(r.center().x - r.w * 0.04, r.y + r.h * 0.68);
+            let line = (r.h * 0.04).max(2.0);
             let shown = if on { color } else { render::QUIET };
-            render::character_icon(
-                c,
-                vec2(r.center().x - 6.0, r.y + 10.0 + icon / 2.0),
-                icon,
+            draw_circle_lines(head.x, head.y, head_r, line, shown);
+            // Le cou, pour qu'on voie une tête et pas un rond.
+            draw_line(
+                head.x,
+                head.y + head_r,
+                head.x,
+                r.bottom() - 6.0,
+                line,
                 shown,
             );
-            let name = tr_fr(c.name());
-            let size = fit(&name, 20.0, r.w - 12.0);
-            let mw = render::measure(&name, size);
+            render::hat(c, head, vec2(0.0, -1.0), vec2(1.0, 0.0), head_r, line);
+        }
+        Item::Map(m) => {
+            let on = settings.map == m;
+            card(r, on, hover);
+            let icon = Rect::new(r.x + 10.0, r.y + 6.0, r.w - 20.0, r.h - 30.0);
+            map_icon(m, icon, ink(on));
+            let name = tr_fr(m.name());
+            let size = fit(&name, 16.0, r.w - 8.0);
+            centered_at(&name, r.center().x, r.bottom() - 8.0, size, ink(on));
+        }
+        Item::NewMap => {
+            card(r, false, hover);
+            let d = r.h - 10.0;
+            dice(vec2(r.x + 8.0 + d / 2.0, r.center().y), d, render::INK);
+            let label = tr("Autre tirage", "Reroll map");
+            let size = fit(label, 17.0, r.w - d - 20.0);
+            let m = render::measure(label, size);
+            render::text(
+                label,
+                r.x + 14.0 + d + (r.w - d - 18.0 - m.width) / 2.0,
+                r.center().y + m.offset_y / 2.0 - 2.0,
+                size,
+                render::INK,
+            );
+        }
+        Item::Mode(m) => {
+            let on = settings.mode() == m;
+            card(r, on, hover);
+            centered_label(&tr_fr(m.name()), r, 22.0, ink(on));
+        }
+        Item::Modifier(m) => {
+            let on = settings.mods.is_on(m);
+            if hover {
+                draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.0, 0.0, 0.0, 0.06));
+            }
+            let b = r.h - 10.0;
+            let bx = r.x + 6.0;
+            let by = r.y + 5.0;
+            draw_rectangle(bx, by, b, b, WHITE);
+            draw_rectangle_lines(bx, by, b, b, 2.0, ink(on));
+            if on {
+                // Coche.
+                let p = |u: f32, v: f32| vec2(bx + b * u, by + b * v);
+                let (a, c, e) = (p(0.2, 0.55), p(0.42, 0.78), p(0.82, 0.22));
+                draw_line(a.x, a.y, c.x, c.y, 3.0, render::ACCENT);
+                draw_line(c.x, c.y, e.x, e.y, 3.0, render::ACCENT);
+            }
+            let name = tr_fr(m.name());
+            let size = fit(&name, 18.0, r.w - b - 18.0);
+            let mm = render::measure(&name, size);
             render::text(
                 &name,
-                r.center().x - mw.width / 2.0,
-                r.bottom() - 10.0,
+                bx + b + 8.0,
+                r.center().y + mm.offset_y / 2.0 - 2.0,
                 size,
                 ink(on),
             );
@@ -364,35 +520,137 @@ fn draw_item(
     }
 }
 
-/// Une ligne de cases de même taille, centrée à l'écran, à hauteur `y`.
-fn centered_row(items: Vec<Item>, w: f32, h: f32, y: f32) -> Vec<Placed> {
+/// Petit dessin d'un type de carte dans `r`.
+fn map_icon(m: MapKind, r: Rect, color: Color) {
+    let c = r.center();
+    let line = 2.0;
+    let at = |u: f32, v: f32| vec2(r.x + r.w * u, r.y + r.h * v);
+    // Sol ondulé de `v0` (hauteur moyenne) et d'amplitude `amp`, rempli.
+    let ground = |v0: f32, amp: f32, waves: f32| {
+        let n = 16;
+        for i in 0..n {
+            let u0 = i as f32 / n as f32;
+            let u1 = (i + 1) as f32 / n as f32;
+            let h = |u: f32| v0 + amp * (u * waves * std::f32::consts::TAU).sin();
+            let (a, b) = (at(u0, h(u0)), at(u1, h(u1)));
+            draw_triangle(a, b, at(u0, 1.0), color);
+            draw_triangle(b, at(u1, 1.0), at(u0, 1.0), color);
+        }
+    };
+    match m {
+        MapKind::Hills => ground(0.65, 0.12, 1.2),
+        MapKind::Mountain => {
+            ground(0.85, 0.03, 1.0);
+            draw_triangle(at(0.2, 0.9), at(0.8, 0.9), at(0.5, 0.05), color);
+        }
+        MapKind::Cube => {
+            draw_rectangle_lines(r.x + r.w * 0.15, r.y, r.w * 0.7, r.h, line * 1.5, color);
+            draw_circle(at(0.3, 0.85).x, at(0.3, 0.85).y, 2.5, color);
+            draw_circle(at(0.7, 0.85).x, at(0.7, 0.85).y, 2.5, color);
+        }
+        MapKind::Planets => {
+            for (u, v, k) in [(0.22, 0.6, 0.28), (0.62, 0.35, 0.4), (0.85, 0.82, 0.18)] {
+                let p = at(u, v);
+                draw_circle(p.x, p.y, r.h * k * 0.5 + 2.0, color);
+            }
+        }
+        MapKind::BigPlanet => {
+            let rad = r.h * 0.48;
+            draw_circle(c.x, c.y + 1.0, rad, color);
+            let top = vec2(c.x, c.y + 1.0 - rad);
+            draw_triangle(
+                top + vec2(-6.0, 3.0),
+                top + vec2(6.0, 3.0),
+                top + vec2(0.0, -6.0),
+                color,
+            );
+        }
+        MapKind::Islands => {
+            for (u, v, w) in [(0.05, 0.75, 0.35), (0.38, 0.35, 0.28), (0.66, 0.65, 0.3)] {
+                let p = at(u, v);
+                draw_rectangle(p.x, p.y, r.w * w, r.h * 0.14, color);
+                draw_triangle(
+                    p + vec2(0.0, r.h * 0.14),
+                    p + vec2(r.w * w, r.h * 0.14),
+                    p + vec2(r.w * w * 0.5, r.h * 0.34),
+                    color,
+                );
+            }
+        }
+        MapKind::Loop => {
+            ground(0.85, 0.03, 1.0);
+            // Une flèche qui sort à droite et revient par la gauche.
+            let n = 14;
+            let pt = |i: usize| {
+                let t = std::f32::consts::PI * i as f32 / n as f32;
+                vec2(
+                    c.x + r.w * 0.42 * t.cos(),
+                    r.y + r.h * 0.7 - r.h * 0.55 * t.sin(),
+                )
+            };
+            for i in 0..n {
+                let (a, b) = (pt(i), pt(i + 1));
+                draw_line(a.x, a.y, b.x, b.y, line, color);
+            }
+            let end = pt(0);
+            draw_triangle(
+                end + vec2(-6.0, -2.0),
+                end + vec2(6.0, -2.0),
+                end + vec2(0.0, 6.0),
+                color,
+            );
+        }
+        MapKind::Cave => {
+            draw_rectangle(r.x, r.y, r.w, r.h * 0.18, color);
+            for k in 0..5 {
+                let u = 0.1 + k as f32 * 0.2;
+                let depth = if k % 2 == 0 { 0.5 } else { 0.35 };
+                draw_triangle(at(u - 0.07, 0.17), at(u + 0.07, 0.17), at(u, depth), color);
+            }
+            ground(0.85, 0.04, 1.5);
+        }
+        MapKind::Random => {
+            let m = render::measure("?", r.h * 1.1);
+            render::text(
+                "?",
+                c.x - m.width / 2.0,
+                c.y + m.offset_y / 2.0,
+                r.h * 1.1,
+                color,
+            );
+        }
+    }
+}
+
+/// Un dé (« autre tirage ») de côté `d`, centré sur `c`.
+fn dice(c: Vec2, d: f32, color: Color) {
+    let s = d * 0.8;
+    draw_rectangle(c.x - s / 2.0, c.y - s / 2.0, s, s, WHITE);
+    draw_rectangle_lines(c.x - s / 2.0, c.y - s / 2.0, s, s, 2.0, color);
+    let dot = s * 0.1;
+    for (u, v) in [
+        (-0.25, -0.25),
+        (0.0, 0.0),
+        (0.25, 0.25),
+        (0.25, -0.25),
+        (-0.25, 0.25),
+    ] {
+        draw_circle(c.x + s * u, c.y + s * v, dot, color);
+    }
+}
+
+/// Une ligne de cases de même taille, centrée sur `cx`, en haut à `y`.
+fn row(items: Vec<Item>, cx: f32, w: f32, h: f32, y: f32) -> Vec<Placed> {
     let n = items.len();
+    let total = n as f32 * (w + GAP) - GAP;
     items
         .into_iter()
         .enumerate()
         .map(|(i, item)| Placed {
             item,
-            rect: Rect::new(row_x(n, w, i) - w / 2.0, y - h / 2.0, w, h),
+            rect: Rect::new(cx - total / 2.0 + i as f32 * (w + GAP), y, w, h),
         })
         .collect()
-}
-
-/// Centre de la case `i` d'une ligne centrée de `n` cases de largeur `w`.
-fn row_x(n: usize, w: f32, i: usize) -> f32 {
-    let total = n as f32 * (w + GAP) - GAP;
-    screen_width() / 2.0 - total / 2.0 + w / 2.0 + i as f32 * (w + GAP)
-}
-
-/// Case de la ligne la plus proche de l'abscisse `x`.
-fn nearest(row: &[Placed], x: f32) -> usize {
-    row.iter()
-        .enumerate()
-        .min_by(|(_, a), (_, b)| {
-            (a.rect.center().x - x)
-                .abs()
-                .total_cmp(&(b.rect.center().x - x).abs())
-        })
-        .map_or(0, |(i, _)| i)
 }
 
 fn card_fill(hover: bool) -> Color {
@@ -408,6 +666,12 @@ fn card(r: Rect, on: bool, hover: bool) {
         (2.0, render::INK)
     };
     draw_rectangle_lines(r.x, r.y, r.w, r.h, w, c);
+}
+
+/// Texte centré sur l'abscisse `x`, ligne de base à `y`.
+fn centered_at(label: &str, x: f32, y: f32, size: f32, color: Color) {
+    let m = render::measure(label, size);
+    render::text(label, x - m.width / 2.0, y, size, color);
 }
 
 /// Texte centré dans la case, en plus petit s'il ne tient pas en largeur.

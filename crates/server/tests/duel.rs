@@ -1,6 +1,6 @@
 //! Deux faux clients WebSocket jouent contre le serveur.
 
-use ballistic_core::{best_shot, Character, Config, MapKind, Match, Phase, Settings};
+use ballistic_core::{best_shot, Character, Config, GameMode, MapKind, Match, Phase, Settings};
 use ballistic_proto::{ClientMsg, ServerMsg, Shot};
 use ballistic_server::{app, AppState, Timing};
 use futures_util::{SinkExt, StreamExt};
@@ -60,8 +60,14 @@ async fn send(ws: &mut Ws, msg: ClientMsg) {
 /// serveur) : on vérifie seulement qu'elle est là.
 async fn recv(ws: &mut Ws) -> ServerMsg {
     let mut msg = recv_raw(ws).await;
-    if let ServerMsg::Start { map_seed, .. } = &msg {
+    if let ServerMsg::Start {
+        map_seed,
+        mechanics,
+        ..
+    } = &msg
+    {
         LAST_MAP_SEED.with(|s| s.set(*map_seed));
+        LAST_MECHANICS.with(|s| *s.borrow_mut() = mechanics.clone());
     }
     if let ServerMsg::Room { map_seed, .. } | ServerMsg::Start { map_seed, .. } = &mut msg {
         assert!(map_seed.is_some(), "graine de carte attendue");
@@ -73,6 +79,8 @@ async fn recv(ws: &mut Ws) -> ServerMsg {
 thread_local! {
     /// Graine de carte du dernier `Start` reçu par ce test (un fil par test).
     static LAST_MAP_SEED: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    /// Modificateurs du dernier `Start` reçu par ce test.
+    static LAST_MECHANICS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Les réglages `settings` avec la carte du dernier match lancé, pour
@@ -84,9 +92,18 @@ fn played(settings: Settings) -> Settings {
     }
 }
 
-/// Réglages d'un match lancé avec ce mode et cette carte.
-fn settings_of(mode: &str, map: &str) -> Settings {
-    played(Settings::from_ids(map, mode, None))
+/// Réglages du dernier match lancé, sur cette carte.
+fn settings_of(map: &str) -> Settings {
+    let mechanics = LAST_MECHANICS.with(|s| s.borrow().clone());
+    played(Settings::from_ids(map, &mechanics, None))
+}
+
+/// Identifiants des modificateurs du mode `mode` (aucun pour « custom »).
+fn mechanics_of(mode: &str) -> Vec<String> {
+    GameMode::from_id(mode)
+        .and_then(GameMode::preset)
+        .unwrap_or_default()
+        .ids()
 }
 
 async fn recv_raw(ws: &mut Ws) -> ServerMsg {
@@ -110,6 +127,7 @@ fn room(ready: &[bool], you: usize) -> ServerMsg {
 fn room_on(map: &str, mode: &str, ready: &[bool], you: usize) -> ServerMsg {
     ServerMsg::Room {
         mode: mode.into(),
+        mechanics: mechanics_of(mode),
         players: ready.len() as u8,
         ready: ready.to_vec(),
         you,
@@ -164,6 +182,7 @@ async fn start_on(a: &mut Ws, b: &mut Ws) -> (u64, String, String) {
         seed,
         you: 0,
         mode,
+        mechanics,
         players: 2,
         map,
         names,
@@ -179,6 +198,7 @@ async fn start_on(a: &mut Ws, b: &mut Ws) -> (u64, String, String) {
             seed,
             you: 1,
             mode: mode.clone(),
+            mechanics,
             players: 2,
             map: map.clone(),
             names,
@@ -255,13 +275,42 @@ async fn the_mode_is_shared_in_the_room() {
     send(
         &mut b,
         ClientMsg::SetMode {
-            id: "classic".into(),
+            id: "balloons".into(),
         },
     )
     .await;
-    let expected = |you| room_on("hills", "classic", &[false, false], you);
+    let balloons = |you| room_on("hills", "balloons", &[false, false], you);
+    assert_eq!(recv(&mut a).await, balloons(0));
+    assert_eq!(recv(&mut b).await, balloons(1));
+
+    // Décocher les ballons : plus aucun modificateur, mode perso.
+    send(
+        &mut a,
+        ClientMsg::SetMechanic {
+            id: "balloons".into(),
+            on: false,
+        },
+    )
+    .await;
+    let expected = |you| room_on("hills", "custom", &[false, false], you);
     assert_eq!(recv(&mut a).await, expected(0));
     assert_eq!(recv(&mut b).await, expected(1));
+
+    // Le vent vient de la carte : pas un modificateur, ignoré. « Perso »
+    // garde les cases cochées.
+    for msg in [
+        ClientMsg::SetMechanic {
+            id: "wind".into(),
+            on: true,
+        },
+        ClientMsg::SetMode {
+            id: "custom".into(),
+        },
+    ] {
+        send(&mut a, msg).await;
+        assert_eq!(recv(&mut a).await, expected(0));
+        assert_eq!(recv(&mut b).await, expected(1));
+    }
 
     // Identifiant inconnu : ignoré.
     send(
@@ -275,10 +324,10 @@ async fn the_mode_is_shared_in_the_room() {
     assert_eq!(recv(&mut b).await, expected(1));
 
     let (seed, mode) = start(&mut a, &mut b).await;
-    assert_eq!(mode, "classic");
+    assert_eq!(mode, "custom");
 
-    // Classique : 3 PV, un tir au but en enlève un.
-    let cfg = settings_of(&mode, "hills").config_for(2);
+    // Sans modificateur : 3 PV, un tir au but en enlève un.
+    let cfg = settings_of("hills").config_for(2);
     assert_eq!(cfg.archer_hp, 3);
     let local = Match::new(seed, &cfg);
     assert!(matches!(recv(&mut a).await, ServerMsg::Prepare { .. }));
@@ -358,9 +407,9 @@ async fn the_map_is_shared_in_the_room() {
     assert_eq!(recv(&mut a).await, expected(0));
     assert_eq!(recv(&mut b).await, expected(1));
 
-    let (seed, mode, map) = start_on(&mut a, &mut b).await;
+    let (seed, _, map) = start_on(&mut a, &mut b).await;
     assert_eq!(map, "cube");
-    let cfg = settings_of(&mode, &map).config_for(2);
+    let cfg = settings_of(&map).config_for(2);
     assert_eq!(cfg.map, MapKind::Cube);
     let local = Match::new(seed, &cfg);
     assert_eq!(local.world.terrain.points[0].y, cfg.ground_base);
