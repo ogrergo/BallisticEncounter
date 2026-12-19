@@ -106,16 +106,7 @@ const DICT: &[(&str, &str)] = &[
     // Modes de jeu (core/modes.rs).
     ("Deathmatch", "Deathmatch"),
     ("Ballons", "Balloons"),
-    ("Classique", "Classic"),
-    (
-        "1 PV chacun, une fleche speciale au hasard par manche",
-        "1 HP each, a random special arrow every round",
-    ),
-    (
-        "3 PV, perce les ballons pour gagner des fleches",
-        "3 HP, pop balloons to win special arrows",
-    ),
-    ("3 PV, fleches normales", "3 HP, normal arrows"),
+    ("Perso", "Custom"),
     // Personnages (core/characters.rs).
     ("Archer", "Archer"),
     ("Rodeur", "Ranger"),

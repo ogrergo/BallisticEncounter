@@ -249,7 +249,8 @@ impl Lobby {
                     match msg {
                         ServerMsg::Created { code: c } => *code = Some(c),
                         ServerMsg::Room {
-                            mode,
+                            mechanics,
+                            mode: _,
                             players,
                             ready,
                             you,
@@ -259,7 +260,7 @@ impl Lobby {
                             characters,
                         } => {
                             *room = Some(RoomState {
-                                settings: Settings::from_ids(&map, &mode, map_seed),
+                                settings: Settings::from_ids(&map, &mechanics, map_seed),
                                 characters: characters_of(&characters),
                                 players,
                                 ready,
@@ -270,7 +271,8 @@ impl Lobby {
                         ServerMsg::Start {
                             seed,
                             you,
-                            mode,
+                            mechanics,
+                            mode: _,
                             players,
                             map,
                             names,
@@ -288,7 +290,7 @@ impl Lobby {
                                 seed,
                                 you,
                                 players,
-                                settings: Settings::from_ids(&map, &mode, map_seed),
+                                settings: Settings::from_ids(&map, &mechanics, map_seed),
                                 names,
                                 characters: characters_of(&characters),
                                 rest: messages.collect(),
@@ -518,6 +520,10 @@ fn draw_room(
         Some(Action::NewMap) => net.send(&ClientMsg::NewMap),
         Some(Action::Mode(mode)) => net.send(&ClientMsg::SetMode {
             id: mode.id().to_string(),
+        }),
+        Some(Action::Modifier(m, on)) => net.send(&ClientMsg::SetMechanic {
+            id: m.id().to_string(),
+            on,
         }),
         Some(Action::Character(c)) => net.send(&ClientMsg::SetCharacter {
             id: c.id().to_string(),

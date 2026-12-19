@@ -7,7 +7,10 @@
 
 use crate::{MapKind, Mechanic, Rules};
 
-/// Façon de jouer sur la carte : un lot de mécaniques.
+/// Façon de jouer sur la carte : un lot de modificateurs (voir
+/// [`Mechanic::MODIFIERS`]). Les modificateurs restent visibles et
+/// modifiables dans le salon : dès qu'ils ne correspondent plus à un mode,
+/// c'est le mode [`GameMode::Custom`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GameMode {
     /// Un point de vie chacun, et une flèche spéciale tirée au sort à chaque
@@ -16,20 +19,20 @@ pub enum GameMode {
     Deathmatch,
     /// Trois points de vie ; des ballons à percer donnent des flèches spéciales.
     Balloons,
-    /// Trois points de vie, flèches normales : le jeu d'origine.
-    Classic,
+    /// Les modificateurs choisis à la main.
+    Custom,
 }
 
 impl GameMode {
     /// Tous les modes, dans l'ordre du salon.
-    pub const ALL: [GameMode; 3] = [GameMode::Deathmatch, GameMode::Balloons, GameMode::Classic];
+    pub const ALL: [GameMode; 3] = [GameMode::Deathmatch, GameMode::Balloons, GameMode::Custom];
 
     /// Identifiant stable, utilisé sur le réseau.
     pub fn id(self) -> &'static str {
         match self {
             GameMode::Deathmatch => "deathmatch",
             GameMode::Balloons => "balloons",
-            GameMode::Classic => "classic",
+            GameMode::Custom => "custom",
         }
     }
 
@@ -42,22 +45,14 @@ impl GameMode {
         match self {
             GameMode::Deathmatch => "Deathmatch",
             GameMode::Balloons => "Ballons",
-            GameMode::Classic => "Classique",
+            GameMode::Custom => "Perso",
         }
     }
 
-    /// Une ligne d'explication, sous le nom.
-    pub fn description(self) -> &'static str {
-        match self {
-            GameMode::Deathmatch => "1 PV chacun, une fleche speciale au hasard par manche",
-            GameMode::Balloons => "3 PV, perce les ballons pour gagner des fleches",
-            GameMode::Classic => "3 PV, fleches normales",
-        }
-    }
-
-    /// Les mécaniques du mode.
-    pub fn mechanics(self) -> &'static [Mechanic] {
-        match self {
+    /// Les modificateurs du mode ; `None` pour [`GameMode::Custom`], qui
+    /// garde ceux déjà cochés.
+    pub fn preset(self) -> Option<Rules> {
+        let list: &[Mechanic] = match self {
             GameMode::Deathmatch => &[
                 Mechanic::SuddenDeath,
                 Mechanic::ExplosiveArrow,
@@ -68,8 +63,22 @@ impl GameMode {
             ],
             // Sans flèche cochée, les ballons donnent toutes les flèches spéciales.
             GameMode::Balloons => &[Mechanic::Balloons],
-            GameMode::Classic => &[],
+            GameMode::Custom => return None,
+        };
+        let mut rules = Rules::default();
+        for &m in list {
+            rules.set(m, true);
         }
+        Some(rules)
+    }
+
+    /// Le mode qui correspond à ces modificateurs.
+    pub fn of(mods: &Rules) -> Self {
+        let mods = only_modifiers(mods);
+        Self::ALL
+            .into_iter()
+            .find(|m| m.preset() == Some(mods))
+            .unwrap_or(GameMode::Custom)
     }
 
     /// Place dans [`GameMode::ALL`].
@@ -78,34 +87,77 @@ impl GameMode {
     }
 }
 
-/// Les choix communs du salon : carte (et sa graine) et mode de jeu.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// Les seuls modificateurs de `rules` (sans carte ni mécanique de carte).
+fn only_modifiers(rules: &Rules) -> Rules {
+    let mut mods = Rules::default();
+    for m in Mechanic::MODIFIERS {
+        mods.set(m, rules.is_on(m));
+    }
+    mods
+}
+
+/// Les choix communs du salon : carte (et sa graine) et modificateurs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Settings {
     pub map: MapKind,
     /// Graine de la carte choisie (voir [`Rules::map_seed`]).
     pub map_seed: Option<u64>,
-    pub mode: GameMode,
+    /// Modificateurs cochés (seulement ceux de [`Mechanic::MODIFIERS`] ;
+    /// la carte apporte les siens).
+    pub mods: Rules,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            map: MapKind::default(),
+            map_seed: None,
+            mods: GameMode::default().preset().unwrap_or_default(),
+        }
+    }
 }
 
 impl Settings {
-    /// Depuis les identifiants reçus du serveur : un identifiant inconnu
-    /// donne la carte ou le mode par défaut.
-    pub fn from_ids(map: &str, mode: &str, map_seed: Option<u64>) -> Self {
+    /// Depuis les identifiants reçus du serveur : une carte inconnue donne
+    /// la carte par défaut ; les modificateurs inconnus sont ignorés.
+    pub fn from_ids<S: AsRef<str>>(map: &str, mods: &[S], map_seed: Option<u64>) -> Self {
         Self {
             map: MapKind::from_id(map).unwrap_or_default(),
             map_seed,
-            mode: GameMode::from_id(mode).unwrap_or_default(),
+            mods: only_modifiers(&Rules::from_ids(mods)),
         }
     }
 
-    /// Les règles du match : celles de la carte, puis celles du mode. En
+    /// Le mode de jeu, d'après les modificateurs cochés.
+    pub fn mode(&self) -> GameMode {
+        GameMode::of(&self.mods)
+    }
+
+    /// Passe au mode `mode` (sans effet pour [`GameMode::Custom`]).
+    pub fn set_mode(&mut self, mode: GameMode) {
+        if let Some(mods) = mode.preset() {
+            self.mods = mods;
+        }
+    }
+
+    /// Coche ou décoche un modificateur ; renvoie `false` (et ne fait rien)
+    /// si ce n'en est pas un.
+    pub fn set_modifier(&mut self, m: Mechanic, on: bool) -> bool {
+        if !Mechanic::MODIFIERS.contains(&m) {
+            return false;
+        }
+        self.mods.set(m, on);
+        true
+    }
+
+    /// Les règles du match : celles de la carte, puis les modificateurs. En
     /// carte aléatoire, les réglages de la carte tirée s'ajoutent à chaque
     /// manche (voir `World::duel`).
     pub fn rules(&self) -> Rules {
-        let mut rules = Rules::default()
+        let mut rules = only_modifiers(&self.mods)
             .with_map(self.map)
             .with_map_seed(self.map_seed);
-        for &m in self.map.preset().iter().chain(self.mode.mechanics()) {
+        for &m in self.map.preset() {
             rules.set(m, true);
         }
         rules
@@ -128,13 +180,34 @@ mod tests {
             assert_eq!(GameMode::from_id(m.id()), Some(m));
             assert_eq!(GameMode::ALL[m.index()], m);
         }
-        let s = Settings::from_ids("cube", "classic", Some(3));
+        let s = Settings::from_ids("cube", &["balloons", "wind", "?"], Some(3));
         assert_eq!(
-            (s.map, s.mode, s.map_seed),
-            (MapKind::Cube, GameMode::Classic, Some(3))
+            (s.map, s.mode(), s.map_seed),
+            (MapKind::Cube, GameMode::Balloons, Some(3))
         );
-        let d = Settings::from_ids("?", "?", None);
-        assert_eq!((d.map, d.mode), (MapKind::Hills, GameMode::Deathmatch));
+        // Le vent vient de la carte, pas des modificateurs.
+        assert!(!s.mods.is_on(Mechanic::Wind));
+        let d = Settings::from_ids::<&str>("?", &[], None);
+        assert_eq!((d.map, d.mode()), (MapKind::Hills, GameMode::Custom));
+        assert_eq!(Settings::default().mode(), GameMode::Deathmatch);
+    }
+
+    #[test]
+    fn modes_are_presets_of_the_modifiers() {
+        let mut s = Settings::default();
+        s.set_mode(GameMode::Balloons);
+        assert_eq!(s.mode(), GameMode::Balloons);
+        // Cocher une case de plus : mode perso, et « Perso » garde les cases.
+        assert!(s.set_modifier(Mechanic::SuddenDeath, true));
+        assert_eq!(s.mode(), GameMode::Custom);
+        s.set_mode(GameMode::Custom);
+        assert!(s.mods.is_on(Mechanic::SuddenDeath) && s.mods.is_on(Mechanic::Balloons));
+        // La décocher : on retombe sur Ballons.
+        s.set_modifier(Mechanic::SuddenDeath, false);
+        assert_eq!(s.mode(), GameMode::Balloons);
+        // Les réglages de carte ne sont pas des modificateurs.
+        assert!(!s.set_modifier(Mechanic::Wind, true));
+        assert_eq!(s.mode(), GameMode::Balloons);
     }
 
     #[test]
@@ -149,7 +222,7 @@ mod tests {
     #[test]
     fn the_map_brings_its_settings() {
         let hills = Settings {
-            mode: GameMode::Classic,
+            mods: Rules::default(),
             ..Settings::default()
         };
         let cfg = hills.config_for(2);
@@ -161,10 +234,8 @@ mod tests {
         };
         let cfg = planets.config_for(2);
         assert_eq!((cfg.wind_max, cfg.obstacles), (0.0, 0));
-        let balloons = Settings {
-            mode: GameMode::Balloons,
-            ..hills
-        };
+        let mut balloons = hills;
+        balloons.set_mode(GameMode::Balloons);
         assert!(balloons.config_for(2).balloons > 0);
     }
 
@@ -173,7 +244,7 @@ mod tests {
         let settings = Settings {
             map: MapKind::Random,
             map_seed: None,
-            mode: GameMode::Classic,
+            mods: Rules::default(),
         };
         let cfg = settings.config_for(2);
         assert_eq!(cfg.wind_max, 0.0);

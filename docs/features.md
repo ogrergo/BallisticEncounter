@@ -142,17 +142,24 @@ comment ça marche » plus bas).
 ## Mécaniques activables : comment ça marche
 
 Dans le duel en ligne, après avoir créé ou rejoint un salon (2 à 4 joueurs),
-tous les réglages sont sur la même page : la **carte** en haut (type de carte
-et « Nouvelle carte »), puis les **options de jeu**, puis les **flèches
-spéciales** sur une ligne (chaque case montre un dessin de la flèche). On
-clique, ou on se déplace aux flèches du clavier et on choisit avec Entrée ou
-Espace. Chaque mécanique est une case OUI / NON. Tout le monde peut cliquer ; le
-serveur garde l'état et le renvoie à tous, donc chacun voit la même chose.
-Changer une case annule les « prêt » : le match part quand tous les joueurs
-présents ont validé les mêmes règles. La revanche garde les mécaniques ; en
-fin de match, le bouton « Réglages » ramène tout le monde au salon (même code,
-mêmes réglages au départ) pour changer la carte ou les mécaniques. Un joueur
-qui part après la fin du match ramène aussi les autres au salon.
+tous les réglages sont sur la même page. À gauche, une petite grille de
+**chapeaux** (sans nom) : chacun choisit le sien, sans effet sur la partie.
+Au centre : la **carte** (un dessin et un nom par type), avec en dessous sa
+description et le bouton « Autre tirage » (un dé) qui régénère la carte du
+même type ; puis le **mode de jeu** et ses **modificateurs**, des cases à
+cocher toujours visibles.
+
+Un mode de jeu est un lot de modificateurs : Deathmatch (mort subite + les
+cinq flèches spéciales) ou Ballons (ballons bonus seuls). Cocher ou décocher
+une case passe en mode « Perso » ; si les cases retombent sur celles d'un
+mode, ce mode se rallume. Le vent, la roche et les obstacles ne sont pas des
+cases : ils viennent avec la carte. Le survol d'une case affiche son
+explication.
+
+On clique, ou on se déplace aux flèches du clavier (vers la case voisine dans
+la direction) et on choisit avec Entrée ou Espace. Tout le monde peut
+cliquer ; le serveur garde l'état et le renvoie à tous. Changer la carte, le
+mode ou une case annule les « prêt ». En fin de match, un clic ramène au salon.
 
 | Case | Effet |
 | --- | --- |

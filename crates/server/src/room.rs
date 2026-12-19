@@ -1,6 +1,8 @@
 //! Salons : un `Match` de 2 à 4 joueurs, piloté par une tâche tokio.
 
-use ballistic_core::{Character, Config, GameMode, MapKind, Match, Phase, Settings, MAX_PLAYERS};
+use ballistic_core::{
+    Character, Config, GameMode, MapKind, Match, Mechanic, Phase, Settings, MAX_PLAYERS,
+};
 use ballistic_proto::{timing, ClientMsg, ServerMsg};
 use rand::Rng;
 use std::collections::HashMap;
@@ -221,7 +223,8 @@ impl Room {
             self.send_slot(
                 slot,
                 ServerMsg::Room {
-                    mode: self.settings.mode.id().to_string(),
+                    mode: self.settings.mode().id().to_string(),
+                    mechanics: self.settings.mods.ids(),
                     players: present.len() as u8,
                     ready: ready.clone(),
                     you,
@@ -268,9 +271,19 @@ impl Room {
             RoomEvent::Msg { player: slot, msg } => match (self.stage, msg) {
                 (Stage::Waiting, ClientMsg::SetMode { id }) => {
                     if let Some(mode) = GameMode::from_id(&id) {
-                        if self.settings.mode != mode {
-                            self.settings.mode = mode;
+                        let before = self.settings;
+                        self.settings.set_mode(mode);
+                        if self.settings != before {
                             // Les règles ont changé : chacun doit revalider.
+                            self.ready = [false; MAX_PLAYERS];
+                        }
+                    }
+                    self.send_room();
+                }
+                (Stage::Waiting, ClientMsg::SetMechanic { id, on }) => {
+                    if let Some(m) = Mechanic::from_id(&id) {
+                        let before = self.settings;
+                        if self.settings.set_modifier(m, on) && self.settings != before {
                             self.ready = [false; MAX_PLAYERS];
                         }
                     }
@@ -403,7 +416,8 @@ impl Room {
                 ServerMsg::Start {
                     seed,
                     you,
-                    mode: self.settings.mode.id().to_string(),
+                    mode: self.settings.mode().id().to_string(),
+                    mechanics: self.settings.mods.ids(),
                     players: n,
                     map: self.settings.map.id().to_string(),
                     names: names.clone(),

@@ -55,6 +55,21 @@ impl Mechanic {
         Mechanic::Balloons,
     ];
 
+    /// Les modificateurs qu'on coche dans le salon (les modes de jeu en
+    /// sont des lots), dans l'ordre d'affichage. Le vent, la roche et les
+    /// obstacles viennent avec la carte (voir [`MapKind::preset`]).
+    pub const MODIFIERS: [Mechanic; 9] = [
+        Mechanic::SuddenDeath,
+        Mechanic::Balloons,
+        Mechanic::DoubleShot,
+        Mechanic::AirDrag,
+        Mechanic::ExplosiveArrow,
+        Mechanic::TeleportArrow,
+        Mechanic::BouncyArrow,
+        Mechanic::ShotgunArrow,
+        Mechanic::BoomerangArrow,
+    ];
+
     /// Identifiant stable, utilisé sur le réseau.
     pub fn id(self) -> &'static str {
         match self {

@@ -596,39 +596,6 @@ pub fn hat(character: Character, head: Vec2, up: Vec2, front: Vec2, r: f32, line
     }
 }
 
-/// Un personnage en petit, à l'écran (salon) : stickman de la couleur
-/// `color` avec son couvre-chef, tourné vers la droite.
-pub fn character_icon(character: Character, center: Vec2, size: f32, color: Color) {
-    let h = size;
-    let feet = center + vec2(0.0, h * 0.5);
-    let up = vec2(0.0, -1.0);
-    let line = (h * 0.05).max(2.0);
-    let hip = feet + up * (h * 0.45);
-    let neck = feet + up * (h * 0.72);
-    let head = feet + up * (h * 0.83);
-    let r = h * 0.1;
-    for dx in [-0.18, 0.18] {
-        draw_line(hip.x, hip.y, feet.x + dx * h, feet.y, line, color);
-    }
-    draw_line(hip.x, hip.y, neck.x, neck.y, line, color);
-    draw_circle_lines(head.x, head.y, r, line, color);
-    // Bras tendus vers l'arc, à droite.
-    let shoulder = feet + up * (h * 0.66);
-    let grip = shoulder + vec2(h * 0.28, 0.0);
-    draw_line(shoulder.x, shoulder.y, grip.x, grip.y, line, color);
-    let mut prev = None;
-    for i in 0..=10 {
-        let t = i as f32 / 5.0 - 1.0;
-        let p = grip + vec2(-h * 0.1 * t * t, h * 0.3 * t);
-        if let Some(q) = prev {
-            let q: Vec2 = q;
-            draw_line(q.x, q.y, p.x, p.y, line * 1.2, color);
-        }
-        prev = Some(p);
-    }
-    hat(character, head, up, vec2(1.0, 0.0), r, line);
-}
-
 /// Points de vie : une pastille par PV au-dessus de la tête.
 pub fn hp_pips(archer: &Archer, cfg: &Config, px: f32) {
     let r = (0.12_f32).max(px * 4.0);
