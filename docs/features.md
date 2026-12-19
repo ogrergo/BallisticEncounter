@@ -42,7 +42,7 @@ fichier à jour.
 | Deux flèches par tour | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Deux flèches » : la seconde part 0,3 s après, avec le même réglage. |
 | Flèches plantées retirées à chaque tour | Option du salon (tout le monde) | 💡 Idée | S | Pas d'obstacles qui s'accumulent. |
 | Match en 1 manche / en 5 manches | Option du salon (tout le monde) | 💡 Idée | S | Plutôt un réglage qu'une case. |
-| Mode « Crescendo » (de plus en plus de flèches) | Option du salon (tout le monde) | 💡 Idée | M | 1 PV par archer. On tire 1 flèche par tour ; après 5 tours sans touche, tout le monde passe à 2 flèches, puis 3, etc. Le terrain devient de plus en plus dangereux. |
+| Mode « Crescendo » (de plus en plus de flèches) | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Crescendo », cochée dans le mode Deathmatch. Chaque tir part avec 1 flèche ; tous les 5 tirs de la manche, une flèche de plus (2 au 6e tir, 3 au 11e…), jusqu'à 8, tirées en gerbe comme le shotgun (même pouvoir que la flèche de la manche, elles ne se percutent pas entre elles). La flèche shotgun gagne autant de plombs. Repart à 1 à chaque manche. En haut à gauche, autant de petites flèches que de flèches par tir, et « +1 dans N tirs ». |
 | Mode armée (3 archers par joueur) | Option du salon (tout le monde) | 💡 Idée | L | Chaque joueur a 3 archers qui tirent tous en même temps (une visée par archer) ; il faut abattre toute l'armée adverse. |
 
 ## Visée et aides
@@ -70,7 +70,7 @@ fichier à jour.
 | Bonus à tirer (petits ballons) | Option du salon (tout le monde) | ✅ Implémenté |  | Case « Ballons bonus » : 2 ballons qui repoussent à chaque tour ; en percer un donne une flèche spéciale pour le tir suivant, tirée parmi les flèches cochées (toutes si aucune). |
 | Flèche shotgun | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Flèche shotgun » : 5 flèches en cône (0,2 rad, environ 11°), 1 PV chacune ; les flèches d'une gerbe ne se percutent pas entre elles. PR 34. |
 | Flèche explosive à souffle | Option du salon (tout le monde) | ✅ Implémenté | M | Double explosion : d'abord le feu (cercle de 2 m, 1 PV à chaque archer dedans, tireur compris), puis le souffle (cercle de 5 m) : archers repoussés jusqu'à 8 m (le tireur aussi, pour se déplacer), flèches en vol déviées, flèches plantées arrachées. Une touche directe enlève 1 PV (le feu ne s'y ajoute pas). PR 34, double explosion ensuite. |
-| Flèche boomerang | Option du salon (tout le monde) | 🔨 En cours | M | Case « Flèche boomerang » (à tester). Dessinée comme un vrai boomerang en V qui tourne sur lui-même en vol (PR 61). Part 1,4 × plus vite et subit un rappel horizontal vers l'arrière : tirée bas, elle touche au loin à l'aller ; plus haut, elle fait demi-tour et retombe au retour ; vers 39°, elle revient à son tireur qui la rattrape sans dommage (un rond bleu le montre). |
+| Flèche boomerang | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Flèche boomerang » : dessinée comme un vrai boomerang en V qui tourne sur lui-même en vol (PR 61). Part 1,4 × plus vite et subit un rappel horizontal vers l'arrière : tirée bas, elle touche au loin à l'aller ; plus haut, elle fait demi-tour et retombe au retour ; vers 39°, elle revient à son tireur qui la rattrape sans dommage (un rond bleu le montre). |
 | Flèche trou noir | Option du salon (tout le monde) | 💡 Idée | M | Très lourde : elle attire et dévie les flèches qui passent près d'elle. À décider : l'effet continue-t-il une fois plantée (puits qui reste jusqu'à la fin de la manche) ou s'arrête-t-il ? |
 | Flèche éclair | Option du salon (tout le monde) | 💡 Idée | M | Quand elle se plante, un éclair tombe du ciel sur elle ; l'électricité saute de flèche en flèche (plantées à proximité) et électrocute les archers dans le coin. |
 | Téléportation dès que la flèche touche le sol | Option du salon (tout le monde) | 💡 Idée | S | Changement de la flèche de téléportation : le tireur est téléporté au moment où elle touche le sol, plus à la fin du tour. Si elle se plante avant que la flèche adverse arrive, on esquive. |
@@ -137,7 +137,7 @@ comment ça marche » plus bas).
 | Mode à deux sur le même écran | À décider | ❌ Écarté |  | Décision : chaque joueur a son écran et sa souris. |
 | Mode développeur | À décider | ❌ Écarté | S | Fusionné dans le salon normal (demande de Louis) : toutes les cases et cartes pour tout le monde, « Contre l'IA » ouvre toujours le salon local. L'adresse ?dev ne fait plus rien. PR 27, retiré ensuite. |
 | Numéro de version | Par défaut dans le jeu | ✅ Implémenté | S | Discret, en bas à droite de l'écran. PR 19. |
-| Traduction anglaise (choix de langue) | Par défaut dans le jeu | 🔨 En cours | M | En cours. Jeu en français et en anglais : un petit drapeau français ou anglais en bas du menu ; une fois le jeu lancé, on ne peut plus changer. |
+| Traduction anglaise (choix de langue) | Par défaut dans le jeu | ✅ Implémenté | M | Tout le jeu en français ou en anglais : deux petits drapeaux (France / Royaume-Uni) en bas du menu principal. PR 60. |
 
 ## Mécaniques activables : comment ça marche
 
@@ -149,8 +149,8 @@ description et le bouton « Autre tirage » (un dé) qui régénère la carte du
 même type ; puis le **mode de jeu** et ses **modificateurs**, des cases à
 cocher toujours visibles.
 
-Un mode de jeu est un lot de modificateurs : Deathmatch (mort subite + les
-cinq flèches spéciales) ou Ballons (ballons bonus seuls). Cocher ou décocher
+Un mode de jeu est un lot de modificateurs : Deathmatch (mort subite,
+crescendo et les cinq flèches spéciales) ou Ballons (ballons bonus seuls). Cocher ou décocher
 une case passe en mode « Perso » ; si les cases retombent sur celles d'un
 mode, ce mode se rallume. Le vent, la roche et les obstacles ne sont pas des
 cases : ils viennent avec la carte. Le survol d'une case affiche son
@@ -168,6 +168,7 @@ mode ou une case annule les « prêt ». En fin de match, un clic ramène au sal
 | Roche | 3 zones de roche grises par manche : les flèches y rebondissent. |
 | Obstacles | 2 obstacles (rocher, mur ou arbre) entre les archers. |
 | Mort subite | 1 PV : la première touche gagne la manche. |
+| Crescendo | Une flèche de plus par tir tous les 5 tirs de la manche (8 au plus), en gerbe. |
 | Deux flèches | Une seconde flèche part 0,3 s après la première, même réglage. |
 | Flèche explosive | Feu de 2 m (1 PV, tireur compris), puis souffle de 5 m : repousse les archers (jusqu'à 8 m, tireur compris), dévie les flèches en vol, arrache les flèches plantées. Touche directe : 1 PV. |
 | Flèche shotgun | 5 flèches en cône (0,2 rad), 1 PV chacune. |

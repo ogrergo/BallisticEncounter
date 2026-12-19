@@ -1356,6 +1356,24 @@ impl Duel {
             render::text(line, 20.0, 32.0 + i as f32 * 26.0, 21.0, render::QUIET);
         }
         let world = &self.flight.world;
+        if self.cfg.crescendo_every > 0 {
+            // Crescendo : autant de petites flèches que de flèches par tir,
+            // et dans combien de tirs on en aura une de plus.
+            let spread = world.spread.max(1);
+            let w = render::arrow_count(spread, self.next_kind(), vec2(20.0, 70.0), 44.0);
+            // Pendant la visée seulement : en vol, le tour est déjà compté.
+            let aiming = matches!(self.phase, Phase::Aiming | Phase::WaitTurn);
+            if aiming && spread < self.cfg.crescendo_max {
+                let every = self.cfg.crescendo_every;
+                let left = every - self.game.turn % every;
+                let label = if crate::i18n::english() {
+                    format!("+1 in {left} shot{}", if left > 1 { "s" } else { "" })
+                } else {
+                    format!("+1 dans {left} tir{}", if left > 1 { "s" } else { "" })
+                };
+                render::text(&label, 20.0 + w + 14.0, 100.0, 20.0, render::QUIET);
+            }
+        }
         if world.wind_max > 0.0 {
             render::wind(
                 world.wind,
