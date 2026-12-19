@@ -147,8 +147,8 @@ const DICT: &[(&str, &str)] = &[
         "A 2nd arrow flies 0.3 s later",
     ),
     (
-        "Souffle qui repousse tout",
-        "A blast that pushes everything",
+        "Feu en zone, puis souffle",
+        "Fire burns nearby, then a blast pushes",
     ),
     ("Tu apparais ou elle se plante", "You appear where it lands"),
     (

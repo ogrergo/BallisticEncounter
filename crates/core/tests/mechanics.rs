@@ -60,31 +60,81 @@ fn double_shot_fires_a_second_arrow_later() {
 }
 
 #[test]
-fn explosion_pushes_archers_without_hurting_them() {
+fn explosion_fire_burns_then_blast_pushes() {
     let cfg = Config::default();
     let mut w = flat_duel(&cfg, 10.0, 40.0);
-    // Impact juste devant l'archer de droite, côté gauche : il recule vers la droite.
-    let (shot, x) = landing_between(&w, 37.0, 39.0, &cfg);
+    // Impact juste devant l'archer de droite, côté gauche : il brûle et recule
+    // vers la droite.
+    let (shot, x) = landing_between(&w, 38.6, 39.4, &cfg);
     w.arrow_kind = Some(ArrowKind::Explosive);
     let events = events_of(&mut w, &[Some(shot), None], &cfg);
     assert!(
         events.iter().any(|e| matches!(e, Event::Explosion { .. })),
         "{events:?}"
     );
-    assert!(
-        events
-            .iter()
-            .any(|e| matches!(e, Event::Pushed { archer: 1, .. })),
-        "{events:?}"
-    );
+    let burned = events
+        .iter()
+        .position(|e| matches!(e, Event::Burned { archer: 1, .. }));
+    let pushed = events
+        .iter()
+        .position(|e| matches!(e, Event::Pushed { archer: 1, .. }));
+    assert!(burned.is_some() && pushed.is_some(), "{events:?}");
+    assert!(burned < pushed, "le feu avant le souffle : {events:?}");
     assert!(
         w.archers[1].pos.x > 42.0,
         "impact à x = {x}, archer à {}",
         w.archers[1].pos.x
     );
-    assert_eq!(w.archers[1].hp, cfg.archer_hp, "pas de dégâts de zone");
+    assert_eq!(w.archers[1].hp, cfg.archer_hp - 1, "brûlé par le feu");
     assert_eq!(w.archers[0].pos.x, 10.0);
     assert_eq!(w.archers[0].hp, cfg.archer_hp);
+}
+
+#[test]
+fn explosion_blast_beyond_fire_only_pushes() {
+    let cfg = Config::default();
+    let mut w = flat_duel(&cfg, 10.0, 40.0);
+    // Impact entre le feu et le bord du souffle : poussé, pas brûlé.
+    let (shot, x) = landing_between(&w, 36.0, 37.2, &cfg);
+    w.arrow_kind = Some(ArrowKind::Explosive);
+    let events = events_of(&mut w, &[Some(shot), None], &cfg);
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Pushed { archer: 1, .. })),
+        "impact à x = {x} : {events:?}"
+    );
+    assert!(
+        !events.iter().any(|e| matches!(e, Event::Burned { .. })),
+        "impact à x = {x} : {events:?}"
+    );
+    assert_eq!(w.archers[1].hp, cfg.archer_hp);
+}
+
+#[test]
+fn direct_explosive_hit_costs_one_hp_only() {
+    let cfg = Config::default();
+    let mut w = flat_duel(&cfg, 10.0, 40.0);
+    w.arrow_kind = Some(ArrowKind::Explosive);
+    let ai_shot = (0..200)
+        .flat_map(|a| (0..100).map(move |p| (a, p)))
+        .map(|(a, p)| Shot {
+            angle: 0.05 + a as f32 * 0.005,
+            power: 0.3 + p as f32 * 0.007,
+        })
+        .find(|&shot| {
+            let mut t = w.clone();
+            let events = events_of(&mut t, &[Some(shot), None], &cfg);
+            events
+                .iter()
+                .any(|e| matches!(e, Event::HitArcher { archer: 1, .. }))
+        })
+        .expect("un tir qui touche");
+    let events = events_of(&mut w, &[Some(ai_shot), None], &cfg);
+    assert!(!events
+        .iter()
+        .any(|e| matches!(e, Event::Burned { archer: 1, .. })));
+    assert_eq!(w.archers[1].hp, cfg.archer_hp - 1);
 }
 
 #[test]

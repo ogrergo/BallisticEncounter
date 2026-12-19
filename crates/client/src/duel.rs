@@ -14,7 +14,7 @@ use crate::render;
 use crate::view::View;
 use ballistic_core::{
     Ai, ArrowKind, ArrowState, Character, Config, Event, MapKind, Match, Phase as MatchPhase,
-    Settings, Shot, Vec2 as V, EXPLOSION_RADIUS,
+    Settings, Shot, Vec2 as V, EXPLOSION_RADIUS, FIRE_RADIUS,
 };
 use ballistic_proto::{timing, ClientMsg, ServerMsg};
 use macroquad::prelude::*;
@@ -25,7 +25,7 @@ const FLASH_DURATION: f32 = 0.6;
 /// Durée de l'animation d'apparition d'un marqueur d'impact (s).
 const IMPACT_GROW: f32 = 0.25;
 /// Durée de l'animation d'une explosion (s).
-const EXPLOSION_TIME: f32 = 0.6;
+const EXPLOSION_TIME: f32 = 0.9;
 /// Durée de la glissade d'un archer soufflé (s).
 const SLIDE_TIME: f32 = 0.35;
 /// En ligne : un tour ouvert par le serveur depuis plus longtemps que ça (s)
@@ -726,6 +726,8 @@ impl Duel {
                     self.flash[archer] = FLASH_DURATION;
                     self.impacts.push((at, render::ACCENT, 0.0));
                 }
+                // Brûlé par le feu : il clignote comme un archer touché.
+                Event::Burned { archer, .. } => self.flash[archer] = FLASH_DURATION,
                 Event::Pushed { archer, from } => {
                     self.flash[archer] = FLASH_DURATION;
                     // Part d'où il est dessiné, même s'il glissait déjà.
@@ -854,7 +856,7 @@ impl Duel {
             render::impact(at, color, age / IMPACT_GROW, px);
         }
         for &(at, age) in &self.explosions {
-            render::explosion(at, EXPLOSION_RADIUS, age / EXPLOSION_TIME, px);
+            render::explosion(at, FIRE_RADIUS, EXPLOSION_RADIUS, age / EXPLOSION_TIME, px);
         }
         if self.cfg.short_preview > 0.0 && self.phase == Phase::Aiming {
             if let Some(shot) = self.aim.current().filter(|s| s.power > 0.0) {
