@@ -90,10 +90,12 @@ const REROLL_H: f32 = 30.0;
 /// Cases de mode de jeu.
 const MODE_W: f32 = 210.0;
 const MODE_H: f32 = 40.0;
-/// Cases à cocher des modificateurs, sur trois colonnes.
-const MOD_W: f32 = 250.0;
-const MOD_H: f32 = 30.0;
-const MOD_COLS: usize = 3;
+/// Cases à cocher des règles (mort subite…), sur une ligne.
+const MOD_W: f32 = 200.0;
+const MOD_H: f32 = 32.0;
+/// Cases des flèches spéciales et des ballons : dessin, nom, case à cocher.
+const ICON_W: f32 = 140.0;
+const ICON_H: f32 = 66.0;
 /// Boutons du bas.
 const BUTTON_W: f32 = 300.0;
 const BUTTON_H: f32 = 56.0;
@@ -390,21 +392,28 @@ fn layout(settings: &Settings, top: f32, buttons: &[&str]) -> Layout {
     let w = MODE_W.min(width / modes.len() as f32 - GAP);
     items.extend(row(modes, cx, w, MODE_H, y));
     y += MODE_H + GAP;
-    let mods = Mechanic::MODIFIERS;
-    let w = MOD_W.min(width / MOD_COLS as f32 - GAP);
-    for chunk in mods.chunks(MOD_COLS) {
-        let line: Vec<Item> = chunk.iter().copied().map(Item::Modifier).collect();
-        // Colonnes alignées : on place comme une ligne pleine.
-        let n = line.len();
-        let mut placed = row(line, cx, w, MOD_H, y);
-        if n < MOD_COLS {
-            for (k, p) in placed.iter_mut().enumerate() {
-                p.rect.x = cx - (MOD_COLS as f32 * (w + GAP) - GAP) / 2.0 + k as f32 * (w + GAP);
-            }
-        }
-        items.extend(placed);
-        y += MOD_H + 4.0;
-    }
+    // Règles en cases à cocher sur une ligne, puis les flèches spéciales et
+    // les ballons en petites cases avec leur dessin.
+    let (icons, plain): (Vec<Mechanic>, Vec<Mechanic>) =
+        Mechanic::MODIFIERS.into_iter().partition(|&m| has_icon(m));
+    let w = MOD_W.min(width / plain.len().max(1) as f32 - GAP);
+    items.extend(row(
+        plain.into_iter().map(Item::Modifier).collect(),
+        cx,
+        w,
+        MOD_H,
+        y,
+    ));
+    y += MOD_H + GAP;
+    let w = ICON_W.min(width / icons.len().max(1) as f32 - GAP);
+    items.extend(row(
+        icons.into_iter().map(Item::Modifier).collect(),
+        cx,
+        w,
+        ICON_H,
+        y,
+    ));
+    y += ICON_H;
     let mod_line_y = y + 14.0;
     y += 26.0;
 
@@ -485,23 +494,28 @@ fn draw_item(
             card(r, on, hover);
             centered_label(&tr_fr(m.name()), r, 22.0, ink(on));
         }
+        Item::Modifier(m) if has_icon(m) => {
+            let on = settings.mods.is_on(m);
+            card(r, on, hover);
+            let icon = (r.h - 28.0).min(r.w * 0.45);
+            let ic = vec2(r.center().x, r.y + 5.0 + icon / 2.0);
+            match m.arrow_kind() {
+                Some(kind) => render::arrow_icon(kind, ic, icon),
+                None => render::balloon_icon(ic, icon),
+            }
+            checkbox(vec2(r.right() - 20.0, r.y + 4.0), 16.0, on);
+            let name = tr_fr(m.name());
+            let size = fit(&name, 16.0, r.w - 8.0);
+            centered_at(&name, r.center().x, r.bottom() - 7.0, size, ink(on));
+        }
         Item::Modifier(m) => {
             let on = settings.mods.is_on(m);
             if hover {
                 draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.0, 0.0, 0.0, 0.06));
             }
-            let b = r.h - 10.0;
+            let b = 20.0;
             let bx = r.x + 6.0;
-            let by = r.y + 5.0;
-            draw_rectangle(bx, by, b, b, WHITE);
-            draw_rectangle_lines(bx, by, b, b, 2.0, ink(on));
-            if on {
-                // Coche.
-                let p = |u: f32, v: f32| vec2(bx + b * u, by + b * v);
-                let (a, c, e) = (p(0.2, 0.55), p(0.42, 0.78), p(0.82, 0.22));
-                draw_line(a.x, a.y, c.x, c.y, 3.0, render::ACCENT);
-                draw_line(c.x, c.y, e.x, e.y, 3.0, render::ACCENT);
-            }
+            checkbox(vec2(bx, r.center().y - b / 2.0), b, on);
             let name = tr_fr(m.name());
             let size = fit(&name, 18.0, r.w - b - 18.0);
             let mm = render::measure(&name, size);
@@ -517,6 +531,24 @@ fn draw_item(
             card(r, false, hover);
             centered_label(buttons.get(i).copied().unwrap_or(""), r, 30.0, render::INK);
         }
+    }
+}
+
+/// Le modificateur a-t-il un dessin (flèche spéciale ou ballons) ?
+fn has_icon(m: Mechanic) -> bool {
+    m.arrow_kind().is_some() || m == Mechanic::Balloons
+}
+
+/// Case à cocher de côté `b`, coin haut-gauche en `at`.
+fn checkbox(at: Vec2, b: f32, on: bool) {
+    let color = if on { render::ACCENT } else { render::INK };
+    draw_rectangle(at.x, at.y, b, b, WHITE);
+    draw_rectangle_lines(at.x, at.y, b, b, 2.0, color);
+    if on {
+        let p = |u: f32, v: f32| vec2(at.x + b * u, at.y + b * v);
+        let (a, c, e) = (p(0.2, 0.55), p(0.42, 0.78), p(0.82, 0.22));
+        draw_line(a.x, a.y, c.x, c.y, 3.0, render::ACCENT);
+        draw_line(c.x, c.y, e.x, e.y, 3.0, render::ACCENT);
     }
 }
 
