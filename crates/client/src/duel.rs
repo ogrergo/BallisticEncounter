@@ -11,6 +11,7 @@ use crate::i18n::{tr, tr_fr};
 use crate::mobile;
 use crate::net::{Net, NetState};
 use crate::render;
+use crate::victory;
 use crate::view::View;
 use ballistic_core::{
     Ai, ArrowKind, ArrowState, Character, Config, Event, MapKind, Match, Phase as MatchPhase,
@@ -57,6 +58,11 @@ enum Phase {
         remaining: f32,
     },
     Over,
+    /// Écran de victoire, après le clic sur la fin de match : tout le monde
+    /// fête le gagnant. `age` : temps depuis l'ouverture (s).
+    Victory {
+        age: f32,
+    },
     /// En ligne : l'adversaire est parti ou la connexion est perdue.
     Gone {
         message: &'static str,
@@ -430,9 +436,18 @@ impl Duel {
                     self.phase = Phase::Banner { remaining };
                 }
             }
-            // Match fini : un clic ramène au salon (en ligne, dès que le
-            // serveur y est repassé, voir `room_returned`).
+            // Match fini : un clic ouvre l'écran de victoire.
             Phase::Over => {
+                if click {
+                    self.phase = Phase::Victory { age: 0.0 };
+                }
+            }
+            // Écran de victoire : un clic ramène au salon (en ligne, dès que
+            // le serveur y est repassé, voir `room_returned`).
+            Phase::Victory { age } => {
+                self.phase = Phase::Victory {
+                    age: age + frame_dt,
+                };
                 if click {
                     if !self.is_online() {
                         return Outcome::Settings;
@@ -835,6 +850,9 @@ impl Duel {
     }
 
     pub fn draw(&mut self) -> Outcome {
+        if let Phase::Victory { age } = self.phase {
+            return self.draw_victory(age);
+        }
         let world = &self.flight.world;
         set_camera(&self.view.camera());
         let px = self.view.width / screen_width().max(1.0);
@@ -1121,21 +1139,14 @@ impl Duel {
                 // Sous le résumé du dernier tour.
                 let color = render::player_color(winner);
                 render::centered_text(&text, screen_height() * 0.36, 64.0, color);
-                // Pas de revanche : un clic, et tout le monde se retrouve au salon.
-                let line = if self.leaving {
-                    tr("Retour au salon...", "Back to the room...")
-                } else {
-                    mobile::pick(
-                        tr(
-                            "Touche l'ecran pour revenir au salon",
-                            "Tap the screen to go back to the room",
-                        ),
-                        tr(
-                            "Clique pour revenir au salon",
-                            "Click to go back to the room",
-                        ),
-                    )
-                };
+                // Un clic, et place à la fête du gagnant.
+                let line = mobile::pick(
+                    tr(
+                        "Touche l'ecran pour continuer",
+                        "Tap the screen to continue",
+                    ),
+                    tr("Clique pour continuer", "Click to continue"),
+                );
                 render::centered_text(line, screen_height() * 0.36 + 56.0, 26.0, render::QUIET);
             }
             (Phase::Gone { message }, _) => {
@@ -1146,6 +1157,65 @@ impl Duel {
                 }
             }
             _ => {}
+        }
+        Outcome::Continue
+    }
+
+    /// Écran de victoire : le gagnant sur le podium, les autres archers du
+    /// match et une foule de petits archers qui le fêtent.
+    fn draw_victory(&mut self, age: f32) -> Outcome {
+        set_default_camera();
+        let MatchPhase::MatchOver { winner } = self.game.phase else {
+            return Outcome::Continue;
+        };
+        let guest = |i: usize| victory::Guest {
+            color: render::player_color(i),
+            character: self.characters.get(i).copied().unwrap_or_default(),
+            name: self.name(i),
+        };
+        let others: Vec<_> = (0..self.players())
+            .filter(|&i| i != winner)
+            .map(guest)
+            .collect();
+        victory::draw(&guest(winner), &others, age);
+
+        let title = if winner == self.me {
+            tr("Victoire !", "Victory!").to_string()
+        } else {
+            format!("{} {}", self.name(winner), tr("gagne !", "wins!"))
+        };
+        let h = screen_height();
+        render::centered_text(&title, h * 0.16, 72.0, render::player_color(winner));
+        // Score final, chaque nom dans sa couleur.
+        let scores = &self.game.scores;
+        let spans: Vec<(String, Color)> = (0..self.players())
+            .flat_map(|i| {
+                let gap = if i == 0 { "" } else { "    " };
+                [
+                    (format!("{gap}{}", self.name(i)), render::player_color(i)),
+                    (format!(" {}", scores[i]), render::INK),
+                ]
+            })
+            .collect();
+        render::centered_spans(&spans, h * 0.16 + 48.0, 30.0);
+        // Pas de revanche : un clic, et tout le monde se retrouve au salon.
+        let line = if self.leaving {
+            tr("Retour au salon...", "Back to the room...")
+        } else {
+            mobile::pick(
+                tr(
+                    "Touche l'ecran pour revenir au salon",
+                    "Tap the screen to go back to the room",
+                ),
+                tr(
+                    "Clique pour revenir au salon",
+                    "Click to go back to the room",
+                ),
+            )
+        };
+        render::centered_text(line, h * 0.16 + 86.0, 24.0, render::QUIET);
+        if self.menu {
+            return self.draw_menu();
         }
         Outcome::Continue
     }
@@ -1217,7 +1287,11 @@ impl Duel {
     /// fin de match et la déconnexion ont déjà leurs boutons, le menu ouvert
     /// a « Reprendre »).
     fn shows_back(&self) -> bool {
-        !self.menu && !matches!(self.phase, Phase::Over | Phase::Gone { .. })
+        !self.menu
+            && !matches!(
+                self.phase,
+                Phase::Over | Phase::Victory { .. } | Phase::Gone { .. }
+            )
     }
 
     /// Barre de chrono qui se vide.
