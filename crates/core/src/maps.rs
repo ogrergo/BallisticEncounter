@@ -112,8 +112,10 @@ impl MapKind {
         }
     }
 
-    /// Réglages propres à la carte : ils viennent avec elle dans le salon.
-    /// En carte aléatoire, ceux de la carte tirée, à chaque manche.
+    /// Options cochées d'office quand on choisit la carte dans le salon
+    /// (voir [`Mechanic::OPTIONS`](crate::Mechanic::OPTIONS)) ; on peut
+    /// ensuite les décocher ou en cocher d'autres. En carte aléatoire, les
+    /// options cochées valent pour toutes les manches.
     pub fn preset(self) -> &'static [crate::Mechanic] {
         use crate::Mechanic::*;
         match self {

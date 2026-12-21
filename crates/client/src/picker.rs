@@ -1,7 +1,8 @@
 //! Réglages du salon sur une seule page : d'abord son chapeau (petite grille
-//! à gauche), puis la carte (avec « Autre tirage » pour la régénérer), le
-//! mode de jeu et ses modificateurs. Les modes sont des lots de
-//! modificateurs : cocher ou décocher une case passe en mode « Perso ».
+//! à gauche), puis la carte (avec « Autre tirage » pour la régénérer) et
+//! ses options (vent…), le mode de jeu et ses modificateurs. Les modes sont
+//! des lots de modificateurs : cocher ou décocher un modificateur passe en
+//! mode « Perso ». Les options se cochent en plus, quel que soit le mode.
 //!
 //! On s'y déplace à la souris ou aux flèches du clavier (vers la case la
 //! plus proche dans la direction) ; Entrée ou Espace choisit la case en
@@ -26,7 +27,7 @@ pub enum Action {
     NewMap,
     /// Passer à ce mode de jeu (ses modificateurs).
     Mode(GameMode),
-    /// Cocher (`true`) ou décocher un modificateur.
+    /// Cocher (`true`) ou décocher un modificateur ou une option.
     Modifier(Mechanic, bool),
     /// Prendre ce chapeau.
     Character(Character),
@@ -55,6 +56,8 @@ enum Item {
     NewMap,
     Mode(GameMode),
     Modifier(Mechanic),
+    /// Une option (vent…), cochée en plus du mode.
+    Option(Mechanic),
     Button(usize),
 }
 
@@ -90,7 +93,7 @@ const REROLL_H: f32 = 30.0;
 /// Cases de mode de jeu.
 const MODE_W: f32 = 210.0;
 const MODE_H: f32 = 40.0;
-/// Cases à cocher des règles (mort subite…), sur une ligne.
+/// Cases à cocher des règles (mort subite…) et des options, sur une ligne.
 const MOD_W: f32 = 200.0;
 const MOD_H: f32 = 32.0;
 /// Cases des flèches spéciales et des ballons : dessin, nom, case à cocher.
@@ -186,13 +189,18 @@ impl Picker {
             let m = render::measure(t.text, 20.0);
             render::text(t.text, t.x - m.width / 2.0, t.y, 20.0, render::QUIET);
         }
-        // Fond sous les modificateurs, pour les lire par-dessus la carte.
-        let mods = items
-            .iter()
-            .filter(|p| matches!(p.item, Item::Modifier(_)))
-            .map(|p| p.rect)
-            .reduce(|a, b| a.combine_with(b));
-        if let Some(r) = mods {
+        // Fond sous les modificateurs et les options, pour les lire
+        // par-dessus la carte.
+        let backed = |keep: fn(&Item) -> bool| {
+            items
+                .iter()
+                .filter(|p| keep(&p.item))
+                .map(|p| p.rect)
+                .reduce(|a, b| a.combine_with(b))
+        };
+        let mods = backed(|i| matches!(i, Item::Modifier(_)));
+        let opts = backed(|i| matches!(i, Item::Option(_)));
+        for r in [mods, opts].into_iter().flatten() {
             draw_rectangle(
                 r.x - 8.0,
                 r.y - 4.0,
@@ -229,7 +237,7 @@ impl Picker {
         centered_at(&line, lay.map_line_x, lay.map_line_y, size, render::QUIET);
         // Sous les modificateurs : l'explication de la case visée.
         let pointed = hovered.or(focus).map(|i| items[i].item);
-        if let Some(Item::Modifier(m)) = pointed {
+        if let Some(Item::Modifier(m) | Item::Option(m)) = pointed {
             let text = format!(
                 "{}{} {}",
                 tr_fr(m.name()),
@@ -284,19 +292,10 @@ fn gap_1d(a0: f32, a1: f32, b0: f32, b1: f32) -> f32 {
     (b0 - a1).max(a0 - b1).max(0.0)
 }
 
-/// La ligne sous les cartes : description, réglages de la carte (vent,
-/// obstacles…), et laquelle sert à la 1re manche en carte aléatoire.
+/// La ligne sous les cartes : description, et laquelle sert à la 1re
+/// manche en carte aléatoire.
 fn map_line(settings: &Settings) -> String {
     let mut parts = vec![tr_fr(settings.map.description())];
-    let preset: Vec<String> = settings
-        .map
-        .preset()
-        .iter()
-        .map(|m| tr_fr(m.name()))
-        .collect();
-    if !preset.is_empty() {
-        parts.push(preset.join(", "));
-    }
     parts.push(match (settings.map, settings.map_seed) {
         // Le fond du salon est la 1re manche : on dit laquelle.
         (MapKind::Random, Some(seed)) => format!(
@@ -316,7 +315,7 @@ impl Item {
             Item::Map(m) => Action::Map(m),
             Item::NewMap => Action::NewMap,
             Item::Mode(m) => Action::Mode(m),
-            Item::Modifier(m) => Action::Modifier(m, !settings.mods.is_on(m)),
+            Item::Modifier(m) | Item::Option(m) => Action::Modifier(m, !settings.mods.is_on(m)),
             Item::Button(i) => Action::Button(i),
         }
     }
@@ -356,7 +355,7 @@ fn layout(settings: &Settings, top: f32, buttons: &[&str]) -> Layout {
     let cx = (left + right) / 2.0;
     let width = right - left;
     let mut y = top;
-    let mut title = |text, y: &mut f32| {
+    let title = |titles: &mut Vec<Title>, text, y: &mut f32| {
         titles.push(Title {
             text,
             x: cx,
@@ -366,7 +365,7 @@ fn layout(settings: &Settings, top: f32, buttons: &[&str]) -> Layout {
     };
 
     // Cartes : un dessin et un nom par type.
-    title(tr("Carte", "Map"), &mut y);
+    title(&mut titles, tr("Carte", "Map"), &mut y);
     let maps: Vec<Item> = MapKind::ALL.into_iter().map(Item::Map).collect();
     let w = MAP_W.min(width / maps.len() as f32 - GAP);
     items.extend(row(maps, cx, w, MAP_H, y));
@@ -384,10 +383,30 @@ fn layout(settings: &Settings, top: f32, buttons: &[&str]) -> Layout {
         rect: Rect::new(cx + total / 2.0 - REROLL_W, y, REROLL_W, REROLL_H),
     });
     let map_line_y = y + REROLL_H / 2.0 + 6.0;
-    y += REROLL_H + 10.0;
+    y += REROLL_H + GAP;
+
+    // Options, cochées en plus du mode : « Options » puis les cases.
+    let label = tr("Options :", "Options:");
+    let label_w = render::measure(label, 20.0).width + GAP;
+    let n = Mechanic::OPTIONS.len() as f32;
+    let w = MOD_W.min((width - label_w) / n - GAP);
+    let opts_w = label_w + n * (w + GAP) - GAP;
+    titles.push(Title {
+        text: label,
+        x: cx - opts_w / 2.0 + (label_w - GAP) / 2.0,
+        y: y + MOD_H / 2.0 + 6.0,
+    });
+    items.extend(row(
+        Mechanic::OPTIONS.into_iter().map(Item::Option).collect(),
+        cx + label_w / 2.0,
+        w,
+        MOD_H,
+        y,
+    ));
+    y += MOD_H + GAP;
 
     // Mode de jeu, puis ses modificateurs.
-    title(tr("Mode de jeu", "Game mode"), &mut y);
+    title(&mut titles, tr("Mode de jeu", "Game mode"), &mut y);
     let modes: Vec<Item> = GameMode::ALL.into_iter().map(Item::Mode).collect();
     let w = MODE_W.min(width / modes.len() as f32 - GAP);
     items.extend(row(modes, cx, w, MODE_H, y));
@@ -508,7 +527,7 @@ fn draw_item(
             let size = fit(&name, 16.0, r.w - 8.0);
             centered_at(&name, r.center().x, r.bottom() - 7.0, size, ink(on));
         }
-        Item::Modifier(m) => {
+        Item::Modifier(m) | Item::Option(m) => {
             let on = settings.mods.is_on(m);
             if hover {
                 draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.0, 0.0, 0.0, 0.06));
