@@ -91,6 +91,9 @@ fichier à jour.
 Le type de carte se choisit en haut du salon (voir « Cartes :
 comment ça marche » plus bas).
 
+Décor et identité visuelle de chaque carte : fichiers d'idées dans
+[docs/cartes/](cartes/README.md).
+
 | Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
 | Choisir la carte dans le salon | Par défaut dans le jeu | ✅ Implémenté | M | En haut du salon, un bouton par type de carte ; la carte choisie est le fond du salon, avec les archers, la roche et les obstacles déjà dessus, et glisse quand elle change. Synchronisé par le serveur. PR 33. |
