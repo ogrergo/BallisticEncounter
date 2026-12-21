@@ -44,7 +44,7 @@ const BLACK_HOLE_SOFTENING: f32 = 0.8;
 /// Une flèche qui passe à moins de ce rayon du trou noir est avalée (m).
 pub const BLACK_HOLE_SWALLOW: f32 = 0.5;
 /// Le puits d'un trou noir planté reste-t-il jusqu'à la fin de la manche ?
-/// Sinon (choix actuel), il attire encore jusqu'à la fin du tour, puis
+/// Non (choix de Louis) : il attire encore jusqu'à la fin du tour, puis
 /// s'éteint : la flèche reste plantée comme une autre.
 pub const BLACK_HOLE_LASTS_ROUND: bool = false;
 /// Flèches tirées d'un coup par la flèche shotgun.
