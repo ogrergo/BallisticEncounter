@@ -60,31 +60,81 @@ fn double_shot_fires_a_second_arrow_later() {
 }
 
 #[test]
-fn explosion_pushes_archers_without_hurting_them() {
+fn explosion_fire_burns_then_blast_pushes() {
     let cfg = Config::default();
     let mut w = flat_duel(&cfg, 10.0, 40.0);
-    // Impact juste devant l'archer de droite, côté gauche : il recule vers la droite.
-    let (shot, x) = landing_between(&w, 37.0, 39.0, &cfg);
+    // Impact juste devant l'archer de droite, côté gauche : il brûle et recule
+    // vers la droite.
+    let (shot, x) = landing_between(&w, 38.6, 39.4, &cfg);
     w.arrow_kind = Some(ArrowKind::Explosive);
     let events = events_of(&mut w, &[Some(shot), None], &cfg);
     assert!(
         events.iter().any(|e| matches!(e, Event::Explosion { .. })),
         "{events:?}"
     );
-    assert!(
-        events
-            .iter()
-            .any(|e| matches!(e, Event::Pushed { archer: 1, .. })),
-        "{events:?}"
-    );
+    let burned = events
+        .iter()
+        .position(|e| matches!(e, Event::Burned { archer: 1, .. }));
+    let pushed = events
+        .iter()
+        .position(|e| matches!(e, Event::Pushed { archer: 1, .. }));
+    assert!(burned.is_some() && pushed.is_some(), "{events:?}");
+    assert!(burned < pushed, "le feu avant le souffle : {events:?}");
     assert!(
         w.archers[1].pos.x > 42.0,
         "impact à x = {x}, archer à {}",
         w.archers[1].pos.x
     );
-    assert_eq!(w.archers[1].hp, cfg.archer_hp, "pas de dégâts de zone");
+    assert_eq!(w.archers[1].hp, cfg.archer_hp - 1, "brûlé par le feu");
     assert_eq!(w.archers[0].pos.x, 10.0);
     assert_eq!(w.archers[0].hp, cfg.archer_hp);
+}
+
+#[test]
+fn explosion_blast_beyond_fire_only_pushes() {
+    let cfg = Config::default();
+    let mut w = flat_duel(&cfg, 10.0, 40.0);
+    // Impact entre le feu et le bord du souffle : poussé, pas brûlé.
+    let (shot, x) = landing_between(&w, 36.0, 37.2, &cfg);
+    w.arrow_kind = Some(ArrowKind::Explosive);
+    let events = events_of(&mut w, &[Some(shot), None], &cfg);
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Pushed { archer: 1, .. })),
+        "impact à x = {x} : {events:?}"
+    );
+    assert!(
+        !events.iter().any(|e| matches!(e, Event::Burned { .. })),
+        "impact à x = {x} : {events:?}"
+    );
+    assert_eq!(w.archers[1].hp, cfg.archer_hp);
+}
+
+#[test]
+fn direct_explosive_hit_costs_one_hp_only() {
+    let cfg = Config::default();
+    let mut w = flat_duel(&cfg, 10.0, 40.0);
+    w.arrow_kind = Some(ArrowKind::Explosive);
+    let ai_shot = (0..200)
+        .flat_map(|a| (0..100).map(move |p| (a, p)))
+        .map(|(a, p)| Shot {
+            angle: 0.05 + a as f32 * 0.005,
+            power: 0.3 + p as f32 * 0.007,
+        })
+        .find(|&shot| {
+            let mut t = w.clone();
+            let events = events_of(&mut t, &[Some(shot), None], &cfg);
+            events
+                .iter()
+                .any(|e| matches!(e, Event::HitArcher { archer: 1, .. }))
+        })
+        .expect("un tir qui touche");
+    let events = events_of(&mut w, &[Some(ai_shot), None], &cfg);
+    assert!(!events
+        .iter()
+        .any(|e| matches!(e, Event::Burned { archer: 1, .. })));
+    assert_eq!(w.archers[1].hp, cfg.archer_hp - 1);
 }
 
 #[test]
@@ -149,6 +199,57 @@ fn shotgun_fires_a_cone_of_arrows() {
     let mut xs: Vec<f32> = w.arrows.iter().map(|a| a.pos.x).collect();
     xs.sort_by(f32::total_cmp);
     assert!(xs[xs.len() - 1] - xs[0] > 5.0, "gerbe trop serrée : {xs:?}");
+}
+
+#[test]
+fn crescendo_adds_an_arrow_every_five_shots() {
+    let mut rules = Rules::default();
+    rules.set(Mechanic::Crescendo, true);
+    let cfg = rules.config();
+    let spread = |turn| ballistic_core::crescendo_spread(turn, &cfg);
+    assert_eq!(
+        [spread(0), spread(4), spread(5), spread(9), spread(10)],
+        [1, 1, 2, 2, 3]
+    );
+    assert_eq!(spread(35), 8);
+    assert_eq!(spread(500), 8);
+    assert_eq!(ballistic_core::crescendo_spread(50, &Config::default()), 1);
+
+    // Dans un match : 1 flèche au début, 2 à partir du 6e tir.
+    let mut game = Match::new(3, &cfg);
+    let miss = Shot {
+        angle: 1.5,
+        power: 0.2,
+    };
+    for turn in 0..5 {
+        assert_eq!(game.world.spread, 1, "tour {turn}");
+        game.submit(0, miss);
+        game.resolve_turn(&cfg);
+    }
+    assert_eq!(game.phase, Phase::Preparing);
+    assert_eq!(game.world.spread, 2);
+    let mut w = game.world.clone();
+    let before = w.arrows.len();
+    w.arrow_kind = None;
+    let events = events_of(&mut w, &[Some(miss), Some(miss)], &cfg);
+    assert_eq!(w.arrows.len() - before, 4);
+    assert!(!events
+        .iter()
+        .any(|e| matches!(e, Event::ArrowsCollided { .. })));
+}
+
+#[test]
+fn crescendo_widens_the_shotgun() {
+    let cfg = Config::default();
+    let mut w = flat_duel(&cfg, 20.0, 70.0);
+    w.arrow_kind = Some(ArrowKind::Shotgun);
+    w.spread = 3;
+    let shot = Shot {
+        angle: 0.5,
+        power: 0.8,
+    };
+    w.play_turn(&[Some(shot), None], &cfg);
+    assert_eq!(w.arrows.len(), ballistic_core::SHOTGUN_PELLETS + 2);
 }
 
 #[test]

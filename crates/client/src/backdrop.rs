@@ -5,7 +5,7 @@
 
 use crate::render;
 use crate::view::View;
-use ballistic_core::{Config, MapKind, Rules, World, MAX_PLAYERS};
+use ballistic_core::{Character, Config, MapKind, Settings, World, MAX_PLAYERS};
 use macroquad::prelude::*;
 
 /// Durée du glissement d'une carte à l'autre (s).
@@ -19,11 +19,13 @@ struct Scene {
     /// Archers présents, dans leur couleur : les places libres sont en gris clair.
     present: usize,
     /// Réglages montrés (`None` : décor du menu).
-    rules: Option<Rules>,
+    rules: Option<Settings>,
+    /// Personnages des archers présents.
+    characters: Vec<Character>,
 }
 
 impl Scene {
-    fn new(rules: &Rules, present: usize) -> Self {
+    fn new(rules: &Settings, present: usize, characters: &[Character]) -> Self {
         let players = present.clamp(2, MAX_PLAYERS);
         let cfg = rules.config_for(players);
         // Même aperçu pour tout le monde : la graine de la carte choisie dans
@@ -36,6 +38,7 @@ impl Scene {
             view,
             present,
             rules: Some(*rules),
+            characters: characters.to_vec(),
         }
     }
 
@@ -62,6 +65,9 @@ impl Scene {
                 render::GHOST
             };
             render::archer(archer, &self.cfg, None, color, px);
+            if let Some(&c) = self.characters.get(i).filter(|_| i < self.present) {
+                render::archer_hat(archer, &self.cfg, c, px);
+            }
         }
         set_default_camera();
         unclip();
@@ -93,6 +99,7 @@ impl Backdrop {
                 view,
                 present: MAX_PLAYERS,
                 rules: None,
+                characters: Vec::new(),
             },
             slide: None,
         }
@@ -102,17 +109,19 @@ impl Backdrop {
         self.scene.view
     }
 
-    /// Montre la carte des réglages `rules` avec `present` archers. Une autre
-    /// carte (autre type ou autre graine) glisse de côté, du côté du type
-    /// choisi ; une case cochée (obstacles, roche…) change la carte sur place.
-    pub fn show(&mut self, rules: &Rules, present: usize) {
+    /// Montre la carte des réglages `rules` avec `present` archers, coiffés
+    /// de leurs `characters`. Une autre carte (autre type ou autre graine)
+    /// glisse de côté, du côté du type choisi ; un autre mode change la
+    /// carte sur place (ballons…).
+    pub fn show(&mut self, rules: &Settings, present: usize, characters: &[Character]) {
         let players = present.clamp(2, MAX_PLAYERS);
         let old = self.scene.rules;
         if old == Some(*rules) && self.scene.world.archers.len() == players {
             self.scene.present = present;
+            self.scene.characters = characters.to_vec();
             return;
         }
-        let mut scene = Scene::new(rules, present);
+        let mut scene = Scene::new(rules, present, characters);
         let same_map = old.is_some_and(|o| o.map == rules.map && o.map_seed == rules.map_seed);
         if same_map {
             // Seuls les joueurs ou les mécaniques changent : sans glissement.

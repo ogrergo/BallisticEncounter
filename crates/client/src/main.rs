@@ -15,11 +15,12 @@ mod picker;
 mod render;
 mod setup;
 mod training;
+mod victory;
 mod view;
 
 use crate::i18n::tr;
 use backdrop::Backdrop;
-use ballistic_core::Rules;
+use ballistic_core::Settings;
 use duel::{Duel, Outcome};
 use lobby::{Lobby, LobbyOutcome};
 use macroquad::prelude::*;
@@ -48,8 +49,8 @@ enum Screen {
         lobby: Box<Lobby>,
         backdrop: Backdrop,
     },
-    /// Mode développeur : choix de la carte et des mécaniques avant une
-    /// partie contre l'IA.
+    /// Choix de la carte, du mode et du personnage avant une partie contre
+    /// l'IA.
     AiSetup {
         backdrop: Backdrop,
         picker: picker::Picker,
@@ -61,9 +62,9 @@ enum Screen {
 struct App {
     screen: Screen,
     next_seed: u64,
-    /// Carte et mécaniques choisies pour jouer contre l'IA (mode
-    /// développeur), gardées d'une partie à l'autre.
-    ai_rules: Rules,
+    /// Carte et mode choisis pour jouer contre l'IA, gardés d'une partie à
+    /// l'autre.
+    ai_rules: Settings,
 }
 
 impl App {
@@ -73,7 +74,7 @@ impl App {
                 backdrop: Backdrop::random(seed, None),
             },
             next_seed: seed,
-            ai_rules: Rules::default(),
+            ai_rules: Settings::default(),
         };
         app.go_to_menu(None);
         app
@@ -123,7 +124,7 @@ impl App {
                     self.ai_rules
                         .map_seed
                         .get_or_insert_with(setup::new_map_seed);
-                    backdrop.show(&self.ai_rules, 2);
+                    backdrop.show(&self.ai_rules, 2, &ai_characters());
                     self.screen = Screen::AiSetup {
                         backdrop,
                         picker: picker::Picker::new(),
@@ -142,13 +143,14 @@ impl App {
                 backdrop.draw(dt);
                 let view = backdrop.view();
                 let outcome = setup::draw(&mut self.ai_rules, picker);
-                backdrop.show(&self.ai_rules, 2);
+                backdrop.show(&self.ai_rules, 2, &ai_characters());
                 match outcome {
                     SetupOutcome::Continue => {}
                     SetupOutcome::Back => self.go_to_menu(Some(view)),
                     SetupOutcome::Play(rules) => {
                         let seed = self.seed();
-                        self.screen = Screen::Duel(Box::new(Duel::vs_ai(seed, rules, view)));
+                        let me = picker::remembered_character();
+                        self.screen = Screen::Duel(Box::new(Duel::vs_ai(seed, rules, me, view)));
                     }
                 }
             }
@@ -166,8 +168,8 @@ impl App {
                 if let LobbyOutcome::Continue = outcome {
                     outcome = lobby.draw();
                 }
-                if let Some((rules, players)) = lobby.shown_map() {
-                    backdrop.show(&rules, players);
+                if let Some((rules, players, characters)) = lobby.shown_map() {
+                    backdrop.show(&rules, players, &characters);
                 }
                 let view = backdrop.view();
                 match outcome {
@@ -178,13 +180,14 @@ impl App {
                         seed,
                         you,
                         players,
-                        rules,
+                        settings,
                         names,
+                        characters,
                         rest,
                         code,
                     } => {
                         self.screen = Screen::Duel(Box::new(Duel::online(
-                            net, seed, you, players, rules, names, rest, code, view,
+                            net, seed, you, players, settings, names, characters, rest, code, view,
                         )));
                     }
                 }
@@ -200,10 +203,6 @@ impl App {
                 match outcome {
                     Outcome::Continue => {}
                     Outcome::BackToMenu => self.go_to_menu(Some(view)),
-                    Outcome::Restart => {
-                        let seed = self.seed();
-                        self.screen = Screen::Duel(Box::new(Duel::vs_ai(seed, rules, view)));
-                    }
                     Outcome::BackToRoom {
                         net,
                         code,
@@ -218,7 +217,7 @@ impl App {
                     Outcome::Settings => {
                         self.ai_rules = rules;
                         let mut backdrop = Backdrop::random(self.seed(), Some(view));
-                        backdrop.show(&rules, 2);
+                        backdrop.show(&rules, 2, &ai_characters());
                         self.screen = Screen::AiSetup {
                             backdrop,
                             picker: picker::Picker::new(),
@@ -228,6 +227,14 @@ impl App {
             }
         }
     }
+}
+
+/// Personnages d'une partie contre l'IA : le nôtre, puis celui de l'IA
+/// (le suivant dans la liste).
+fn ai_characters() -> [ballistic_core::Character; 2] {
+    let me = picker::remembered_character();
+    let all = ballistic_core::Character::ALL;
+    [me, all[(me.index() + 1) % all.len()]]
 }
 
 /// Les deux drapeaux de langue, en bas du menu principal : un clic choisit

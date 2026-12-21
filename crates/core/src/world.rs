@@ -17,6 +17,9 @@ const DRAW_LENGTH: f32 = 0.5;
 
 /// Rayon du souffle d'une flèche explosive (m), mesuré jusqu'au corps.
 pub const EXPLOSION_RADIUS: f32 = 5.0;
+/// Rayon du feu d'une flèche explosive (m), mesuré jusqu'au corps : premier
+/// cercle, plus petit que le souffle, qui fait perdre un PV.
+pub const FIRE_RADIUS: f32 = 2.0;
 /// Recul d'un archer collé à l'explosion (m) ; il diminue jusqu'à zéro au
 /// bord du souffle.
 const BLAST_PUSH: f32 = 8.0;
@@ -28,6 +31,16 @@ const BLAST_SPIN: f32 = 12.0;
 const ARROW_MASS: f32 = 1.0;
 /// Flèches tirées d'un coup par la flèche shotgun.
 pub const SHOTGUN_PELLETS: usize = 5;
+
+/// Flèches par tir au tour `turn` de la manche (0 pour le premier) avec le
+/// crescendo : une de plus tous les `cfg.crescendo_every` tirs, jusqu'à
+/// `cfg.crescendo_max`. Toujours 1 sans crescendo.
+pub fn crescendo_spread(turn: u32, cfg: &Config) -> u32 {
+    if cfg.crescendo_every == 0 {
+        return 1;
+    }
+    (1 + turn / cfg.crescendo_every).min(cfg.crescendo_max.max(1))
+}
 /// Rappel du boomerang (m/s²) : une poussée à l'horizontale (pour son
 /// archer), vers l'arrière du tir. Il file, ralentit, puis revient sur ses pas
 /// en retombant. Tiré à ~39° (tan = gravité / rappel), il revient à son tireur
@@ -344,6 +357,9 @@ pub struct Arrow {
     /// Pas de simulation depuis le tir (voir `World::max_flight` et
     /// `World::view`).
     pub age: u32,
+    /// Fait partie d'une gerbe (shotgun, crescendo) : les flèches d'une
+    /// même gerbe partent du même point et ne se percutent pas entre elles.
+    pub pellet: bool,
     /// Accélération de retour d'une flèche boomerang en vol (opposée à sa
     /// direction de départ) ; nulle pour les autres.
     pub pull: Vec2,
@@ -424,6 +440,11 @@ pub enum Event {
         arrow: usize,
         at: Vec2,
     },
+    /// Un archer est brûlé par le feu d'une explosion (un PV en moins).
+    Burned {
+        archer: usize,
+        at: Vec2,
+    },
     /// Un archer est repoussé par le souffle d'une explosion, depuis `from`.
     Pushed {
         archer: usize,
@@ -484,6 +505,9 @@ pub struct World {
     pub tick: u64,
     /// Vent : accélération horizontale des flèches en vol (m/s², positif vers la droite).
     pub wind: f32,
+    /// Vent le plus fort de la manche (0 = pas de vent) : celui de la
+    /// configuration, ou de la carte tirée en carte aléatoire.
+    pub wind_max: f32,
     /// Zones de roche (abscisses de début et de fin) : les flèches y rebondissent.
     pub rock_zones: Vec<(f32, f32)>,
     pub obstacles: Vec<Obstacle>,
@@ -492,6 +516,9 @@ pub struct World {
     pub arrow_kind: Option<ArrowKind>,
     /// Flèches de rafale pas encore parties.
     pub volleys: Vec<Volley>,
+    /// Flèches par tir (crescendo, voir [`crescendo_spread`]) : au-delà
+    /// d'une, elles partent en gerbe.
+    pub spread: u32,
     /// Corps solides des cartes sans sol continu (planètes, grosse planète,
     /// îles) ; vide sur les cartes à sol.
     pub bodies: Vec<Body>,
@@ -552,12 +579,23 @@ impl World {
     /// Avec la carte [`MapKind::Random`], le type est tiré de la même graine
     /// que la carte (voir [`MapKind::pick`]).
     pub fn duel(seed: u64, cfg: &Config) -> Self {
+        Self::duel_after(seed, cfg, None)
+    }
+
+    /// Comme [`World::duel`], en sachant le type de carte de la manche
+    /// d'avant : en carte aléatoire, la nouvelle est d'un autre type. La
+    /// carte tirée apporte alors ses réglages (vent, roche, obstacles, voir
+    /// [`MapKind::preset`]).
+    pub fn duel_after(seed: u64, cfg: &Config, previous: Option<MapKind>) -> Self {
         let map_seed = cfg.map_seed.unwrap_or(seed);
         if cfg.map == MapKind::Random {
-            let picked = Config {
-                map: MapKind::Random.pick(map_seed, None),
+            let mut picked = Config {
+                map: MapKind::Random.pick(map_seed, previous),
                 ..cfg.clone()
             };
+            for &m in picked.map.preset() {
+                m.apply_to_map(&mut picked);
+            }
             return Self::duel(seed, &picked);
         }
         if let Some(layout) = bodies::layout(map_seed, cfg) {
@@ -683,11 +721,13 @@ impl World {
             pending_teleport: vec![None; n],
             tick: 0,
             wind: 0.0,
+            wind_max: 0.0,
             rock_zones: Vec::new(),
             obstacles: Vec::new(),
             balloons: Vec::new(),
             arrow_kind: None,
             volleys: Vec::new(),
+            spread: 1,
             bodies: Vec::new(),
             gravity: Gravity::Down,
             bounds: None,
@@ -709,6 +749,7 @@ impl World {
         let down = self.gravity == Gravity::Down;
         let ground = self.bodies.is_empty();
         if cfg.wind_max > 0.0 && down {
+            self.wind_max = cfg.wind_max;
             self.wind = draw_wind(&mut Rng::new(self.seed ^ 0x57_1D_57_1D), cfg.wind_max);
         }
         let mut rng = Rng::new(map_seed ^ 0x0B57_AC1E);
@@ -737,11 +778,12 @@ impl World {
     /// Début du tour `turn` (après le premier) : nouveau vent s'il y en a, et
     /// les ballons percés repoussent.
     pub fn new_turn(&mut self, turn: u32, cfg: &Config) {
+        self.spread = crescendo_spread(turn, cfg);
         let salt = u64::from(turn).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        if cfg.wind_max > 0.0 && self.gravity == Gravity::Down {
+        if self.wind_max > 0.0 {
             self.wind = draw_wind(
                 &mut Rng::new(self.seed ^ 0x57_1D_57_1D ^ salt),
-                cfg.wind_max,
+                self.wind_max,
             );
         }
         let mut rng = Rng::new(self.seed ^ 0xBA11_0075 ^ salt);
@@ -917,18 +959,26 @@ impl World {
         i
     }
 
-    /// Tire une flèche du pouvoir `kind`. Une flèche shotgun part en gerbe :
-    /// on renvoie alors l'indice de celle du milieu.
+    /// Tire une flèche du pouvoir `kind`, ou une gerbe en cône : la flèche
+    /// shotgun part à [`SHOTGUN_PELLETS`], et le crescendo ajoute
+    /// `spread - 1` flèches. On renvoie alors l'indice de celle du milieu.
     fn fire_kind(&mut self, owner: usize, shot: Shot, kind: ArrowKind, cfg: &Config) -> usize {
-        if kind != ArrowKind::Shotgun {
+        let extra = self.spread.max(1) as usize - 1;
+        let count = if kind == ArrowKind::Shotgun {
+            SHOTGUN_PELLETS + extra
+        } else {
+            1 + extra
+        };
+        if count == 1 {
             return self.fire_one(owner, shot, kind, cfg);
         }
-        let mid = (SHOTGUN_PELLETS - 1) as f32 / 2.0;
+        let mid = (count - 1) as f32 / 2.0;
         let mut center = 0;
-        for k in 0..SHOTGUN_PELLETS {
+        for k in 0..count {
             let angle = shot.angle + (k as f32 - mid) * SHOTGUN_SPREAD;
             let i = self.fire_one(owner, Shot { angle, ..shot }, kind, cfg);
-            if k == SHOTGUN_PELLETS / 2 {
+            self.arrows[i].pellet = true;
+            if k == count / 2 {
                 center = i;
             }
         }
@@ -965,6 +1015,7 @@ impl World {
             bounces: 0,
             spin: 0.0,
             age: 0,
+            pellet: false,
             pull: if kind == ArrowKind::Boomerang {
                 // L'horizontale de l'archer (perpendiculaire à sa tête), dans
                 // le sens opposé au tir.
@@ -1083,6 +1134,8 @@ impl World {
             self.bodies
                 .iter()
                 .filter_map(|b| b.stand(p))
+                // Pas sous une montagne de la grosse planète.
+                .filter(|&(q, u)| self.bodies.iter().all(|b| !b.contains(q + u * 0.3)))
                 .min_by(|x, y| (p - x.0).length().total_cmp(&(p - y.0).length()))
         };
         let free = |pos: Vec2| {
@@ -1255,10 +1308,7 @@ impl World {
                 }
                 // Les flèches d'une même gerbe partent du même point : elles
                 // ne se percutent pas entre elles.
-                if a.kind == ArrowKind::Shotgun
-                    && b.kind == ArrowKind::Shotgun
-                    && a.owner == b.owner
-                {
+                if a.pellet && b.pellet && a.owner == b.owner {
                     continue;
                 }
                 let (Some(ma), Some(mb)) = (moves[i], moves[j]) else {
@@ -1853,11 +1903,13 @@ impl World {
         true
     }
 
-    /// Explosion d'une flèche : pas de dégâts de zone, mais un souffle qui
-    /// repousse les archers proches (le tireur aussi : il peut s'en servir
-    /// pour se déplacer) et les flèches autour. La poussée diminue jusqu'à
-    /// zéro au bord du souffle. Un archer touché directement perd son PV
-    /// comme avec une flèche normale, et il est repoussé dans le sens du tir.
+    /// Explosion d'une flèche, en deux temps. D'abord le feu : tout archer à
+    /// moins de `FIRE_RADIUS` perd un PV (le tireur aussi). Puis le souffle,
+    /// plus large : il repousse les archers proches (le tireur aussi : il peut
+    /// s'en servir pour se déplacer) et les flèches autour, de moins en moins
+    /// fort jusqu'au bord. Un archer touché directement perd son PV comme
+    /// avec une flèche normale (le feu ne s'y ajoute pas), et il est repoussé
+    /// dans le sens du tir.
     #[allow(clippy::too_many_arguments)]
     fn explode(
         &mut self,
@@ -1870,6 +1922,19 @@ impl World {
         kicks: &mut Vec<(usize, Vec2)>,
     ) {
         events.push(Event::Explosion { arrow, at });
+        // Premier temps : le feu, avant que le souffle ne déplace qui que ce soit.
+        for k in 0..self.archers.len() {
+            let archer = self.archers[k];
+            if !archer.is_alive() || Some(k) == direct {
+                continue;
+            }
+            if archer.hitbox(cfg).distance(at) <= FIRE_RADIUS {
+                let dmg = &mut self.pending_damage[k];
+                *dmg = dmg.saturating_add(1);
+                events.push(Event::Burned { archer: k, at });
+            }
+        }
+        // Second temps : le souffle.
         for k in 0..self.archers.len() {
             let archer = self.archers[k];
             if !archer.is_alive() {
@@ -2394,6 +2459,7 @@ mod tests {
             bounces: 0,
             spin: 0.0,
             age: 0,
+            pellet: false,
             pull: Vec2::ZERO,
         });
         // Tir tendu : la flèche passe vers 1 m de haut à x = 10 m.

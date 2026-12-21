@@ -166,9 +166,10 @@ async fn connection(socket: WebSocket, state: AppState) {
             (
                 Some((room, player)),
                 msg @ (ClientMsg::Shot { .. }
-                | ClientMsg::Rematch
                 | ClientMsg::BackToRoom
+                | ClientMsg::SetMode { .. }
                 | ClientMsg::SetMechanic { .. }
+                | ClientMsg::SetCharacter { .. }
                 | ClientMsg::SetMap { .. }
                 | ClientMsg::NewMap
                 | ClientMsg::SetName { .. }

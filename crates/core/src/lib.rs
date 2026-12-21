@@ -8,10 +8,12 @@
 
 mod ai;
 mod bodies;
+mod characters;
 mod config;
 mod game;
 mod geom;
 mod maps;
+mod modes;
 mod rng;
 mod rules;
 mod terrain;
@@ -19,16 +21,18 @@ mod world;
 
 pub use ai::{best_shot, Ai};
 pub use bodies::{Body, Gravity, Shape};
+pub use characters::Character;
 pub use config::Config;
 pub use config::MAX_PLAYERS;
 pub use game::{Match, Phase};
 pub use geom::{Aabb, Obb, Vec2};
 pub use maps::{MapKind, CUBE_HEIGHT, CUBE_WALL};
+pub use modes::{GameMode, Settings};
 pub use rng::Rng;
-pub use rules::{Category, Mechanic, Rules};
+pub use rules::{Mechanic, Rules};
 pub use terrain::Terrain;
 pub use world::{
-    min_archer_gap, Archer, Arrow, ArrowKind, ArrowState, Balloon, BowPose, Event, Material,
-    Obstacle, ObstacleLook, Shot, Side, Target, TurnResult, Volley, World, EXPLOSION_RADIUS,
-    SHOTGUN_PELLETS,
+    crescendo_spread, min_archer_gap, Archer, Arrow, ArrowKind, ArrowState, Balloon, BowPose,
+    Event, Material, Obstacle, ObstacleLook, Shot, Side, Target, TurnResult, Volley, World,
+    EXPLOSION_RADIUS, FIRE_RADIUS, SHOTGUN_PELLETS,
 };

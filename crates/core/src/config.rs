@@ -85,6 +85,12 @@ pub struct Config {
     pub arrows_per_turn: u32,
     /// Écart entre deux flèches d'une même rafale (s).
     pub volley_delay: f32,
+    /// Crescendo : tous les `crescendo_every` tirs de la manche, chaque tir
+    /// part avec une flèche de plus, en gerbe (voir `World::spread`), jusqu'à
+    /// `crescendo_max`. 0 = pas de crescendo.
+    pub crescendo_every: u32,
+    /// Flèches par tir au plus avec le crescendo.
+    pub crescendo_max: u32,
 
     /// Zones de roche par manche : les flèches y rebondissent au lieu de se planter.
     pub rock_zones: u32,
@@ -140,6 +146,8 @@ impl Default for Config {
             players: 2,
             arrows_per_turn: 1,
             volley_delay: 0.3,
+            crescendo_every: 0,
+            crescendo_max: 8,
 
             rock_zones: 0,
             obstacles: 0,

@@ -1,9 +1,8 @@
 //! Dessin du monde, en formes simples. Unités : mètres.
 
-use crate::i18n::tr;
 use ballistic_core::{
-    Aabb, Archer, Arrow, ArrowKind, ArrowState, Config, ObstacleLook, Shape, Shot, Side, Vec2 as V,
-    World,
+    Aabb, Archer, Arrow, ArrowKind, ArrowState, Character, Config, ObstacleLook, Shape, Shot, Side,
+    Vec2 as V, World,
 };
 use macroquad::prelude::*;
 
@@ -19,6 +18,11 @@ const ROCK: Color = Color::new(0.45, 0.45, 0.47, 1.0);
 const WOOD: Color = Color::new(0.45, 0.33, 0.22, 1.0);
 const LEAVES: Color = Color::new(0.35, 0.55, 0.30, 1.0);
 const BALLOON: Color = Color::new(0.95, 0.75, 0.15, 1.0);
+/// Couvre-chefs des personnages (opaques).
+const RANGER: Color = Color::new(0.20, 0.45, 0.20, 1.0);
+const STEEL: Color = Color::new(0.62, 0.64, 0.68, 1.0);
+const HORN: Color = Color::new(0.93, 0.89, 0.76, 1.0);
+const WIZARD: Color = Color::new(0.36, 0.22, 0.58, 1.0);
 /// Roche du plafond de la grotte.
 const CAVE: Color = Color::new(0.50, 0.48, 0.45, 1.0);
 /// Hors de la boîte de la carte Boucle : le fond, assombri (opaque).
@@ -211,6 +215,15 @@ fn bodies(world: &World, px: f32) {
                     draw_triangle(pts[0], pts[i], pts[i + 1], GROUND);
                 }
                 for i in 0..pts.len() {
+                    // Base d'une montagne enfoncée dans la planète : pas de trait.
+                    let mid = (points[i] + points[(i + 1) % points.len()]) * 0.5;
+                    let buried = world
+                        .bodies
+                        .iter()
+                        .any(|b| matches!(b.shape, Shape::Disc { .. }) && b.contains(mid));
+                    if buried {
+                        continue;
+                    }
                     let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
                     draw_line(a.x, a.y, b.x, b.y, line, INK);
                     draw_circle(a.x, a.y, line / 2.0, INK);
@@ -446,6 +459,36 @@ fn draw_arrow_scaled(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32, k: f32) {
     }
 }
 
+/// Flèches par tir (crescendo) : `count` petites flèches debout, côte à
+/// côte, à partir de `top_left` (coordonnées écran), hautes de `height`,
+/// l'empennage dans la couleur du pouvoir `kind` (toujours dessinées en
+/// flèche, même boomerang, pour rester lisibles). Renvoie la largeur occupée.
+pub fn arrow_count(count: u32, kind: ArrowKind, top_left: Vec2, height: f32) -> f32 {
+    let step = height * 0.45;
+    let fletch = kind_color(kind);
+    for i in 0..count {
+        let x = top_left.x + height * 0.2 + i as f32 * step;
+        let (tip, tail) = (vec2(x, top_left.y), vec2(x, top_left.y + height));
+        draw_line(x, tip.y + 2.0, x, tail.y, 2.5, INK);
+        let head = height * 0.26;
+        draw_triangle(
+            tip,
+            vec2(x - height * 0.13, tip.y + head),
+            vec2(x + height * 0.13, tip.y + head),
+            INK,
+        );
+        // Empennage : deux paires de plumes rabattues vers l'arrière.
+        for back in [0.32, 0.16] {
+            let y0 = tail.y - height * back;
+            for s in [-1.0, 1.0] {
+                let end = vec2(x + s * height * 0.15, y0 + height * 0.14);
+                draw_line(x, y0, end.x, end.y, 3.0, fletch);
+            }
+        }
+    }
+    height * 0.4 + count.saturating_sub(1) as f32 * step
+}
+
 /// Petit dessin d'une flèche spéciale, en coordonnées écran, centré sur
 /// `center` dans une case d'environ `size` × `size` pixels : la flèche telle
 /// qu'elle apparaît en jeu, plus ce qu'elle fait (rebond, gerbe, souffle…).
@@ -647,6 +690,70 @@ pub fn archer_with(
     }
 }
 
+/// Couvre-chef du personnage, sur la tête d'un archer dessiné par [`archer`].
+pub fn archer_hat(archer: &Archer, cfg: &Config, character: Character, px: f32) {
+    let up = v(archer.up);
+    let h = cfg.archer_height;
+    let head = v(archer.pos) + up * (h * 0.9);
+    let right = vec2(up.y, -up.x);
+    let front = match archer.side {
+        Side::Left => right,
+        Side::Right => -right,
+    };
+    hat(character, head, up, front, h * 0.09, LINE.max(px * 2.0));
+}
+
+/// Couvre-chef d'un personnage sur une tête de centre `head` et de rayon
+/// `r`, debout le long de `up` et tourné vers `front` (la plume et la
+/// pointe partent derrière). Marche dans le monde (y vers le haut) comme à
+/// l'écran (`up` = (0, -1)).
+pub fn hat(character: Character, head: Vec2, up: Vec2, front: Vec2, r: f32, line: f32) {
+    let at = |u: f32, f: f32| head + up * (r * u) + front * (r * f);
+    let tri = |a: Vec2, b: Vec2, c: Vec2, color: Color| draw_triangle(a, b, c, color);
+    match character {
+        Character::Archer => {}
+        Character::Ranger => {
+            // Chapeau pointu vert, pointe vers l'arrière, plume rouge.
+            tri(at(0.4, -1.3), at(0.4, 1.3), at(1.9, -1.6), RANGER);
+            draw_line(
+                at(0.4, -1.5).x,
+                at(0.4, -1.5).y,
+                at(0.4, 1.5).x,
+                at(0.4, 1.5).y,
+                line,
+                RANGER,
+            );
+            let (a, b) = (at(0.8, -0.2), at(2.3, -0.9));
+            draw_line(a.x, a.y, b.x, b.y, line, ACCENT);
+        }
+        Character::Knight => {
+            // Casque gris fermé, fente noire devant.
+            let c = at(0.1, 0.0);
+            draw_circle(c.x, c.y, r * 1.25, STEEL);
+            let (a, b) = (at(0.15, 0.1), at(0.15, 1.2));
+            draw_line(a.x, a.y, b.x, b.y, line, INK);
+            let (a, b) = (at(1.2, 0.0), at(2.0, -0.6));
+            draw_line(a.x, a.y, b.x, b.y, line * 1.6, ACCENT);
+        }
+        Character::Viking => {
+            // Calotte grise et deux cornes claires.
+            tri(at(0.3, -1.2), at(0.3, 1.2), at(1.3, 0.0), STEEL);
+            draw_circle(at(0.5, 0.0).x, at(0.5, 0.0).y, r * 0.75, STEEL);
+            for f in [-1.0, 1.0] {
+                tri(at(0.5, 0.8 * f), at(0.9, 0.8 * f), at(1.9, 1.7 * f), HORN);
+            }
+        }
+        Character::Wizard => {
+            // Grand chapeau pointu violet à large bord.
+            tri(at(0.45, -1.1), at(0.45, 1.1), at(3.3, -0.5), WIZARD);
+            let (a, b) = (at(0.45, -1.8), at(0.45, 1.8));
+            draw_line(a.x, a.y, b.x, b.y, line * 1.5, WIZARD);
+            let s = at(1.6, 0.05);
+            draw_circle(s.x, s.y, r * 0.22, BALLOON);
+        }
+    }
+}
+
 /// Points de vie : une pastille par PV au-dessus de la tête.
 pub fn hp_pips(archer: &Archer, cfg: &Config, px: f32) {
     let r = (0.12_f32).max(px * 4.0);
@@ -713,13 +820,17 @@ pub fn impact(at: V, color: Color, t: f32, px: f32) {
     draw_circle_lines(at.x, at.y, r, (px * 2.5).max(LINE), color);
 }
 
-/// Explosion : une onde de choc qui s'élargit jusqu'au bord du souffle et
-/// s'efface. Couleurs opaques mélangées au fond à la main (la transparence
-/// laisse voir le blanc de la page à travers le canevas).
-pub fn explosion(at: V, radius: f32, t: f32, px: f32) {
+/// Explosion en deux temps, `t` de 0 à 1. D'abord le feu : un disque rouge
+/// orangé de `fire` (la zone qui blesse) qui jaillit puis s'éteint. Puis le
+/// souffle : une onde bleu gris qui part du bord du feu jusqu'à `blast` (la
+/// zone qui repousse), avec le cercle de sa portée qui s'efface. Couleurs
+/// opaques mélangées au fond à la main (la transparence laisse voir le blanc
+/// de la page à travers le canevas).
+pub fn explosion(at: V, fire: f32, blast: f32, t: f32, px: f32) {
     let t = t.clamp(0.0, 1.0);
-    let c = kind_color(ArrowKind::Explosive);
-    let fade = |k: f32| {
+    // Mélange de `c` avec le blanc du fond : k = 1 couleur pleine, 0 fond.
+    let mix = |c: Color, k: f32| {
+        let k = k.clamp(0.0, 1.0);
         Color::new(
             1.0 - (1.0 - c.r) * k,
             1.0 - (1.0 - c.g) * k,
@@ -727,60 +838,37 @@ pub fn explosion(at: V, radius: f32, t: f32, px: f32) {
             1.0,
         )
     };
-    let r = radius * (0.25 + 0.75 * t.sqrt());
-    let thick = (0.35 * (1.0 - t)).max(px * 2.0);
-    draw_circle_lines(at.x, at.y, r, thick, fade(1.0 - t));
-    if t < 0.3 {
-        draw_circle(at.x, at.y, radius * 0.3 * (1.0 - t / 0.3), fade(1.0));
+    let smoke = Color::new(0.40, 0.50, 0.66, 1.0);
+    let flame = Color::new(0.92, 0.22, 0.04, 1.0);
+    let core = Color::new(1.0, 0.72, 0.10, 1.0);
+    // Second temps, dessiné dessous : le souffle (de t = 0,15 à la fin).
+    let u = ((t - 0.15) / 0.85).clamp(0.0, 1.0);
+    if t >= 0.15 {
+        let k = 1.0 - u;
+        // Portée du souffle : un cercle fin qui s'efface.
+        draw_circle_lines(
+            at.x,
+            at.y,
+            blast,
+            (px * 2.0).max(0.04),
+            mix(smoke, 0.55 * k),
+        );
+        // L'onde qui part du bord du feu.
+        let ease = 1.0 - (1.0 - u) * (1.0 - u);
+        let r = fire + (blast - fire) * ease;
+        let thick = (0.45 * k).max(px * 2.0);
+        draw_circle_lines(at.x, at.y, r, thick, mix(smoke, k));
     }
-}
-
-/// Case à cocher avec un titre et une ligne d'explication, en coordonnées
-/// écran. Renvoie vrai si elle est cliquée.
-pub fn toggle(label: &str, detail: &str, on: bool, center: Vec2, width: f32) -> bool {
-    let h = 58.0;
-    let rect = Rect::new(center.x - width / 2.0, center.y - h / 2.0, width, h);
-    let hover = rect.contains(Vec2::from(mouse_position()));
-    let alpha = if hover { 1.0 } else { 0.75 };
-    draw_rectangle(
-        rect.x,
-        rect.y,
-        rect.w,
-        rect.h,
-        Color::new(1.0, 1.0, 1.0, alpha),
-    );
-    draw_rectangle_lines(
-        rect.x,
-        rect.y,
-        rect.w,
-        rect.h,
-        2.0,
-        if on { ACCENT } else { INK },
-    );
-
-    let size = 26.0;
-    let (bx, by) = (rect.x + 16.0, center.y - size / 2.0);
-    draw_rectangle_lines(bx, by, size, size, 2.0, INK);
-    if on {
-        draw_rectangle(bx + 5.0, by + 5.0, size - 10.0, size - 10.0, ACCENT);
+    // Premier temps : le feu (de 0 à 0,55), au-dessus.
+    let f = t / 0.55;
+    if f < 1.0 {
+        let grow = (f / 0.2).min(1.0);
+        let k = if f < 0.4 { 1.0 } else { 1.0 - (f - 0.4) / 0.6 };
+        let r = fire * (0.5 + 0.5 * grow);
+        draw_circle(at.x, at.y, r, mix(flame, 0.85 * k));
+        draw_circle(at.x, at.y, r * 0.55, mix(core, k));
+        draw_circle_lines(at.x, at.y, r, (px * 2.5).max(0.06), mix(flame, k));
     }
-    let tx = bx + size + 16.0;
-    text(label, tx, center.y - 4.0, 24.0, INK);
-    text(detail, tx, center.y + 19.0, 17.0, QUIET);
-    let state = if on {
-        tr("OUI", "ON")
-    } else {
-        tr("NON", "OFF")
-    };
-    let m = measure(state, 22.0);
-    text(
-        state,
-        rect.x + rect.w - m.width - 16.0,
-        center.y + 7.0,
-        22.0,
-        if on { ACCENT } else { QUIET },
-    );
-    hover && is_mouse_button_pressed(MouseButton::Left)
 }
 
 /// Trajectoire prévue pendant la visée : des points espacés.

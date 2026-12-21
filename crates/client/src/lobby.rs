@@ -1,13 +1,13 @@
 //! Écrans avant un duel en ligne : choisir son pseudo, créer un salon ou en
-//! rejoindre un avec son code, puis choisir ensemble la carte et les
-//! mécaniques du match.
+//! rejoindre un avec son code, puis choisir ensemble la carte et le mode de
+//! jeu, et chacun son personnage.
 
 use crate::i18n::tr;
 use crate::mobile;
 use crate::net::{Net, NetState};
-use crate::picker::{Action, Picker};
+use crate::picker::{remembered_character, Action, Picker};
 use crate::render;
-use ballistic_core::{MapKind, Rules, MAX_PLAYERS};
+use ballistic_core::{Character, Settings, MAX_PLAYERS};
 use ballistic_proto::{clean_name, name_char_ok, ClientMsg, ServerMsg, NAME_MAX};
 use macroquad::prelude::*;
 
@@ -31,17 +31,19 @@ enum Stage {
     },
 }
 
-/// Réglages d'un salon, depuis les identifiants reçus du serveur (une carte
-/// inconnue donne la carte par défaut).
-pub fn rules_of(mechanics: &[String], map: &str, map_seed: Option<u64>) -> Rules {
-    Rules::from_ids(mechanics)
-        .with_map(MapKind::from_id(map).unwrap_or_default())
-        .with_map_seed(map_seed)
+/// Personnages, depuis les identifiants reçus du serveur (un inconnu donne
+/// le personnage par défaut).
+pub fn characters_of(ids: &[String]) -> Vec<Character> {
+    ids.iter()
+        .map(|id| Character::from_id(id).unwrap_or_default())
+        .collect()
 }
 
 /// État du salon, tel que le serveur l'envoie.
 struct RoomState {
-    rules: Rules,
+    settings: Settings,
+    /// Personnages, dans l'ordre des joueurs présents.
+    characters: Vec<Character>,
     players: u8,
     /// Qui est prêt, dans l'ordre des joueurs présents.
     ready: Vec<bool>,
@@ -61,9 +63,11 @@ pub enum LobbyOutcome {
         seed: u64,
         you: usize,
         players: usize,
-        rules: Rules,
+        settings: Settings,
         /// Pseudos des archers, de gauche à droite.
         names: Vec<String>,
+        /// Personnages des archers, de gauche à droite.
+        characters: Vec<Character>,
         rest: Vec<ServerMsg>,
         /// Code du salon, pour y revenir après le match.
         code: Option<String>,
@@ -199,6 +203,9 @@ impl Lobby {
                     net.send(&ClientMsg::SetName {
                         name: self.name.clone(),
                     });
+                    net.send(&ClientMsg::SetCharacter {
+                        id: remembered_character().id().to_string(),
+                    });
                     let code = match first {
                         ClientMsg::Join { code } => Some(code.clone()),
                         _ => None,
@@ -243,15 +250,18 @@ impl Lobby {
                         ServerMsg::Created { code: c } => *code = Some(c),
                         ServerMsg::Room {
                             mechanics,
+                            mode: _,
                             players,
                             ready,
                             you,
                             map,
                             names,
                             map_seed,
+                            characters,
                         } => {
                             *room = Some(RoomState {
-                                rules: rules_of(&mechanics, &map, map_seed),
+                                settings: Settings::from_ids(&map, &mechanics, map_seed),
+                                characters: characters_of(&characters),
                                 players,
                                 ready,
                                 you,
@@ -262,10 +272,12 @@ impl Lobby {
                             seed,
                             you,
                             mechanics,
+                            mode: _,
                             players,
                             map,
                             names,
                             map_seed,
+                            characters,
                         } => {
                             let Stage::Waiting { net, code, .. } =
                                 std::mem::replace(&mut self.stage, Stage::Choose)
@@ -278,8 +290,9 @@ impl Lobby {
                                 seed,
                                 you,
                                 players,
-                                rules: rules_of(&mechanics, &map, map_seed),
+                                settings: Settings::from_ids(&map, &mechanics, map_seed),
                                 names,
+                                characters: characters_of(&characters),
                                 rest: messages.collect(),
                             };
                         }
@@ -295,13 +308,17 @@ impl Lobby {
         LobbyOutcome::Continue
     }
 
-    /// Réglages et nombre de joueurs du salon, pour le décor (dans un salon
-    /// seulement) : la carte choisie, avec ses obstacles.
-    pub fn shown_map(&self) -> Option<(Rules, usize)> {
+    /// Réglages, nombre de joueurs et personnages du salon, pour le décor
+    /// (dans un salon seulement) : la carte choisie, avec ses obstacles.
+    pub fn shown_map(&self) -> Option<(Settings, usize, Vec<Character>)> {
         match &self.stage {
             Stage::Waiting {
                 room: Some(room), ..
-            } => Some((room.rules, room.players as usize)),
+            } => Some((
+                room.settings,
+                room.players as usize,
+                room.characters.clone(),
+            )),
             _ => None,
         }
     }
@@ -438,8 +455,8 @@ impl Lobby {
     }
 }
 
-/// Le salon : code à partager, joueurs, les sélecteurs (carte, options,
-/// flèches spéciales) et le bouton « prêt ».
+/// Le salon : code à partager, joueurs, les sélecteurs (carte, mode,
+/// personnage) et le bouton « prêt ».
 ///
 /// Les choix partent au serveur, qui renvoie le nouvel état à tous les
 /// joueurs : l'affichage suit toujours ce que le serveur a retenu.
@@ -488,15 +505,28 @@ fn draw_room(
         (false, true) => &[tr("Annuler", "Cancel")],
         (false, false) => &[tr("Pret !", "Ready!")],
     };
-    let (action, bottom) = picker.draw(&room.rules, top + 62.0, buttons);
+    let me = room.characters.get(room.you).copied().unwrap_or_default();
+    let (action, bottom) = picker.draw(
+        &room.settings,
+        me,
+        render::player_color(room.you),
+        top + 62.0,
+        buttons,
+    );
     match action {
         Some(Action::Map(map)) => net.send(&ClientMsg::SetMap {
             id: map.id().to_string(),
         }),
         Some(Action::NewMap) => net.send(&ClientMsg::NewMap),
-        Some(Action::Toggle(m)) => net.send(&ClientMsg::SetMechanic {
+        Some(Action::Mode(mode)) => net.send(&ClientMsg::SetMode {
+            id: mode.id().to_string(),
+        }),
+        Some(Action::Modifier(m, on)) => net.send(&ClientMsg::SetMechanic {
             id: m.id().to_string(),
-            on: !room.rules.is_on(m),
+            on,
+        }),
+        Some(Action::Character(c)) => net.send(&ClientMsg::SetCharacter {
+            id: c.id().to_string(),
         }),
         Some(Action::Button(_)) => net.send(&ClientMsg::Ready { ready: !mine }),
         None => {}
@@ -554,8 +584,8 @@ fn draw_room(
         render::centered_text(&status, y, 22.0, render::QUIET);
     }
     hint(mobile::pick(
-        tr("Un changement annule les \"pret\"", "A change cancels \"ready\""),
-        tr("Fleches : se deplacer    Entree : choisir    Un changement annule les \"pret\"    Echap : quitter", "Arrow keys: move    Enter: select    A change cancels \"ready\"    Esc: leave"),
+        tr("Changer carte ou mode annule les \"pret\"", "Changing map or mode cancels \"ready\""),
+        tr("Fleches : se deplacer    Entree : choisir    Changer carte ou mode annule les \"pret\"    Echap : quitter", "Arrow keys: move    Enter: select    Changing map or mode cancels \"ready\"    Esc: leave"),
     ));
     mobile::draw_back(tr("Quitter", "Leave"));
 }

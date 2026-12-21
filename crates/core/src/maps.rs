@@ -112,6 +112,25 @@ impl MapKind {
         }
     }
 
+    /// Réglages propres à la carte : ils viennent avec elle dans le salon.
+    /// En carte aléatoire, ceux de la carte tirée, à chaque manche.
+    pub fn preset(self) -> &'static [crate::Mechanic] {
+        use crate::Mechanic::*;
+        match self {
+            MapKind::Hills => &[Wind, Obstacles, RockBounce],
+            MapKind::Mountain => &[Wind],
+            MapKind::Cave => &[Obstacles],
+            // Les parois rebondissent déjà ; sur les cartes sans sol ni
+            // gravité vers le bas, ni vent, ni roche, ni obstacles.
+            MapKind::Cube
+            | MapKind::Planets
+            | MapKind::BigPlanet
+            | MapKind::Islands
+            | MapKind::Loop
+            | MapKind::Random => &[],
+        }
+    }
+
     /// Le type joué pour une manche de graine `seed` : lui-même, ou pour
     /// [`MapKind::Random`] un type tiré au sort, autre que `previous` (le
     /// type de la manche d'avant). Même graine, même type : le serveur et

@@ -11,10 +11,11 @@ use crate::i18n::{tr, tr_fr};
 use crate::mobile;
 use crate::net::{Net, NetState};
 use crate::render;
+use crate::victory;
 use crate::view::View;
 use ballistic_core::{
-    Ai, ArrowKind, ArrowState, Config, Event, MapKind, Match, Phase as MatchPhase, Rules, Shot,
-    Vec2 as V, EXPLOSION_RADIUS,
+    Ai, ArrowKind, ArrowState, Character, Config, Event, MapKind, Match, Phase as MatchPhase,
+    Settings, Shot, Vec2 as V, EXPLOSION_RADIUS, FIRE_RADIUS,
 };
 use ballistic_proto::{timing, ClientMsg, ServerMsg};
 use macroquad::prelude::*;
@@ -25,7 +26,7 @@ const FLASH_DURATION: f32 = 0.6;
 /// Durée de l'animation d'apparition d'un marqueur d'impact (s).
 const IMPACT_GROW: f32 = 0.25;
 /// Durée de l'animation d'une explosion (s).
-const EXPLOSION_TIME: f32 = 0.6;
+const EXPLOSION_TIME: f32 = 0.9;
 /// Durée de la glissade d'un archer soufflé (s).
 const SLIDE_TIME: f32 = 0.35;
 /// En ligne : un tour ouvert par le serveur depuis plus longtemps que ça (s)
@@ -57,6 +58,11 @@ enum Phase {
         remaining: f32,
     },
     Over,
+    /// Écran de victoire, après le clic sur la fin de match : tout le monde
+    /// fête le gagnant. `age` : temps depuis l'ouverture (s).
+    Victory {
+        age: f32,
+    },
     /// En ligne : l'adversaire est parti ou la connexion est perdue.
     Gone {
         message: &'static str,
@@ -67,7 +73,6 @@ enum Phase {
 pub enum Outcome {
     Continue,
     BackToMenu,
-    Restart,
     /// En ligne : retour au salon pour changer les réglages (match fini,
     /// menu pause ou départ d'un joueur). `rest` : messages déjà reçus, à
     /// commencer par l'état du salon ; `notice` : à afficher dans le salon.
@@ -77,7 +82,7 @@ pub enum Outcome {
         rest: Vec<ServerMsg>,
         notice: Option<String>,
     },
-    /// Contre l'IA (mode développeur) : retour au choix des réglages.
+    /// Contre l'IA : retour au salon local (choix des réglages).
     Settings,
 }
 
@@ -87,8 +92,8 @@ enum Opponent {
         ai: Ai,
         /// Tir de l'IA pour le tour en cours, choisi au début de la préparation.
         shot: Option<Shot>,
-        /// Mécaniques de la partie (salon local du mode développeur).
-        rules: Rules,
+        /// Réglages de la partie (salon local).
+        rules: Settings,
     },
     Online(Box<Online>),
 }
@@ -101,10 +106,8 @@ struct Online {
     prep_left: f32,
     /// Les adversaires qui ont tiré ce tour-ci.
     opponent_ready: Vec<bool>,
-    /// Revanche demandée.
-    rematch_sent: bool,
-    /// Mécaniques du match, choisies dans le salon (gardées pour la revanche).
-    rules: Rules,
+    /// Réglages du match, choisis dans le salon.
+    rules: Settings,
     /// Pseudos des archers, de gauche à droite (vide avec un vieux serveur).
     names: Vec<String>,
     /// Code du salon, pour y revenir entre deux matchs.
@@ -144,6 +147,11 @@ pub struct Duel {
     menu: bool,
     /// En ligne : retour au salon demandé depuis le menu, en attente du serveur.
     room_asked: bool,
+    /// Personnage de chaque archer.
+    characters: Vec<Character>,
+    /// Match fini : on a cliqué pour revenir au salon (en ligne, on attend
+    /// que le serveur y soit repassé).
+    leaving: bool,
 }
 
 /// Résumé d'un tour, affiché pendant la pause qui suit.
@@ -169,18 +177,20 @@ struct Recap {
 }
 
 impl Duel {
-    /// Partie contre l'IA avec ces mécaniques : le joueur est à gauche.
-    pub fn vs_ai(seed: u64, rules: Rules, view: View) -> Self {
+    /// Partie contre l'IA avec ces réglages : le joueur est à gauche, avec
+    /// son personnage `me` ; l'IA en prend un autre.
+    pub fn vs_ai(seed: u64, rules: Settings, me: Character, view: View) -> Self {
         let opponent = Opponent::Ai {
             ai: Ai::new(seed ^ 0x5EED),
             shot: None,
             rules,
         };
-        Self::new(seed, 0, opponent, rules.config(), view)
+        let ai = Character::ALL[(me.index() + 1) % Character::ALL.len()];
+        Self::new(seed, 0, opponent, rules.config_for(2), vec![me, ai], view)
     }
 
-    /// Mécaniques de la partie, pour rejouer contre l'IA avec les mêmes.
-    pub fn rules(&self) -> Rules {
+    /// Réglages de la partie, pour revenir au salon local avec les mêmes.
+    pub fn rules(&self) -> Settings {
         match &self.opponent {
             Opponent::Ai { rules, .. } => *rules,
             Opponent::Online(o) => o.rules,
@@ -258,8 +268,9 @@ impl Duel {
         seed: u64,
         you: usize,
         players: usize,
-        rules: Rules,
+        rules: Settings,
         names: Vec<String>,
+        characters: Vec<Character>,
         inbox: Vec<ServerMsg>,
         code: Option<String>,
         view: View,
@@ -271,16 +282,22 @@ impl Duel {
             inbox: inbox.into_iter().map(|m| (now, m)).collect(),
             prep_left: 0.0,
             opponent_ready: vec![false; cfg.players],
-            rematch_sent: false,
             rules,
             names,
             code,
         }));
         let me = you.min(cfg.players - 1);
-        Self::new(seed, me, opponent, cfg, view)
+        Self::new(seed, me, opponent, cfg, characters, view)
     }
 
-    fn new(seed: u64, me: usize, opponent: Opponent, cfg: Config, view: View) -> Self {
+    fn new(
+        seed: u64,
+        me: usize,
+        opponent: Opponent,
+        cfg: Config,
+        characters: Vec<Character>,
+        view: View,
+    ) -> Self {
         let game = Match::new(seed, &cfg);
         let flight = Flight::new(game.world.clone());
         let n = game.players();
@@ -305,6 +322,8 @@ impl Duel {
             prev_power: None,
             menu: false,
             room_asked: false,
+            characters,
+            leaving: false,
         };
         duel.them = duel.nearest_opponent();
         duel
@@ -417,9 +436,23 @@ impl Duel {
                     self.phase = Phase::Banner { remaining };
                 }
             }
+            // Match fini : un clic ouvre l'écran de victoire.
             Phase::Over => {
-                if let Some(outcome) = self.wait_rematch() {
-                    return outcome;
+                if click {
+                    self.phase = Phase::Victory { age: 0.0 };
+                }
+            }
+            // Écran de victoire : un clic ramène au salon (en ligne, dès que
+            // le serveur y est repassé, voir `room_returned`).
+            Phase::Victory { age } => {
+                self.phase = Phase::Victory {
+                    age: age + frame_dt,
+                };
+                if click {
+                    if !self.is_online() {
+                        return Outcome::Settings;
+                    }
+                    self.leaving = true;
                 }
             }
             Phase::Gone { .. } => {}
@@ -505,6 +538,11 @@ impl Duel {
     /// joueur). Les messages d'avant (tour en cours) ne servent plus.
     fn room_returned(&mut self) -> Option<Outcome> {
         let over = matches!(self.game.phase, MatchPhase::MatchOver { .. });
+        // Match fini : le serveur est déjà au salon, mais on garde l'écran de
+        // fin jusqu'au clic (les états du salon s'empilent en attendant).
+        if over && !self.leaving && !matches!(self.phase, Phase::Gone { .. }) {
+            return None;
+        }
         let notice = match self.phase {
             Phase::Gone { message } => Some(message.to_string()),
             // Un autre joueur a choisi « Retour au salon » dans son menu.
@@ -703,6 +741,8 @@ impl Duel {
                     self.flash[archer] = FLASH_DURATION;
                     self.impacts.push((at, render::ACCENT, 0.0));
                 }
+                // Brûlé par le feu : il clignote comme un archer touché.
+                Event::Burned { archer, .. } => self.flash[archer] = FLASH_DURATION,
                 Event::Pushed { archer, from } => {
                     self.flash[archer] = FLASH_DURATION;
                     // Part d'où il est dessiné, même s'il glissait déjà.
@@ -761,7 +801,7 @@ impl Duel {
         let dummy = Opponent::Ai {
             ai: Ai::new(0),
             shot: None,
-            rules: Rules::default(),
+            rules: Settings::default(),
         };
         match std::mem::replace(&mut self.opponent, dummy) {
             Opponent::Online(online) => Some(online),
@@ -770,42 +810,6 @@ impl Duel {
                 None
             }
         }
-    }
-
-    /// En ligne, match fini : un nouveau `Start` lance la revanche (le
-    /// retour au salon passe par `room_returned`).
-    fn wait_rematch(&mut self) -> Option<Outcome> {
-        let online = self.online_mut()?;
-        let Some((
-            _,
-            ServerMsg::Start {
-                seed,
-                you,
-                mechanics,
-                players,
-                map,
-                names,
-                map_seed,
-            },
-        )) = online.inbox.pop_front()
-        else {
-            return None;
-        };
-        let online = self.take_online()?;
-        let rest: Vec<ServerMsg> = online.inbox.into_iter().map(|(_, m)| m).collect();
-        let rules = crate::lobby::rules_of(&mechanics, &map, map_seed);
-        *self = Self::online(
-            online.net,
-            seed,
-            you,
-            players,
-            rules,
-            names,
-            rest,
-            online.code,
-            self.view,
-        );
-        None
     }
 
     /// Distance entre notre flèche plantée et l'adversaire vivant le plus
@@ -848,6 +852,9 @@ impl Duel {
     }
 
     pub fn draw(&mut self) -> Outcome {
+        if let Phase::Victory { age } = self.phase {
+            return self.draw_victory(age);
+        }
         let world = &self.flight.world;
         set_camera(&self.view.camera());
         let px = self.view.width / screen_width().max(1.0);
@@ -867,7 +874,7 @@ impl Duel {
             render::impact(at, color, age / IMPACT_GROW, px);
         }
         for &(at, age) in &self.explosions {
-            render::explosion(at, EXPLOSION_RADIUS, age / EXPLOSION_TIME, px);
+            render::explosion(at, FIRE_RADIUS, EXPLOSION_RADIUS, age / EXPLOSION_TIME, px);
         }
         if self.cfg.short_preview > 0.0 && self.phase == Phase::Aiming {
             if let Some(shot) = self.aim.current().filter(|s| s.power > 0.0) {
@@ -900,6 +907,9 @@ impl Duel {
             let mut archer = *archer;
             archer.pos += self.slide_offset(i);
             render::archer_with(&archer, &self.cfg, shot, kind, color, px);
+            if let Some(&c) = self.characters.get(i) {
+                render::archer_hat(&archer, &self.cfg, c, px);
+            }
             render::hp_pips(&archer, &self.cfg, px);
         }
 
@@ -938,8 +948,8 @@ impl Duel {
         if let Some((at, power)) = gauge {
             render::power_gauge(at, power, self.prev_power, render::player_color(self.me));
         }
-        if self.cfg.wind_max > 0.0 {
-            render::wind_streaks(self.flight.world.wind, self.cfg.wind_max);
+        if self.flight.world.wind_max > 0.0 {
+            render::wind_streaks(self.flight.world.wind, self.flight.world.wind_max);
         }
         for (at, name, color) in labels {
             let m = render::measure(&name, 22.0);
@@ -1128,53 +1138,18 @@ impl Duel {
                         tr("gagne le match", "wins the match")
                     )
                 };
+                // Sous le résumé du dernier tour.
                 let color = render::player_color(winner);
-                render::centered_text(&text, screen_height() * 0.28, 64.0, color);
-                let c = screen_width() / 2.0;
-                let y = screen_height() * 0.42;
-                let me_waiting = matches!(self.online_mut(), Some(o) if o.rematch_sent);
-                if me_waiting {
-                    render::centered_text(
-                        tr(
-                            "Revanche demandee, en attente des autres...",
-                            "Rematch requested, waiting for the others...",
-                        ),
-                        y - 40.0,
-                        24.0,
-                        render::QUIET,
-                    );
-                }
-                // Un bouton pour changer la carte et les mécaniques avant de rejouer.
-                let gap = 250.0;
-                if !me_waiting && render::button(tr("Revanche", "Rematch"), vec2(c - gap, y), 220.0)
-                {
-                    match self.online_mut() {
-                        Some(online) => {
-                            online.net.send(&ClientMsg::Rematch);
-                            online.rematch_sent = true;
-                        }
-                        None => return Outcome::Restart,
-                    }
-                }
-                if render::button(tr("Reglages", "Settings"), vec2(c, y), 220.0) {
-                    match self.online_mut() {
-                        // Le serveur renvoie l'état du salon à tous.
-                        Some(online) => online.net.send(&ClientMsg::BackToRoom),
-                        None => return Outcome::Settings,
-                    }
-                }
-                if render::button(tr("Menu", "Menu"), vec2(c + gap, y), 220.0) {
-                    return Outcome::BackToMenu;
-                }
-                let hint = if self.is_online() {
-                    tr("Reglages : tout le monde revient au salon pour changer carte et mecaniques", "Settings: everyone goes back to the room to change map and mechanics")
-                } else {
+                render::centered_text(&text, screen_height() * 0.36, 64.0, color);
+                // Un clic, et place à la fête du gagnant.
+                let line = mobile::pick(
                     tr(
-                        "Reglages : changer carte et mecaniques",
-                        "Settings: change map and mechanics",
-                    )
-                };
-                render::centered_text(hint, y + 60.0, 20.0, render::QUIET);
+                        "Touche l'ecran pour continuer",
+                        "Tap the screen to continue",
+                    ),
+                    tr("Clique pour continuer", "Click to continue"),
+                );
+                render::centered_text(line, screen_height() * 0.36 + 56.0, 26.0, render::QUIET);
             }
             (Phase::Gone { message }, _) => {
                 render::centered_text(message, screen_height() * 0.3, 44.0, render::ACCENT);
@@ -1184,6 +1159,65 @@ impl Duel {
                 }
             }
             _ => {}
+        }
+        Outcome::Continue
+    }
+
+    /// Écran de victoire : le gagnant sur le podium, les autres archers du
+    /// match et une foule de petits archers qui le fêtent.
+    fn draw_victory(&mut self, age: f32) -> Outcome {
+        set_default_camera();
+        let MatchPhase::MatchOver { winner } = self.game.phase else {
+            return Outcome::Continue;
+        };
+        let guest = |i: usize| victory::Guest {
+            color: render::player_color(i),
+            character: self.characters.get(i).copied().unwrap_or_default(),
+            name: self.name(i),
+        };
+        let others: Vec<_> = (0..self.players())
+            .filter(|&i| i != winner)
+            .map(guest)
+            .collect();
+        victory::draw(&guest(winner), &others, age);
+
+        let title = if winner == self.me {
+            tr("Victoire !", "Victory!").to_string()
+        } else {
+            format!("{} {}", self.name(winner), tr("gagne !", "wins!"))
+        };
+        let h = screen_height();
+        render::centered_text(&title, h * 0.16, 72.0, render::player_color(winner));
+        // Score final, chaque nom dans sa couleur.
+        let scores = &self.game.scores;
+        let spans: Vec<(String, Color)> = (0..self.players())
+            .flat_map(|i| {
+                let gap = if i == 0 { "" } else { "    " };
+                [
+                    (format!("{gap}{}", self.name(i)), render::player_color(i)),
+                    (format!(" {}", scores[i]), render::INK),
+                ]
+            })
+            .collect();
+        render::centered_spans(&spans, h * 0.16 + 48.0, 30.0);
+        // Pas de revanche : un clic, et tout le monde se retrouve au salon.
+        let line = if self.leaving {
+            tr("Retour au salon...", "Back to the room...")
+        } else {
+            mobile::pick(
+                tr(
+                    "Touche l'ecran pour revenir au salon",
+                    "Tap the screen to go back to the room",
+                ),
+                tr(
+                    "Clique pour revenir au salon",
+                    "Click to go back to the room",
+                ),
+            )
+        };
+        render::centered_text(line, h * 0.16 + 86.0, 24.0, render::QUIET);
+        if self.menu {
+            return self.draw_menu();
         }
         Outcome::Continue
     }
@@ -1255,7 +1289,11 @@ impl Duel {
     /// fin de match et la déconnexion ont déjà leurs boutons, le menu ouvert
     /// a « Reprendre »).
     fn shows_back(&self) -> bool {
-        !self.menu && !matches!(self.phase, Phase::Over | Phase::Gone { .. })
+        !self.menu
+            && !matches!(
+                self.phase,
+                Phase::Over | Phase::Victory { .. } | Phase::Gone { .. }
+            )
     }
 
     /// Barre de chrono qui se vide.
@@ -1295,33 +1333,51 @@ impl Duel {
         }
     }
 
-    /// Mécaniques actives (en haut à gauche) et vent de la manche (en haut à droite).
+    /// Carte et mode de jeu (en haut à gauche) et vent de la manche (en haut à droite).
     fn draw_mechanics(&self) {
-        // La carte d'abord (sauf la carte par défaut), puis les mécaniques.
         // La carte jouée : en aléatoire, celle tirée pour cette manche.
         let map = self.flight.world.map;
         let map_line = if self.cfg.map == MapKind::Random {
-            Some(format!(
+            format!(
                 "{} {} {}",
                 tr("Carte :", "Map:"),
                 tr_fr(map.name()),
                 tr("(aleatoire)", "(random)")
-            ))
+            )
         } else {
-            (map != MapKind::default())
-                .then(|| format!("{} {}", tr("Carte :", "Map:"), tr_fr(map.name())))
+            format!("{} {}", tr("Carte :", "Map:"), tr_fr(map.name()))
         };
-        let rules = self.rules();
-        let names = map_line
-            .into_iter()
-            .chain(rules.enabled().map(|m| tr_fr(m.name())));
-        for (i, name) in names.enumerate() {
-            render::text(&name, 20.0, 32.0 + i as f32 * 26.0, 21.0, render::QUIET);
+        let mode_line = format!(
+            "{} {}",
+            tr("Mode :", "Mode:"),
+            tr_fr(self.rules().mode().name())
+        );
+        for (i, line) in [map_line, mode_line].iter().enumerate() {
+            render::text(line, 20.0, 32.0 + i as f32 * 26.0, 21.0, render::QUIET);
         }
-        if self.cfg.wind_max > 0.0 {
+        let world = &self.flight.world;
+        if self.cfg.crescendo_every > 0 {
+            // Crescendo : autant de petites flèches que de flèches par tir,
+            // et dans combien de tirs on en aura une de plus.
+            let spread = world.spread.max(1);
+            let w = render::arrow_count(spread, self.next_kind(), vec2(20.0, 70.0), 44.0);
+            // Pendant la visée seulement : en vol, le tour est déjà compté.
+            let aiming = matches!(self.phase, Phase::Aiming | Phase::WaitTurn);
+            if aiming && spread < self.cfg.crescendo_max {
+                let every = self.cfg.crescendo_every;
+                let left = every - self.game.turn % every;
+                let label = if crate::i18n::english() {
+                    format!("+1 in {left} shot{}", if left > 1 { "s" } else { "" })
+                } else {
+                    format!("+1 dans {left} tir{}", if left > 1 { "s" } else { "" })
+                };
+                render::text(&label, 20.0 + w + 14.0, 100.0, 20.0, render::QUIET);
+            }
+        }
+        if world.wind_max > 0.0 {
             render::wind(
-                self.flight.world.wind,
-                self.cfg.wind_max,
+                world.wind,
+                world.wind_max,
                 vec2(screen_width() - 16.0, 16.0),
             );
         }

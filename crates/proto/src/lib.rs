@@ -58,16 +58,24 @@ pub enum ClientMsg {
     /// Dans le salon, avant le match : choisir son pseudo (nettoyé par
     /// `clean_name` ; vide = « Joueur N »). Envoyé juste après `Create` ou `Join`.
     SetName { name: String },
-    /// Dans le salon, avant le match : activer ou couper une mécanique
-    /// (identifiant de `ballistic_core::Mechanic`). Remet « prêt » à zéro.
+    /// Dans le salon, avant le match : choisir le mode de jeu (identifiant
+    /// de `ballistic_core::GameMode`), qui coche ses modificateurs. Remet
+    /// « prêt » à zéro.
+    SetMode { id: String },
+    /// Dans le salon, avant le match : cocher ou décocher un modificateur
+    /// (identifiant de `ballistic_core::Mechanic`, parmi
+    /// `Mechanic::MODIFIERS`). Remet « prêt » à zéro.
     SetMechanic { id: String, on: bool },
+    /// Dans le salon, avant le match : choisir son personnage (identifiant
+    /// de `ballistic_core::Character`). Ne touche pas aux « prêt ».
+    SetCharacter { id: String },
     /// Dans le salon, avant le match : choisir la carte (identifiant de
     /// `ballistic_core::MapKind`). Remet « prêt » à zéro.
     SetMap { id: String },
     /// Dans le salon, avant le match : tirer une nouvelle carte (nouvelle
     /// graine, même type). Remet « prêt » à zéro.
     NewMap,
-    /// Dans le salon : prêt (ou plus) à lancer le match avec ces mécaniques.
+    /// Dans le salon : prêt (ou plus) à lancer le match avec ces réglages.
     Ready { ready: bool },
     /// Tir du joueur pour le tour en cours (remplace le précédent).
     /// `round` et `turn` : le tour visé (ceux du `Prepare`). Un tir pour un
@@ -80,11 +88,9 @@ pub enum ClientMsg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn: Option<u32>,
     },
-    /// Demander une revanche une fois le match fini.
-    Rematch,
-    /// Pendant ou après le match : ramener tout le monde au salon pour
-    /// changer la carte et les mécaniques (le match en cours s'arrête). Le
-    /// serveur renvoie `Room`.
+    /// Pendant le match (menu pause) : ramener tout le monde au salon (le
+    /// match s'arrête). Le serveur renvoie `Room`. À la fin d'un match, le
+    /// serveur repasse en salon de lui-même.
     BackToRoom,
 }
 
@@ -94,9 +100,15 @@ pub enum ClientMsg {
 pub enum ServerMsg {
     /// Salon créé : le code à donner à l'adversaire.
     Created { code: String },
-    /// État du salon avant le match, envoyé à chaque changement.
+    /// État du salon avant le match, envoyé à chaque changement (et à la
+    /// fin d'un match : tout le monde repasse au salon).
     Room {
-        /// Mécaniques activées (identifiants).
+        /// Mode de jeu (identifiant de `ballistic_core::GameMode`), d'après
+        /// les modificateurs.
+        #[serde(default)]
+        mode: String,
+        /// Modificateurs cochés (identifiants de `ballistic_core::Mechanic`).
+        #[serde(default)]
         mechanics: Vec<String>,
         /// Joueurs présents (1 à 4).
         players: u8,
@@ -114,12 +126,19 @@ pub enum ServerMsg {
         /// Graine de la carte choisie (même carte à chaque manche).
         #[serde(default)]
         map_seed: Option<u64>,
+        /// Personnages (identifiants de `ballistic_core::Character`), dans
+        /// le même ordre que `ready`.
+        #[serde(default)]
+        characters: Vec<String>,
     },
     /// Un match commence. `you` : ton archer, de gauche à droite (0 = le plus à gauche).
-    /// `mechanics` : les mécaniques activées pour ce match ; `players` : le nombre d'archers.
+    /// `mode` : le mode de jeu ; `players` : le nombre d'archers.
     Start {
         seed: u64,
         you: usize,
+        #[serde(default)]
+        mode: String,
+        /// Modificateurs du match (identifiants de `ballistic_core::Mechanic`).
         #[serde(default)]
         mechanics: Vec<String>,
         #[serde(default = "two")]
@@ -134,6 +153,9 @@ pub enum ServerMsg {
         /// carte à chaque manche).
         #[serde(default)]
         map_seed: Option<u64>,
+        /// Personnages des archers, de gauche à droite.
+        #[serde(default)]
+        characters: Vec<String>,
     },
     /// Début d'un tour : il reste `ms` millisecondes pour tirer.
     Prepare { round: u32, turn: u32, ms: u32 },
@@ -300,7 +322,7 @@ mod tests {
         assert_eq!(ServerMsg::from_json("pas du json"), None);
 
         // Un serveur plus ancien n'envoie pas la carte : collines.
-        let old = r#"{"type":"Start","seed":1,"you":0,"mechanics":[],"players":2}"#;
+        let old = r#"{"type":"Start","seed":1,"you":0,"players":2}"#;
         assert!(matches!(
             ServerMsg::from_json(old),
             Some(ServerMsg::Start { map, .. }) if map == "hills"
@@ -318,9 +340,8 @@ mod tests {
 
     #[test]
     fn old_room_messages_still_parse() {
-        let msg = ServerMsg::from_json(
-            r#"{"type":"Room","mechanics":[],"players":2,"ready":[false,true],"you":1}"#,
-        );
+        let msg =
+            ServerMsg::from_json(r#"{"type":"Room","players":2,"ready":[false,true],"you":1}"#);
         assert!(matches!(msg, Some(ServerMsg::Room { names, .. }) if names.is_empty()));
     }
 }

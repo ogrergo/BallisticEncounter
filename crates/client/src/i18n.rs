@@ -92,9 +92,27 @@ const DICT: &[(&str, &str)] = &[
         "Islands in the sky: nothing below, mind the void",
     ),
     (
+        "Pas de bord : sors a gauche, reviens par la droite",
+        "No edges: leave on the left, come back on the right",
+    ),
+    (
+        "Un plafond a stalactites : les fleches s'y plantent",
+        "A ceiling of stalactites: arrows stick into it",
+    ),
+    (
         "Une autre carte au hasard a chaque manche",
         "A different random map every round",
     ),
+    // Modes de jeu (core/modes.rs).
+    ("Deathmatch", "Deathmatch"),
+    ("Ballons", "Balloons"),
+    ("Perso", "Custom"),
+    // Personnages (core/characters.rs).
+    ("Archer", "Archer"),
+    ("Rodeur", "Ranger"),
+    ("Chevalier", "Knight"),
+    ("Viking", "Viking"),
+    ("Sorcier", "Wizard"),
     // Mécaniques (core/rules.rs).
     ("Vent", "Wind"),
     ("Mort subite", "Sudden death"),
@@ -108,6 +126,11 @@ const DICT: &[(&str, &str)] = &[
     ("Fleche shotgun", "Shotgun arrow"),
     ("Fleche boomerang", "Boomerang arrow"),
     ("Frottement de l'air", "Air drag"),
+    ("Crescendo", "Crescendo"),
+    (
+        "+1 fleche tous les 5 tirs (8 max)",
+        "+1 arrow every 5 shots (8 max)",
+    ),
     ("Change a chaque tour", "Changes every turn"),
     (
         "Les fleches rebondissent sur la roche",
@@ -120,8 +143,8 @@ const DICT: &[(&str, &str)] = &[
         "A 2nd arrow flies 0.3 s later",
     ),
     (
-        "Souffle qui repousse tout",
-        "A blast that pushes everything",
+        "Feu en zone, puis souffle",
+        "Fire burns nearby, then a blast pushes",
     ),
     ("Tu apparais ou elle se plante", "You appear where it lands"),
     (

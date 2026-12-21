@@ -3,19 +3,11 @@
 //! Une mécanique ne fait que modifier la [`Config`] du match : le serveur et
 //! les deux clients en tirent la même configuration, la simulation reste
 //! déterministe. Pour en ajouter une : une variante dans [`Mechanic`], son
-//! texte, sa [`Category`] et son effet dans [`Rules::config`]. Toutes les
-//! mécaniques sont proposées dans le salon.
+//! texte et son effet dans [`Rules::config`]. Le salon ne propose pas les
+//! mécaniques une à une : elles viennent de la carte
+//! ([`MapKind::preset`]) et du mode de jeu ([`GameMode`](crate::GameMode)).
 
 use crate::{ArrowKind, Config, MapKind};
-
-/// Sélecteur du salon où une mécanique est rangée.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Category {
-    /// Options générales du match (vent, obstacles, mort subite…).
-    Options,
-    /// Flèches spéciales, et la façon de les obtenir (ballons).
-    Arrows,
-}
 
 /// Une mécanique qu'on peut activer ou non.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,7 +22,8 @@ pub enum Mechanic {
     Obstacles,
     /// Une seconde flèche part 0,3 s après la première, avec le même réglage.
     DoubleShot,
-    /// Flèche explosive : un souffle repousse archers et flèches proches.
+    /// Flèche explosive : un feu blesse tout près, puis un souffle repousse
+    /// archers et flèches plus loin.
     ExplosiveArrow,
     /// Flèche de téléportation : le tireur apparaît où elle se plante.
     TeleportArrow,
@@ -44,16 +37,20 @@ pub enum Mechanic {
     AirDrag,
     /// Flèche boomerang : elle fait demi-tour en vol et revient.
     BoomerangArrow,
+    /// Crescendo : une flèche de plus par tir tous les 5 tirs de la manche
+    /// (jusqu'à 8), tirées en gerbe.
+    Crescendo,
 }
 
 impl Mechanic {
     /// Toutes les mécaniques, dans l'ordre d'affichage du salon.
-    pub const ALL: [Mechanic; 12] = [
+    pub const ALL: [Mechanic; 13] = [
         Mechanic::Wind,
         Mechanic::AirDrag,
         Mechanic::RockBounce,
         Mechanic::Obstacles,
         Mechanic::SuddenDeath,
+        Mechanic::Crescendo,
         Mechanic::DoubleShot,
         Mechanic::ExplosiveArrow,
         Mechanic::TeleportArrow,
@@ -61,6 +58,22 @@ impl Mechanic {
         Mechanic::ShotgunArrow,
         Mechanic::BoomerangArrow,
         Mechanic::Balloons,
+    ];
+
+    /// Les modificateurs qu'on coche dans le salon (les modes de jeu en
+    /// sont des lots), dans l'ordre d'affichage. Le vent, la roche et les
+    /// obstacles viennent avec la carte (voir [`MapKind::preset`]).
+    pub const MODIFIERS: [Mechanic; 10] = [
+        Mechanic::SuddenDeath,
+        Mechanic::Crescendo,
+        Mechanic::Balloons,
+        Mechanic::DoubleShot,
+        Mechanic::AirDrag,
+        Mechanic::ExplosiveArrow,
+        Mechanic::TeleportArrow,
+        Mechanic::BouncyArrow,
+        Mechanic::ShotgunArrow,
+        Mechanic::BoomerangArrow,
     ];
 
     /// Identifiant stable, utilisé sur le réseau.
@@ -78,6 +91,7 @@ impl Mechanic {
             Mechanic::ShotgunArrow => "shotgun_arrow",
             Mechanic::BoomerangArrow => "boomerang_arrow",
             Mechanic::AirDrag => "air_drag",
+            Mechanic::Crescendo => "crescendo",
         }
     }
 
@@ -106,6 +120,7 @@ impl Mechanic {
             Mechanic::ShotgunArrow => "Fleche shotgun",
             Mechanic::BoomerangArrow => "Fleche boomerang",
             Mechanic::AirDrag => "Frottement de l'air",
+            Mechanic::Crescendo => "Crescendo",
         }
     }
 
@@ -117,31 +132,14 @@ impl Mechanic {
             Mechanic::Obstacles => "Rochers, murs et arbres",
             Mechanic::SuddenDeath => "1 PV : premiere touche gagne",
             Mechanic::DoubleShot => "Une 2e fleche part 0,3 s apres",
-            Mechanic::ExplosiveArrow => "Souffle qui repousse tout",
+            Mechanic::ExplosiveArrow => "Feu en zone, puis souffle",
             Mechanic::TeleportArrow => "Tu apparais ou elle se plante",
             Mechanic::BouncyArrow => "Rebondit sur sol et obstacles",
             Mechanic::Balloons => "Perce-les : fleche speciale",
             Mechanic::ShotgunArrow => "5 fleches tirees en cone",
             Mechanic::BoomerangArrow => "Va, freine et revient vers toi",
             Mechanic::AirDrag => "Les tirs longs ralentissent",
-        }
-    }
-
-    /// Sélecteur du salon où la mécanique est rangée.
-    pub fn category(self) -> Category {
-        match self {
-            Mechanic::ExplosiveArrow
-            | Mechanic::TeleportArrow
-            | Mechanic::BouncyArrow
-            | Mechanic::ShotgunArrow
-            | Mechanic::BoomerangArrow
-            | Mechanic::Balloons => Category::Arrows,
-            Mechanic::Wind
-            | Mechanic::SuddenDeath
-            | Mechanic::RockBounce
-            | Mechanic::Obstacles
-            | Mechanic::DoubleShot
-            | Mechanic::AirDrag => Category::Options,
+            Mechanic::Crescendo => "+1 fleche tous les 5 tirs (8 max)",
         }
     }
 
@@ -154,6 +152,17 @@ impl Mechanic {
             Mechanic::ShotgunArrow => Some(ArrowKind::Shotgun),
             Mechanic::BoomerangArrow => Some(ArrowKind::Boomerang),
             _ => None,
+        }
+    }
+
+    /// Effet d'une mécanique de carte (vent, roche, obstacles) sur `cfg` ;
+    /// les autres ne font rien ici.
+    pub(crate) fn apply_to_map(self, cfg: &mut Config) {
+        match self {
+            Mechanic::Wind => cfg.wind_max = WIND_MAX,
+            Mechanic::RockBounce => cfg.rock_zones = ROCK_ZONES,
+            Mechanic::Obstacles => cfg.obstacles = OBSTACLES,
+            _ => {}
         }
     }
 
@@ -230,14 +239,8 @@ impl Rules {
         let mut cfg = Config::default().with_players(players);
         cfg.map = self.map;
         cfg.map_seed = self.map_seed;
-        if self.is_on(Mechanic::Wind) {
-            cfg.wind_max = WIND_MAX;
-        }
-        if self.is_on(Mechanic::RockBounce) {
-            cfg.rock_zones = ROCK_ZONES;
-        }
-        if self.is_on(Mechanic::Obstacles) {
-            cfg.obstacles = OBSTACLES;
+        for m in self.enabled() {
+            m.apply_to_map(&mut cfg);
         }
         if self.is_on(Mechanic::DoubleShot) {
             cfg.arrows_per_turn = 2;
@@ -253,6 +256,9 @@ impl Rules {
         }
         if self.is_on(Mechanic::SuddenDeath) {
             cfg.archer_hp = 1;
+        }
+        if self.is_on(Mechanic::Crescendo) {
+            cfg.crescendo_every = CRESCENDO_EVERY;
         }
         cfg
     }
@@ -273,6 +279,8 @@ const AIR_DRAG_SPEED_MAX: f32 = 40.0;
 const ROCK_ZONES: u32 = 3;
 /// Obstacles par manche.
 const OBSTACLES: u32 = 2;
+/// Crescendo : tirs de la manche avant chaque flèche de plus.
+const CRESCENDO_EVERY: u32 = 5;
 /// Ballons en l'air en même temps.
 const BALLOONS: u32 = 2;
 
@@ -343,13 +351,5 @@ mod tests {
         assert_eq!(Rules::default().config().map, MapKind::Hills);
         let seeded = Rules::default().with_map_seed(Some(42));
         assert_eq!(seeded.config().map_seed, Some(42));
-    }
-
-    #[test]
-    fn arrows_and_balloons_are_in_the_arrow_picker() {
-        for m in Mechanic::ALL {
-            let arrow = m.arrow_kind().is_some() || m == Mechanic::Balloons;
-            assert_eq!(m.category() == Category::Arrows, arrow, "{m:?}");
-        }
     }
 }

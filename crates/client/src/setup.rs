@@ -1,18 +1,19 @@
-//! Salon local avant une partie contre l'IA : on choisit la carte et on coche les mécaniques à essayer, sans serveur. Mêmes
-//! sélecteurs que le salon en ligne.
+//! Salon local avant une partie contre l'IA : on choisit son chapeau, la carte
+//! et le mode de jeu, sans serveur. Mêmes sélecteurs que le salon en
+//! ligne.
 
 use crate::i18n::tr;
-use crate::picker::{Action, Picker};
+use crate::picker::{remembered_character, Action, Picker};
 use crate::render;
-use ballistic_core::Rules;
+use ballistic_core::Settings;
 use macroquad::prelude::*;
 
 /// Ce que l'écran demande à l'application.
 pub enum SetupOutcome {
     Continue,
     Back,
-    /// Lancer la partie avec ces mécaniques.
-    Play(Rules),
+    /// Lancer la partie avec ces réglages.
+    Play(Settings),
 }
 
 /// Graine d'une nouvelle carte (sous 2^32, comme celles du serveur).
@@ -21,8 +22,9 @@ pub fn new_map_seed() -> u64 {
     u64::from(macroquad::rand::rand()) ^ (t & 0xFFFF_FFFF)
 }
 
-/// Dessine le salon local et modifie `rules` selon les choix.
-pub fn draw(rules: &mut Rules, picker: &mut Picker) -> SetupOutcome {
+/// Dessine le salon local et modifie `settings` selon les choix (le
+/// personnage est retenu par le sélecteur).
+pub fn draw(settings: &mut Settings, picker: &mut Picker) -> SetupOutcome {
     if is_key_pressed(KeyCode::Escape) {
         return SetupOutcome::Back;
     }
@@ -30,15 +32,22 @@ pub fn draw(rules: &mut Rules, picker: &mut Picker) -> SetupOutcome {
     let top = h * 0.07;
     render::centered_text(tr("Contre l'IA", "Against the AI"), top, 34.0, render::INK);
     let (action, _) = picker.draw(
-        rules,
+        settings,
+        remembered_character(),
+        render::player_color(0),
         top + 30.0,
         &[tr("Jouer", "Play"), tr("Retour", "Back")],
     );
     match action {
-        Some(Action::Map(map)) => rules.map = map,
-        Some(Action::NewMap) => rules.map_seed = Some(new_map_seed()),
-        Some(Action::Toggle(m)) => rules.set(m, !rules.is_on(m)),
-        Some(Action::Button(0)) => return SetupOutcome::Play(*rules),
+        Some(Action::Map(map)) => settings.map = map,
+        Some(Action::NewMap) => settings.map_seed = Some(new_map_seed()),
+        Some(Action::Mode(mode)) => settings.set_mode(mode),
+        Some(Action::Modifier(m, on)) => {
+            settings.set_modifier(m, on);
+        }
+        // Déjà retenu par le sélecteur.
+        Some(Action::Character(_)) => {}
+        Some(Action::Button(0)) => return SetupOutcome::Play(*settings),
         Some(Action::Button(_)) => return SetupOutcome::Back,
         None => {}
     }
