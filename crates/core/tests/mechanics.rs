@@ -722,3 +722,142 @@ fn boomerang_can_hit_on_the_way_back() {
     });
     assert!(hit, "aucun boomerang ne touche au retour");
 }
+
+/// Duel à plat avec un trou noir planté vers x = 50 (flèche 0, tirée par
+/// l'archer 0), sans fin de tour : son puits est encore actif.
+fn planted_black_hole(cfg: &Config) -> World {
+    let mut base = flat_duel(cfg, 10.0, 95.0);
+    base.archers[1].hp = 0;
+    base.arrow_kind = Some(ArrowKind::BlackHole);
+    for p in 0..=200 {
+        let mut w = base.clone();
+        w.fire(
+            0,
+            Shot {
+                angle: 0.6,
+                power: p as f32 / 200.0,
+            },
+            cfg,
+        );
+        while !w.is_idle() {
+            w.step(cfg);
+        }
+        if w.arrows[0].pos.x > 49.0 {
+            assert_eq!(w.arrows[0].state, ArrowState::Stuck);
+            assert!(w.arrows[0].well);
+            w.arrow_kind = None;
+            return w;
+        }
+    }
+    panic!("aucun trou noir planté vers x = 50");
+}
+
+/// Point d'arrivée de la flèche `shot` de l'archer 0, et si elle a été avalée.
+fn land(world: &World, shot: Shot, cfg: &Config) -> (Vec2, bool) {
+    let mut w = world.clone();
+    let i = w.fire(0, shot, cfg);
+    let mut swallowed = false;
+    while !w.is_idle() {
+        for e in w.step(cfg) {
+            swallowed |= matches!(e, Event::Swallowed { arrow, .. } if arrow == i);
+        }
+    }
+    (w.arrows[i].pos, swallowed)
+}
+
+#[test]
+fn black_hole_pulls_passing_arrows() {
+    let cfg = Config::default();
+    let hole = planted_black_hole(&cfg);
+    let mut empty = hole.clone();
+    empty.arrows.clear();
+    // Une flèche qui passe au-dessus et tombe derrière est ramenée vers lui.
+    let shot = Shot {
+        angle: 0.3,
+        power: 0.66,
+    };
+    let (free, _) = land(&empty, shot, &cfg);
+    let (pulled, swallowed) = land(&hole, shot, &cfg);
+    assert!(!swallowed);
+    assert!(free.x - pulled.x > 1.0, "{free:?} -> {pulled:?}");
+    // Loin du puits (la flèche tombe bien avant), rien ne change.
+    let far = Shot {
+        angle: 0.3,
+        power: 0.4,
+    };
+    assert_eq!(land(&empty, far, &cfg).0, land(&hole, far, &cfg).0);
+}
+
+#[test]
+fn black_hole_swallows_close_arrows() {
+    let cfg = Config::default();
+    let hole = planted_black_hole(&cfg);
+    let swallowed = (0..=100).any(|k| {
+        let shot = Shot {
+            angle: 0.3,
+            power: 0.5 + k as f32 * 0.002,
+        };
+        land(&hole, shot, &cfg).1
+    });
+    assert!(swallowed, "aucune flèche avalée");
+}
+
+#[test]
+fn planted_black_hole_fades_at_end_of_turn() {
+    let cfg = Config::default();
+    let mut hole = planted_black_hole(&cfg);
+    let mut empty = hole.clone();
+    empty.arrows.clear();
+    hole.end_turn(&cfg);
+    assert!(!hole.arrows[0].well);
+    let shot = Shot {
+        angle: 0.3,
+        power: 0.66,
+    };
+    assert_eq!(land(&empty, shot, &cfg).0.x, land(&hole, shot, &cfg).0.x);
+}
+
+#[test]
+fn black_hole_in_flight_bends_the_other_arrow() {
+    // Les deux archers tirent : la flèche de droite croise le trou noir de
+    // gauche en vol et n'arrive pas au même endroit que sans lui.
+    let cfg = Config::default();
+    let world = flat_duel(&cfg, 10.0, 70.0);
+    let right = Shot {
+        angle: std::f32::consts::PI - 0.5,
+        power: 0.8,
+    };
+    let left = Shot {
+        angle: 0.5,
+        power: 0.8,
+    };
+    let landing = |kind: Option<ArrowKind>| {
+        let mut w = world.clone();
+        w.archers[0].special = kind;
+        w.fire(0, left, &cfg);
+        let j = w.fire(1, right, &cfg);
+        while !w.is_idle() {
+            w.step(&cfg);
+        }
+        w.arrows[j]
+    };
+    let normal = landing(None);
+    let bent = landing(Some(ArrowKind::BlackHole));
+    assert!(
+        (normal.pos - bent.pos).length() > 1.0 || bent.state == ArrowState::Gone,
+        "{normal:?} / {bent:?}"
+    );
+}
+
+#[test]
+fn black_hole_mechanic_gives_the_arrow() {
+    let mut rules = Rules::default();
+    rules.set(Mechanic::BlackHoleArrow, true);
+    assert_eq!(
+        Mechanic::from_id("black_hole_arrow"),
+        Some(Mechanic::BlackHoleArrow)
+    );
+    let cfg = rules.config();
+    let w = World::duel(3, &cfg);
+    assert_eq!(w.arrow_kind, Some(ArrowKind::BlackHole));
+}

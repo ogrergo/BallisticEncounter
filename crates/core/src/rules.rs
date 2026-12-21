@@ -40,11 +40,13 @@ pub enum Mechanic {
     /// Crescendo : une flèche de plus par tir tous les 5 tirs de la manche
     /// (jusqu'à 8), tirées en gerbe.
     Crescendo,
+    /// Flèche trou noir : elle attire et avale les flèches qui passent près.
+    BlackHoleArrow,
 }
 
 impl Mechanic {
     /// Toutes les mécaniques, dans l'ordre d'affichage du salon.
-    pub const ALL: [Mechanic; 13] = [
+    pub const ALL: [Mechanic; 14] = [
         Mechanic::Wind,
         Mechanic::AirDrag,
         Mechanic::RockBounce,
@@ -57,13 +59,14 @@ impl Mechanic {
         Mechanic::BouncyArrow,
         Mechanic::ShotgunArrow,
         Mechanic::BoomerangArrow,
+        Mechanic::BlackHoleArrow,
         Mechanic::Balloons,
     ];
 
     /// Les modificateurs qu'on coche dans le salon (les modes de jeu en
     /// sont des lots), dans l'ordre d'affichage. Le vent, la roche et les
     /// obstacles viennent avec la carte (voir [`MapKind::preset`]).
-    pub const MODIFIERS: [Mechanic; 10] = [
+    pub const MODIFIERS: [Mechanic; 11] = [
         Mechanic::SuddenDeath,
         Mechanic::Crescendo,
         Mechanic::Balloons,
@@ -74,6 +77,7 @@ impl Mechanic {
         Mechanic::BouncyArrow,
         Mechanic::ShotgunArrow,
         Mechanic::BoomerangArrow,
+        Mechanic::BlackHoleArrow,
     ];
 
     /// Identifiant stable, utilisé sur le réseau.
@@ -92,6 +96,7 @@ impl Mechanic {
             Mechanic::BoomerangArrow => "boomerang_arrow",
             Mechanic::AirDrag => "air_drag",
             Mechanic::Crescendo => "crescendo",
+            Mechanic::BlackHoleArrow => "black_hole_arrow",
         }
     }
 
@@ -121,6 +126,7 @@ impl Mechanic {
             Mechanic::BoomerangArrow => "Fleche boomerang",
             Mechanic::AirDrag => "Frottement de l'air",
             Mechanic::Crescendo => "Crescendo",
+            Mechanic::BlackHoleArrow => "Fleche trou noir",
         }
     }
 
@@ -140,6 +146,7 @@ impl Mechanic {
             Mechanic::BoomerangArrow => "Va, freine et revient vers toi",
             Mechanic::AirDrag => "Les tirs longs ralentissent",
             Mechanic::Crescendo => "+1 fleche tous les 5 tirs (8 max)",
+            Mechanic::BlackHoleArrow => "Attire et avale les fleches proches",
         }
     }
 
@@ -151,6 +158,7 @@ impl Mechanic {
             Mechanic::BouncyArrow => Some(ArrowKind::Bouncy),
             Mechanic::ShotgunArrow => Some(ArrowKind::Shotgun),
             Mechanic::BoomerangArrow => Some(ArrowKind::Boomerang),
+            Mechanic::BlackHoleArrow => Some(ArrowKind::BlackHole),
             _ => None,
         }
     }
