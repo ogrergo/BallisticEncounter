@@ -93,6 +93,9 @@ fichier à jour.
 Le type de carte se choisit dans le salon, et chaque carte apporte ses
 réglages (voir « Cartes : comment ça marche » plus bas).
 
+Décor et identité visuelle de chaque carte : fichiers d'idées dans
+[docs/cartes/](cartes/README.md).
+
 | Idée | Où | Avancement | Taille | Notes |
 | --- | --- | --- | --- | --- |
 | Choisir la carte dans le salon | Par défaut dans le jeu | ✅ Implémenté | M | Un bouton avec un petit dessin par type de carte (PR 68) ; la carte choisie est le fond du salon, avec les archers, la roche et les obstacles déjà dessus, et glisse quand elle change. Chaque carte apporte ses réglages (vent, roche, obstacles). Synchronisé par le serveur. PR 33, 66, 68. |

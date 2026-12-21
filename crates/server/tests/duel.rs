@@ -1,6 +1,8 @@
 //! Deux faux clients WebSocket jouent contre le serveur.
 
-use ballistic_core::{best_shot, Character, Config, GameMode, MapKind, Match, Phase, Settings};
+use ballistic_core::{
+    best_shot, Character, Config, GameMode, MapKind, Match, Mechanic, Phase, Settings,
+};
 use ballistic_proto::{ClientMsg, ServerMsg, Shot};
 use ballistic_server::{app, AppState, Timing};
 use futures_util::{SinkExt, StreamExt};
@@ -98,12 +100,18 @@ fn settings_of(map: &str) -> Settings {
     played(Settings::from_ids(map, &mechanics, None))
 }
 
-/// Identifiants des modificateurs du mode `mode` (aucun pour « custom »).
-fn mechanics_of(mode: &str) -> Vec<String> {
-    GameMode::from_id(mode)
-        .and_then(GameMode::preset)
-        .unwrap_or_default()
-        .ids()
+/// Cases cochées sur la carte `map` en mode `mode` : les modificateurs du
+/// mode (aucun pour « custom ») et les options par défaut de la carte.
+fn mechanics_of(map: &str, mode: &str) -> Vec<String> {
+    let mut settings = Settings::default();
+    settings.set_map(MapKind::from_id(map).unwrap());
+    for m in Mechanic::MODIFIERS {
+        settings.set_modifier(m, false);
+    }
+    if let Some(mode) = GameMode::from_id(mode) {
+        settings.set_mode(mode);
+    }
+    settings.mods.ids()
 }
 
 async fn recv_raw(ws: &mut Ws) -> ServerMsg {
@@ -127,7 +135,7 @@ fn room(ready: &[bool], you: usize) -> ServerMsg {
 fn room_on(map: &str, mode: &str, ready: &[bool], you: usize) -> ServerMsg {
     ServerMsg::Room {
         mode: mode.into(),
-        mechanics: mechanics_of(mode),
+        mechanics: mechanics_of(map, mode),
         players: ready.len() as u8,
         ready: ready.to_vec(),
         you,
@@ -296,17 +304,30 @@ async fn the_mode_is_shared_in_the_room() {
     assert_eq!(recv(&mut a).await, expected(0));
     assert_eq!(recv(&mut b).await, expected(1));
 
-    // Le vent vient de la carte : pas un modificateur, ignoré. « Perso »
-    // garde les cases cochées.
-    for msg in [
+    // Le vent est une option : le décocher ne change pas le mode.
+    send(
+        &mut a,
         ClientMsg::SetMechanic {
             id: "wind".into(),
-            on: true,
+            on: false,
         },
-        ClientMsg::SetMode {
-            id: "custom".into(),
-        },
-    ] {
+    )
+    .await;
+    let no_wind = |you| {
+        let mut room = room_on("hills", "custom", &[false, false], you);
+        if let ServerMsg::Room { mechanics, .. } = &mut room {
+            mechanics.retain(|m| m != "wind");
+        }
+        room
+    };
+    assert_eq!(recv(&mut a).await, no_wind(0));
+    assert_eq!(recv(&mut b).await, no_wind(1));
+    let expected = no_wind;
+
+    // « Perso » garde les cases cochées.
+    for msg in [ClientMsg::SetMode {
+        id: "custom".into(),
+    }] {
         send(&mut a, msg).await;
         assert_eq!(recv(&mut a).await, expected(0));
         assert_eq!(recv(&mut b).await, expected(1));

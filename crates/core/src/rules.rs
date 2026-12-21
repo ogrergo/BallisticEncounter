@@ -3,9 +3,10 @@
 //! Une mécanique ne fait que modifier la [`Config`] du match : le serveur et
 //! les deux clients en tirent la même configuration, la simulation reste
 //! déterministe. Pour en ajouter une : une variante dans [`Mechanic`], son
-//! texte et son effet dans [`Rules::config`]. Le salon ne propose pas les
-//! mécaniques une à une : elles viennent de la carte
-//! ([`MapKind::preset`]) et du mode de jeu ([`GameMode`](crate::GameMode)).
+//! texte et son effet dans [`Rules::config`]. Dans le salon, les
+//! modificateurs ([`Mechanic::MODIFIERS`]) font le mode de jeu
+//! ([`GameMode`](crate::GameMode)) ; les options ([`Mechanic::OPTIONS`]) se
+//! cochent en plus, quel que soit le mode.
 
 use crate::{ArrowKind, Config, MapKind};
 
@@ -63,15 +64,23 @@ impl Mechanic {
         Mechanic::Balloons,
     ];
 
+    /// Les options qu'on coche dans le salon en plus du mode de jeu : elles
+    /// ne changent pas le mode. Choisir une carte coche ses options par
+    /// défaut (voir [`MapKind::preset`]).
+    pub const OPTIONS: [Mechanic; 4] = [
+        Mechanic::Wind,
+        Mechanic::Obstacles,
+        Mechanic::RockBounce,
+        Mechanic::AirDrag,
+    ];
+
     /// Les modificateurs qu'on coche dans le salon (les modes de jeu en
-    /// sont des lots), dans l'ordre d'affichage. Le vent, la roche et les
-    /// obstacles viennent avec la carte (voir [`MapKind::preset`]).
-    pub const MODIFIERS: [Mechanic; 11] = [
+    /// sont des lots), dans l'ordre d'affichage.
+    pub const MODIFIERS: [Mechanic; 10] = [
         Mechanic::SuddenDeath,
         Mechanic::Crescendo,
         Mechanic::Balloons,
         Mechanic::DoubleShot,
-        Mechanic::AirDrag,
         Mechanic::ExplosiveArrow,
         Mechanic::TeleportArrow,
         Mechanic::BouncyArrow,

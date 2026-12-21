@@ -297,8 +297,9 @@ impl Room {
                 }
                 (Stage::Waiting, ClientMsg::SetMap { id }) => {
                     if let Some(map) = MapKind::from_id(&id) {
-                        if self.settings.map != map {
-                            self.settings.map = map;
+                        let before = self.settings;
+                        self.settings.set_map(map);
+                        if self.settings != before {
                             self.ready = [false; MAX_PLAYERS];
                         }
                     }

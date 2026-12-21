@@ -1,9 +1,10 @@
 //! Ce qu'on choisit dans le salon : une carte, un mode de jeu, et chacun son
 //! personnage (voir [`Character`](crate::Character)).
 //!
-//! Une carte apporte ses propres réglages (vent, roche, obstacles… voir
-//! [`MapKind::preset`]) ; un mode de jeu est un lot de règles, la façon de
-//! jouer sur cette carte. Les deux donnent les [`Rules`] du match.
+//! Un mode de jeu est un lot de règles, la façon de jouer sur la carte. Les
+//! options (vent, roche, obstacles… voir [`Mechanic::OPTIONS`]) se cochent
+//! en plus, quel que soit le mode ; choisir une carte coche les siennes
+//! (voir [`MapKind::preset`]). Le tout donne les [`Rules`] du match.
 
 use crate::{MapKind, Mechanic, Rules};
 
@@ -90,44 +91,69 @@ impl GameMode {
     }
 }
 
-/// Les seuls modificateurs de `rules` (sans carte ni mécanique de carte).
-fn only_modifiers(rules: &Rules) -> Rules {
-    let mut mods = Rules::default();
-    for m in Mechanic::MODIFIERS {
-        mods.set(m, rules.is_on(m));
+/// Les seules mécaniques de `list` dans `rules` (sans carte).
+fn only(rules: &Rules, list: &[Mechanic]) -> Rules {
+    let mut kept = Rules::default();
+    for &m in list {
+        kept.set(m, rules.is_on(m));
     }
-    mods
+    kept
 }
 
-/// Les choix communs du salon : carte (et sa graine) et modificateurs.
+/// Les seuls modificateurs de `rules` (sans options ni carte).
+fn only_modifiers(rules: &Rules) -> Rules {
+    only(rules, &Mechanic::MODIFIERS)
+}
+
+/// Les options qu'une carte peut cocher d'office (voir [`MapKind::preset`]).
+const MAP_OPTIONS: [Mechanic; 3] = [Mechanic::Wind, Mechanic::Obstacles, Mechanic::RockBounce];
+
+/// Peut-on cocher `m` dans le salon (modificateur ou option) ?
+fn checkable(m: Mechanic) -> bool {
+    Mechanic::MODIFIERS.contains(&m) || Mechanic::OPTIONS.contains(&m)
+}
+
+/// Les seules cases du salon de `rules` : modificateurs et options.
+fn only_checkable(rules: &Rules) -> Rules {
+    let mut kept = only_modifiers(rules);
+    for m in Mechanic::OPTIONS {
+        kept.set(m, rules.is_on(m));
+    }
+    kept
+}
+
+/// Les choix communs du salon : carte (et sa graine), modificateurs et
+/// options.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Settings {
     pub map: MapKind,
     /// Graine de la carte choisie (voir [`Rules::map_seed`]).
     pub map_seed: Option<u64>,
-    /// Modificateurs cochés (seulement ceux de [`Mechanic::MODIFIERS`] ;
-    /// la carte apporte les siens).
+    /// Cases cochées : modificateurs ([`Mechanic::MODIFIERS`], ils font
+    /// le mode) et options ([`Mechanic::OPTIONS`]).
     pub mods: Rules,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self {
+        let mut settings = Self {
             map: MapKind::default(),
             map_seed: None,
             mods: GameMode::default().preset().unwrap_or_default(),
-        }
+        };
+        settings.set_map(MapKind::default());
+        settings
     }
 }
 
 impl Settings {
     /// Depuis les identifiants reçus du serveur : une carte inconnue donne
-    /// la carte par défaut ; les modificateurs inconnus sont ignorés.
+    /// la carte par défaut ; les cases inconnues sont ignorées.
     pub fn from_ids<S: AsRef<str>>(map: &str, mods: &[S], map_seed: Option<u64>) -> Self {
         Self {
             map: MapKind::from_id(map).unwrap_or_default(),
             map_seed,
-            mods: only_modifiers(&Rules::from_ids(mods)),
+            mods: only_checkable(&Rules::from_ids(mods)),
         }
     }
 
@@ -136,34 +162,45 @@ impl Settings {
         GameMode::of(&self.mods)
     }
 
-    /// Passe au mode `mode` (sans effet pour [`GameMode::Custom`]).
+    /// Passe au mode `mode` (sans effet pour [`GameMode::Custom`]). Les
+    /// options restent comme elles sont.
     pub fn set_mode(&mut self, mode: GameMode) {
         if let Some(mods) = mode.preset() {
-            self.mods = mods;
+            let mut next = mods;
+            for m in Mechanic::OPTIONS {
+                next.set(m, self.mods.is_on(m));
+            }
+            self.mods = next;
         }
     }
 
-    /// Coche ou décoche un modificateur ; renvoie `false` (et ne fait rien)
-    /// si ce n'en est pas un.
+    /// Passe à la carte `map` et coche ses options par défaut (voir
+    /// [`MapKind::preset`]), décoche les autres options qui vont avec une
+    /// carte. Le frottement de l'air et les modificateurs ne bougent pas.
+    pub fn set_map(&mut self, map: MapKind) {
+        self.map = map;
+        for m in Mechanic::OPTIONS {
+            if MAP_OPTIONS.contains(&m) {
+                self.mods.set(m, map.preset().contains(&m));
+            }
+        }
+    }
+
+    /// Coche ou décoche un modificateur ou une option ; renvoie `false` (et
+    /// ne fait rien) si ce n'est ni l'un ni l'autre.
     pub fn set_modifier(&mut self, m: Mechanic, on: bool) -> bool {
-        if !Mechanic::MODIFIERS.contains(&m) {
+        if !checkable(m) {
             return false;
         }
         self.mods.set(m, on);
         true
     }
 
-    /// Les règles du match : celles de la carte, puis les modificateurs. En
-    /// carte aléatoire, les réglages de la carte tirée s'ajoutent à chaque
-    /// manche (voir `World::duel`).
+    /// Les règles du match : la carte, les modificateurs et les options.
     pub fn rules(&self) -> Rules {
-        let mut rules = only_modifiers(&self.mods)
+        only_checkable(&self.mods)
             .with_map(self.map)
-            .with_map_seed(self.map_seed);
-        for &m in self.map.preset() {
-            rules.set(m, true);
-        }
-        rules
+            .with_map_seed(self.map_seed)
     }
 
     /// Configuration d'un match à `players` archers.
@@ -188,8 +225,8 @@ mod tests {
             (s.map, s.mode(), s.map_seed),
             (MapKind::Cube, GameMode::Balloons, Some(3))
         );
-        // Le vent vient de la carte, pas des modificateurs.
-        assert!(!s.mods.is_on(Mechanic::Wind));
+        // Le vent est une option : il ne change pas le mode.
+        assert!(s.mods.is_on(Mechanic::Wind));
         let d = Settings::from_ids::<&str>("?", &[], None);
         assert_eq!((d.map, d.mode()), (MapKind::Hills, GameMode::Custom));
         assert_eq!(Settings::default().mode(), GameMode::Deathmatch);
@@ -208,9 +245,31 @@ mod tests {
         // La décocher : on retombe sur Ballons.
         s.set_modifier(Mechanic::SuddenDeath, false);
         assert_eq!(s.mode(), GameMode::Balloons);
-        // Les réglages de carte ne sont pas des modificateurs.
-        assert!(!s.set_modifier(Mechanic::Wind, true));
+    }
+
+    #[test]
+    fn options_do_not_change_the_mode() {
+        let mut s = Settings::default();
+        assert!(s.mods.is_on(Mechanic::Wind), "Collines : vent par défaut");
+        assert_eq!(s.mode(), GameMode::Deathmatch);
+        assert!(s.set_modifier(Mechanic::Wind, false));
+        assert!(s.set_modifier(Mechanic::AirDrag, true));
+        assert_eq!(s.mode(), GameMode::Deathmatch);
+        // Changer de mode garde les options.
+        s.set_mode(GameMode::Balloons);
+        assert!(!s.mods.is_on(Mechanic::Wind) && s.mods.is_on(Mechanic::AirDrag));
+        let cfg = s.config_for(2);
+        assert_eq!(cfg.wind_max, 0.0);
+        assert!(cfg.air_drag > 0.0);
+        // Choisir une carte coche ses options, sans toucher au frottement.
+        s.set_map(MapKind::Mountain);
+        assert!(s.mods.is_on(Mechanic::Wind) && !s.mods.is_on(Mechanic::Obstacles));
+        assert!(s.mods.is_on(Mechanic::AirDrag));
         assert_eq!(s.mode(), GameMode::Balloons);
+        // Du vent sur une carte qui n'en a pas d'office.
+        s.set_map(MapKind::Cave);
+        s.set_modifier(Mechanic::Wind, true);
+        assert!(s.config_for(2).wind_max > 0.0);
     }
 
     #[test]
@@ -226,17 +285,16 @@ mod tests {
 
     #[test]
     fn the_map_brings_its_settings() {
-        let hills = Settings {
+        let mut hills = Settings {
             mods: Rules::default(),
             ..Settings::default()
         };
+        hills.set_map(MapKind::Hills);
         let cfg = hills.config_for(2);
         assert!(cfg.wind_max > 0.0 && cfg.obstacles > 0 && cfg.rock_zones > 0);
         assert_eq!(cfg.archer_hp, crate::Config::default().archer_hp);
-        let planets = Settings {
-            map: MapKind::Planets,
-            ..hills
-        };
+        let mut planets = hills;
+        planets.set_map(MapKind::Planets);
         let cfg = planets.config_for(2);
         assert_eq!((cfg.wind_max, cfg.obstacles), (0.0, 0));
         let mut balloons = hills;
@@ -245,24 +303,27 @@ mod tests {
     }
 
     #[test]
-    fn a_random_map_brings_the_settings_of_the_map_drawn() {
-        let settings = Settings {
-            map: MapKind::Random,
-            map_seed: None,
+    fn a_random_map_keeps_the_options_checked() {
+        let mut settings = Settings {
             mods: Rules::default(),
+            ..Settings::default()
         };
+        settings.set_map(MapKind::Random);
+        settings.set_modifier(Mechanic::Wind, true);
         let cfg = settings.config_for(2);
-        assert_eq!(cfg.wind_max, 0.0);
         let mut seen_hills = false;
         for seed in 0..60 {
             let world = crate::World::duel(seed, &cfg);
-            let hills = world.map == MapKind::Hills;
-            seen_hills |= hills;
+            seen_hills |= world.map == MapKind::Hills;
+            // Du vent partout où la gravité tire vers le bas, jamais de roche
+            // (pas cochée).
             assert_eq!(
                 world.wind_max > 0.0,
-                world.map.preset().contains(&Mechanic::Wind)
+                world.gravity == crate::Gravity::Down,
+                "{:?}",
+                world.map
             );
-            assert_eq!(hills, !world.rock_zones.is_empty(), "{:?}", world.map);
+            assert!(world.rock_zones.is_empty(), "{:?}", world.map);
         }
         assert!(seen_hills);
     }

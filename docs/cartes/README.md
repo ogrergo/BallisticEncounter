@@ -1,0 +1,79 @@
+# Identité visuelle des cartes
+
+Un fichier d'idées par carte, pour designer chaque carte avant de
+l'implémenter. Rien ici n'est encore codé : ce sont des fichiers de travail.
+
+| Carte | Fichier | Parallaxe | Statut du design |
+| --- | --- | --- | --- |
+| Collines | [collines.md](collines.md) | Oui | 💡 En réflexion |
+| Montagne | [montagne.md](montagne.md) | Oui | 💡 En réflexion |
+| Grotte | [grotte.md](grotte.md) | À décider | 💡 En réflexion |
+| Cube | [cube.md](cube.md) | Non (probablement) | 💡 En réflexion |
+| Boucle | [boucle.md](boucle.md) | Non (probablement) | 💡 En réflexion |
+| Îles flottantes | [iles-flottantes.md](iles-flottantes.md) | À décider | 💡 En réflexion |
+| Planètes | [planetes.md](planetes.md) | À décider | 💡 En réflexion |
+| Grosse planète | [grosse-planete.md](grosse-planete.md) | À décider | 💡 En réflexion |
+
+« Aléatoire » n'a pas de fichier : elle reprend le décor de la carte tirée.
+
+Statuts du design d'une carte : 💡 En réflexion → ✏️ Design validé →
+🔨 En cours → ✅ Implémenté.
+
+## Comment on travaille
+
+- Louis écrit ses idées dans le fichier de la carte, en vrac si besoin,
+  dans la section qui correspond (ou dans « Idées en vrac »).
+- Claude range, complète et pose les questions dans « Questions ouvertes ».
+- Chaque idée porte un statut : 💡 Idée, 👍 Retenu, ❌ Écarté (avec la raison
+  en une ligne, pour ne pas y revenir).
+- Chaque idée porte aussi un type :
+  - **[cosmétique]** : ne change pas la partie (herbes qui brûlent, brouillard,
+    animaux qui s'enfuient). Côté client seulement.
+  - **[jeu]** : change la trajectoire ou les dégâts (glace qui fait glisser la
+    flèche). Doit vivre dans `crates/core`, être déterministe au bit près
+    (multijoueur) et passer par l'IA (elle doit savoir en tenir compte).
+- Quand le design d'une carte est validé (✏️), on en fait une PR
+  d'implémentation dédiée, et l'idée passe dans `docs/features.md`.
+- Une idée qui sert à plusieurs cartes va dans « Briques communes » ci-dessous,
+  et chaque carte y renvoie au lieu de la recopier.
+
+## Briques communes
+
+Ce qu'on devra construire une fois pour toutes les cartes.
+
+### Fond en parallaxe
+- Plusieurs couches derrière le terrain (ciel, loin, moyen, proche), chacune
+  qui se décale moins que la caméra : plus elle est loin, moins elle bouge.
+- Utile surtout pendant le zoom de visée → vue globale du vol, et quand le
+  salon fait glisser la carte.
+- Les couches sont générées depuis la graine de la carte (même décor pour tous
+  les joueurs, et un autre à chaque manche), ou dessinées à la main : à décider.
+- Rappel rendu : pas de couleurs semi-transparentes sur le canevas (on voit le
+  blanc de la page à travers). Mélanger les couleurs à la main.
+
+### Décor du terrain qui réagit aux flèches [cosmétique]
+- Petits éléments posés sur le sol (touffes d'herbe, cailloux, neige, etc.)
+  qui réagissent sans changer la partie : se plient au passage d'une flèche,
+  s'envolent avec un souffle, brûlent avec une flèche en feu.
+- Comme la simulation est la même chez tous les joueurs, ces réactions peuvent
+  être calculées côté client à partir des flèches simulées : tout le monde voit
+  la même chose sans message réseau.
+
+### Ambiance
+- Brouillard léger, nuages, poussière, neige qui tombe… Indique la hauteur ou
+  la distance sans gêner la lecture des trajectoires.
+
+### Petits animaux [cosmétique d'abord]
+- Oiseaux, lapins, chauves-souris… qui ont peur des flèches (s'enfuient quand
+  une flèche passe ou se plante près d'eux), sont poussés par les souffles,
+  peuvent être touchés.
+- À décider : un animal touché a-t-il un effet de jeu (bloque la flèche, la
+  dévie) ? Si oui, il devient [jeu] et doit être dans le core.
+
+### Matrice des interactions
+À remplir carte par carte : comment chaque flèche agit sur chaque élément du
+décor. Flèches actuelles : normale, explosive (feu puis souffle),
+téléportation, rebondissante, shotgun, boomerang.
+
+## Idées en vrac (toutes cartes)
+- 
