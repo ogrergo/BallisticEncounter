@@ -63,8 +63,8 @@ pub enum ClientMsg {
     /// « prêt » à zéro.
     SetMode { id: String },
     /// Dans le salon, avant le match : cocher ou décocher un modificateur
-    /// (identifiant de `ballistic_core::Mechanic`, parmi
-    /// `Mechanic::MODIFIERS`). Remet « prêt » à zéro.
+    /// ou une option (identifiant de `ballistic_core::Mechanic`, parmi
+    /// `Mechanic::MODIFIERS` et `Mechanic::OPTIONS`). Remet « prêt » à zéro.
     SetMechanic { id: String, on: bool },
     /// Dans le salon, avant le match : choisir son personnage (identifiant
     /// de `ballistic_core::Character`). Ne touche pas aux « prêt ».

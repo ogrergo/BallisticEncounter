@@ -1,5 +1,5 @@
 //! Salon local avant une partie contre l'IA : on choisit son chapeau, la carte
-//! et le mode de jeu, sans serveur. Mêmes sélecteurs que le salon en
+//! le mode de jeu et les options, sans serveur. Mêmes sélecteurs que le salon en
 //! ligne.
 
 use crate::i18n::tr;
@@ -39,7 +39,7 @@ pub fn draw(settings: &mut Settings, picker: &mut Picker) -> SetupOutcome {
         &[tr("Jouer", "Play"), tr("Retour", "Back")],
     );
     match action {
-        Some(Action::Map(map)) => settings.map = map,
+        Some(Action::Map(map)) => settings.set_map(map),
         Some(Action::NewMap) => settings.map_seed = Some(new_map_seed()),
         Some(Action::Mode(mode)) => settings.set_mode(mode),
         Some(Action::Modifier(m, on)) => {

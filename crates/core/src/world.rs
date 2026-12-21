@@ -583,19 +583,15 @@ impl World {
     }
 
     /// Comme [`World::duel`], en sachant le type de carte de la manche
-    /// d'avant : en carte aléatoire, la nouvelle est d'un autre type. La
-    /// carte tirée apporte alors ses réglages (vent, roche, obstacles, voir
-    /// [`MapKind::preset`]).
+    /// d'avant : en carte aléatoire, la nouvelle est d'un autre type, avec
+    /// les options cochées dans le salon (vent, roche, obstacles…).
     pub fn duel_after(seed: u64, cfg: &Config, previous: Option<MapKind>) -> Self {
         let map_seed = cfg.map_seed.unwrap_or(seed);
         if cfg.map == MapKind::Random {
-            let mut picked = Config {
+            let picked = Config {
                 map: MapKind::Random.pick(map_seed, previous),
                 ..cfg.clone()
             };
-            for &m in picked.map.preset() {
-                m.apply_to_map(&mut picked);
-            }
             return Self::duel(seed, &picked);
         }
         if let Some(layout) = bodies::layout(map_seed, cfg) {
