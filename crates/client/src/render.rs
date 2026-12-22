@@ -2,7 +2,7 @@
 
 use ballistic_core::{
     Aabb, Archer, Arrow, ArrowKind, ArrowState, Character, Config, ObstacleLook, Shape, Shot, Side,
-    Vec2 as V, World,
+    Vec2 as V, World, BLACK_HOLE_REACH, BLACK_HOLE_SWALLOW,
 };
 use macroquad::prelude::*;
 
@@ -50,6 +50,7 @@ pub fn kind_color(kind: ArrowKind) -> Color {
         ArrowKind::Bouncy => Color::new(0.15, 0.60, 0.35, 1.0),
         ArrowKind::Shotgun => Color::new(0.80, 0.15, 0.45, 1.0),
         ArrowKind::Boomerang => Color::new(0.10, 0.55, 0.75, 1.0),
+        ArrowKind::BlackHole => Color::new(0.42, 0.20, 0.62, 1.0),
     }
 }
 
@@ -368,6 +369,14 @@ pub fn arrows(arrows: &[Arrow], cfg: &Config, wrap: Option<Aabb>, px: f32) {
             continue;
         }
         let (tail, tip) = (arrow.tail(cfg), arrow.pos);
+        if arrow.kind == ArrowKind::BlackHole {
+            // Le puits d'abord, sous la flèche et à part : il déborde
+            // largement de la flèche.
+            let c = arrow.well_center(cfg);
+            for d in wrap_copies(wrap, c, BLACK_HOLE_REACH) {
+                draw_black_hole(v(c + d), arrow.well, px, get_time() as f32);
+            }
+        }
         for d in wrap_copies(wrap, tip, cfg.arrow_length + 0.2) {
             if arrow.kind == ArrowKind::Boomerang {
                 // Un vrai boomerang, centré sur la flèche qui sert à la
@@ -383,6 +392,41 @@ pub fn arrows(arrows: &[Arrow], cfg: &Config, wrap: Option<Aabb>, px: f32) {
             }
         }
     }
+}
+
+/// Trou noir centré sur `c` (mètres). Actif (`well`) : un disque noir cerclé
+/// de violet, et des points qui s'enroulent vers lui jusqu'au bord de sa
+/// portée. Éteint : seulement un petit disque sombre. Couleurs opaques,
+/// mélangées à la main (voir le piège de transparence WebGL).
+fn draw_black_hole(c: Vec2, well: bool, px: f32, t: f32) {
+    let color = kind_color(ArrowKind::BlackHole);
+    if !well {
+        draw_circle(c.x, c.y, 0.22_f32.max(px * 3.0), INK);
+        draw_circle_lines(c.x, c.y, 0.22_f32.max(px * 3.0), px * 1.5, color);
+        return;
+    }
+    // Repères de la portée : deux cercles pâles.
+    let pale = Color::new(0.86, 0.82, 0.92, 1.0);
+    let mid = Color::new(0.70, 0.60, 0.82, 1.0);
+    draw_circle_lines(c.x, c.y, BLACK_HOLE_REACH, px * 1.2, pale);
+    draw_circle_lines(c.x, c.y, BLACK_HOLE_REACH * 0.5, px * 1.2, mid);
+    // Spirales de points qui tombent vers le centre.
+    let arms = 4;
+    let dots = 14;
+    for arm in 0..arms {
+        for k in 0..dots {
+            // u va de 0 (bord) à 1 (centre) et avance avec le temps.
+            let u = ((k as f32 + t * 3.0) / dots as f32).fract();
+            let r = BLACK_HOLE_REACH * (1.0 - u) * 0.95 + BLACK_HOLE_SWALLOW;
+            let a = arm as f32 * std::f32::consts::TAU / arms as f32 + u * 4.0 + t * 1.5;
+            let p = c + vec2(a.cos(), a.sin()) * r;
+            let col = if u < 0.5 { mid } else { color };
+            draw_circle(p.x, p.y, (0.05 + 0.07 * u).max(px * 1.5), col);
+        }
+    }
+    let core = BLACK_HOLE_SWALLOW.max(px * 5.0);
+    draw_circle(c.x, c.y, core * 1.35, color);
+    draw_circle(c.x, c.y, core, INK);
 }
 
 /// Rotation d'un boomerang en vol, pour le dessin seulement (rad/s).
@@ -586,6 +630,31 @@ pub fn arrow_icon(kind: ArrowKind, center: Vec2, size: f32) {
                 draw_line(end.x, end.y, e.x, e.y, 2.5, color);
             }
             draw_boomerang(p0, 0.6, 1.0, k * 0.8);
+        }
+        ArrowKind::BlackHole => {
+            // Un disque noir cerclé de violet, et une flèche qui s'y enroule.
+            let c = center + vec2(size * 0.18, 0.0);
+            draw_circle_lines(
+                c.x,
+                c.y,
+                size * 0.34,
+                2.0,
+                Color::new(0.80, 0.72, 0.88, 1.0),
+            );
+            let path = |u: f32| {
+                let a = std::f32::consts::PI + u * 2.6;
+                let r = size * (0.62 - 0.4 * u);
+                c + vec2(a.cos(), -a.sin()) * r
+            };
+            for i in 0..10 {
+                let p = path(0.15 + i as f32 * 0.07);
+                draw_circle(p.x, p.y, 2.0, color);
+            }
+            let (tail, tip) = (path(0.0), path(0.1));
+            let d = (tip - tail).normalize() * (len * 0.45);
+            draw_arrow_scaled(tip - d, tip, ArrowKind::Normal, 1.0, k * 0.7);
+            draw_circle(c.x, c.y, size * 0.17, color);
+            draw_circle(c.x, c.y, size * 0.12, INK);
         }
         ArrowKind::Normal => {
             let (tail, tip) = flat(center, 0.0, len);

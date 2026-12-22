@@ -127,6 +127,11 @@ const DICT: &[(&str, &str)] = &[
     ("Fleche boomerang", "Boomerang arrow"),
     ("Frottement de l'air", "Air drag"),
     ("Crescendo", "Crescendo"),
+    ("Fleche trou noir", "Black hole arrow"),
+    (
+        "Attire et avale les fleches proches",
+        "Pulls in and swallows nearby arrows",
+    ),
     (
         "+1 fleche tous les 5 tirs (8 max)",
         "+1 arrow every 5 shots (8 max)",
@@ -165,6 +170,7 @@ const DICT: &[(&str, &str)] = &[
     ("Rebondissante", "Bouncy"),
     ("Shotgun", "Shotgun"),
     ("Boomerang", "Boomerang"),
+    ("Trou noir", "Black hole"),
     // Serveur.
     (
         "Version du jeu differente du serveur : recharge la page (ou reessaie dans 5 min)",

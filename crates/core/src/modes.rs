@@ -63,6 +63,7 @@ impl GameMode {
                 Mechanic::BouncyArrow,
                 Mechanic::ShotgunArrow,
                 Mechanic::BoomerangArrow,
+                Mechanic::BlackHoleArrow,
             ],
             // Sans flèche cochée, les ballons donnent toutes les flèches spéciales.
             GameMode::Balloons => &[Mechanic::Balloons],
@@ -278,7 +279,7 @@ mod tests {
         assert_eq!(cfg.crescendo_every, 5);
         assert_eq!(cfg.crescendo_max, 8);
         assert_eq!(cfg.balloons, 0);
-        assert_eq!(cfg.arsenal.len(), 5);
+        assert_eq!(cfg.arsenal.len(), 6);
         assert!(!cfg.arsenal.contains(&ArrowKind::Normal));
     }
 

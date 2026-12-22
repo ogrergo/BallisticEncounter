@@ -34,5 +34,6 @@ pub use terrain::Terrain;
 pub use world::{
     crescendo_spread, min_archer_gap, Archer, Arrow, ArrowKind, ArrowState, Balloon, BowPose,
     Event, Material, Obstacle, ObstacleLook, Shot, Side, Target, TurnResult, Volley, World,
-    EXPLOSION_RADIUS, FIRE_RADIUS, SHOTGUN_PELLETS,
+    BLACK_HOLE_PULL, BLACK_HOLE_REACH, BLACK_HOLE_SWALLOW, EXPLOSION_RADIUS, FIRE_RADIUS,
+    SHOTGUN_PELLETS,
 };

@@ -27,8 +27,26 @@ const BLAST_PUSH: f32 = 8.0;
 const BLAST_SPEED: f32 = 30.0;
 /// Rotation d'une flèche plantée arrachée par le souffle (rad/s).
 const BLAST_SPIN: f32 = 12.0;
-/// Masse d'une flèche (unité arbitraire : toutes pèsent pareil).
+/// Masse d'une flèche (unité arbitraire) ; la flèche trou noir pèse
+/// [`BLACK_HOLE_MASS`] fois plus dans les chocs.
 const ARROW_MASS: f32 = 1.0;
+/// La flèche trou noir est très lourde : une flèche qui la percute est
+/// renvoyée sans presque la dévier.
+const BLACK_HOLE_MASS: f32 = 6.0;
+/// Attraction d'un trou noir (m³/s²) : à `r` mètres, une flèche est tirée
+/// vers lui à environ `BLACK_HOLE_PULL / r²` m/s² (≈ 50 m/s² à 2 m, cinq
+/// fois la gravité).
+pub const BLACK_HOLE_PULL: f32 = 200.0;
+/// Portée de l'attraction (m) : elle s'éteint en douceur jusqu'à ce rayon.
+pub const BLACK_HOLE_REACH: f32 = 8.0;
+/// Adoucissement près du centre (m), pour que l'attraction reste finie.
+const BLACK_HOLE_SOFTENING: f32 = 0.8;
+/// Une flèche qui passe à moins de ce rayon du trou noir est avalée (m).
+pub const BLACK_HOLE_SWALLOW: f32 = 0.5;
+/// Le puits d'un trou noir planté reste-t-il jusqu'à la fin de la manche ?
+/// Non (choix de Louis) : il attire encore jusqu'à la fin du tour, puis
+/// s'éteint : la flèche reste plantée comme une autre.
+pub const BLACK_HOLE_LASTS_ROUND: bool = false;
 /// Flèches tirées d'un coup par la flèche shotgun.
 pub const SHOTGUN_PELLETS: usize = 5;
 
@@ -140,16 +158,21 @@ pub enum ArrowKind {
     /// Part plus vite, ralentit puis revient vers son tireur, qui la rattrape
     /// sans dommage : voir [`BOOMERANG_PULL`].
     Boomerang,
+    /// Très lourde : elle attire et dévie les flèches qui passent près
+    /// d'elle, et avale celles qui passent trop près. Plantée, elle attire
+    /// encore jusqu'à la fin du tour : voir [`BLACK_HOLE_PULL`].
+    BlackHole,
 }
 
 impl ArrowKind {
     /// Les flèches spéciales.
-    pub const SPECIALS: [ArrowKind; 5] = [
+    pub const SPECIALS: [ArrowKind; 6] = [
         ArrowKind::Explosive,
         ArrowKind::Teleport,
         ArrowKind::Bouncy,
         ArrowKind::Shotgun,
         ArrowKind::Boomerang,
+        ArrowKind::BlackHole,
     ];
 
     /// Nom affiché (sans accents : la police par défaut n'en a pas).
@@ -161,6 +184,7 @@ impl ArrowKind {
             ArrowKind::Bouncy => "Rebondissante",
             ArrowKind::Shotgun => "Shotgun",
             ArrowKind::Boomerang => "Boomerang",
+            ArrowKind::BlackHole => "Trou noir",
         }
     }
 
@@ -169,6 +193,14 @@ impl ArrowKind {
         match self {
             ArrowKind::Boomerang => 1.4,
             _ => 1.0,
+        }
+    }
+
+    /// Masse dans les chocs entre flèches et contre la pierre.
+    pub fn mass(self) -> f32 {
+        match self {
+            ArrowKind::BlackHole => BLACK_HOLE_MASS,
+            _ => ARROW_MASS,
         }
     }
 }
@@ -363,6 +395,9 @@ pub struct Arrow {
     /// Accélération de retour d'une flèche boomerang en vol (opposée à sa
     /// direction de départ) ; nulle pour les autres.
     pub pull: Vec2,
+    /// Trou noir qui attire encore les flèches qui bougent (voir
+    /// [`BLACK_HOLE_PULL`]) ; faux pour les autres flèches.
+    pub well: bool,
 }
 
 impl Arrow {
@@ -388,6 +423,25 @@ impl Arrow {
     pub fn is_moving(&self) -> bool {
         matches!(self.state, ArrowState::Flying | ArrowState::Falling)
     }
+
+    /// Centre du puits d'un trou noir : son centre de gravité, qui reste
+    /// hors du sol quand la flèche est plantée.
+    pub fn well_center(&self, cfg: &Config) -> Vec2 {
+        self.center(cfg)
+    }
+}
+
+/// Attraction (m/s²) d'un puits en `well` sur un point en `p`.
+pub fn black_hole_pull(well: Vec2, p: Vec2) -> Vec2 {
+    let d = well - p;
+    let r2 = d.dot(d);
+    if r2 >= BLACK_HOLE_REACH * BLACK_HOLE_REACH {
+        return Vec2::ZERO;
+    }
+    let soft = r2 + BLACK_HOLE_SOFTENING * BLACK_HOLE_SOFTENING;
+    // Extinction douce jusqu'au bord de la portée.
+    let fade = 1.0 - r2 / (BLACK_HOLE_REACH * BLACK_HOLE_REACH);
+    d * (BLACK_HOLE_PULL * fade * fade / (soft * libm::sqrtf(soft)))
 }
 
 /// Ce qui s'est passé pendant un pas, pour les effets côté client.
@@ -463,6 +517,12 @@ pub enum Event {
     Caught {
         arrow: usize,
         archer: usize,
+    },
+    /// Une flèche passée trop près d'un trou noir est avalée.
+    Swallowed {
+        arrow: usize,
+        hole: usize,
+        at: Vec2,
     },
 }
 
@@ -1022,6 +1082,7 @@ impl World {
             } else {
                 Vec2::ZERO
             },
+            well: kind == ArrowKind::BlackHole,
         });
         self.arrows.len() - 1
     }
@@ -1038,6 +1099,14 @@ impl World {
 
     /// Applique d'un coup les dégâts et les téléportations du tour.
     pub fn end_turn(&mut self, cfg: &Config) {
+        if !BLACK_HOLE_LASTS_ROUND {
+            // Les trous noirs plantés s'éteignent avec le tour.
+            for a in &mut self.arrows {
+                if !a.is_moving() {
+                    a.well = false;
+                }
+            }
+        }
         for (archer, dmg) in self.archers.iter_mut().zip(&mut self.pending_damage) {
             archer.hp = archer.hp.saturating_sub(*dmg);
             *dmg = 0;
@@ -1245,8 +1314,16 @@ impl World {
             }
         }
 
-        // 1. Déplacements prévus pendant ce pas.
-        let moves: Vec<Option<(Vec2, Vec2)>> = self
+        // 1. Déplacements prévus pendant ce pas. Les trous noirs attirent
+        // les autres flèches qui bougent (pas les autres trous noirs).
+        let wells: Vec<(usize, Vec2)> = self
+            .arrows
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| a.well && a.state != ArrowState::Gone)
+            .map(|(j, a)| (j, a.well_center(cfg)))
+            .collect();
+        let mut moves: Vec<Option<(Vec2, Vec2)>> = self
             .arrows
             .iter()
             .map(|a| {
@@ -1266,6 +1343,12 @@ impl World {
                     } else {
                         Vec2::ZERO
                     };
+                    let mut acc = acc;
+                    if a.kind != ArrowKind::BlackHole {
+                        for &(_, c) in &wells {
+                            acc += black_hole_pull(c, a.center(cfg));
+                        }
+                    }
                     let vel = a.vel + (acc + pull + drag) * cfg.dt;
                     if a.spin == 0.0 {
                         (vel, a.pos + vel * cfg.dt)
@@ -1279,6 +1362,32 @@ impl World {
                 })
             })
             .collect();
+
+        // 1 bis. Une flèche passée trop près d'un trou noir est avalée.
+        if !wells.is_empty() {
+            for (i, mv) in moves.iter_mut().enumerate() {
+                let Some((_, new_pos)) = *mv else {
+                    continue;
+                };
+                let old = self.arrows[i];
+                if old.kind == ArrowKind::BlackHole {
+                    continue;
+                }
+                let c1 = new_pos - Vec2::from_angle(old.angle) * (cfg.arrow_length * COM_FROM_TIP);
+                let swallowed = wells.iter().find(|&&(_, w)| {
+                    segment_distance(old.center(cfg), c1, w, w) <= BLACK_HOLE_SWALLOW
+                });
+                if let Some(&(hole, at)) = swallowed {
+                    let arrow = &mut self.arrows[i];
+                    arrow.pos = at;
+                    arrow.vel = Vec2::ZERO;
+                    arrow.spin = 0.0;
+                    arrow.state = ArrowState::Gone;
+                    *mv = None;
+                    events.push(Event::Swallowed { arrow: i, hole, at });
+                }
+            }
+        }
 
         // 2. Collisions entre flèches qui bougent : elles rebondissent l'une
         // sur l'autre en tournoyant, et restent dangereuses.
@@ -1614,7 +1723,7 @@ impl World {
             n = -n;
         }
 
-        let (ma, mb) = (ARROW_MASS, ARROW_MASS);
+        let (ma, mb) = (a.kind.mass(), b.kind.mass());
         let l2 = cfg.arrow_length * cfg.arrow_length / 12.0;
         let (ia, ib) = (ma * l2, mb * l2);
         let (ra, rb) = (contact - a.center(cfg), contact - b.center(cfg));
@@ -1678,7 +1787,7 @@ impl World {
             self.rest_against(i, angle, tip, contact, n, cfg);
             return false;
         }
-        let m = ARROW_MASS;
+        let m = self.arrows[i].kind.mass();
         let inertia = m * cfg.arrow_length * cfg.arrow_length / 12.0;
         let k = |dir: Vec2| 1.0 / m + r.cross(dir) * r.cross(dir) / inertia;
         let jn = (1.0 + STONE_RESTITUTION) * approach / k(n);
@@ -2457,6 +2566,7 @@ mod tests {
             age: 0,
             pellet: false,
             pull: Vec2::ZERO,
+            well: false,
         });
         // Tir tendu : la flèche passe vers 1 m de haut à x = 10 m.
         w.fire(
