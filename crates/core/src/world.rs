@@ -34,15 +34,24 @@ const ARROW_MASS: f32 = 1.0;
 /// renvoyée sans presque la dévier.
 const BLACK_HOLE_MASS: f32 = 6.0;
 /// Attraction d'un trou noir (m³/s²) : à `r` mètres, une flèche est tirée
-/// vers lui à environ `BLACK_HOLE_PULL / r²` m/s² (≈ 50 m/s² à 2 m, cinq
-/// fois la gravité).
-pub const BLACK_HOLE_PULL: f32 = 200.0;
+/// vers lui à environ `BLACK_HOLE_PULL / r²` m/s² (≈ 125 m/s² à 2 m, plus
+/// de douze fois la gravité ; ≈ 20 m/s² encore à 5 m).
+pub const BLACK_HOLE_PULL: f32 = 500.0;
 /// Portée de l'attraction (m) : elle s'éteint en douceur jusqu'à ce rayon.
-pub const BLACK_HOLE_REACH: f32 = 8.0;
+pub const BLACK_HOLE_REACH: f32 = 12.0;
 /// Adoucissement près du centre (m), pour que l'attraction reste finie.
 const BLACK_HOLE_SOFTENING: f32 = 0.8;
 /// Une flèche qui passe à moins de ce rayon du trou noir est avalée (m).
-pub const BLACK_HOLE_SWALLOW: f32 = 0.5;
+pub const BLACK_HOLE_SWALLOW: f32 = 0.7;
+/// Quand un trou noir se plante, les archers dans sa portée glissent vers
+/// lui le long du sol : jusqu'à ce nombre de mètres tout près, moins en
+/// s'éloignant (rien au bord de la portée).
+pub const BLACK_HOLE_ARCHER_PULL: f32 = 9.0;
+/// Les ballons dérivent vers un trou noir actif : vitesse de dérive
+/// (m/s) = attraction (m/s²) × ce facteur (s), plafonnée à
+/// [`BLACK_HOLE_BALLOON_MAX_SPEED`].
+const BLACK_HOLE_BALLOON_DRIFT: f32 = 0.25;
+const BLACK_HOLE_BALLOON_MAX_SPEED: f32 = 12.0;
 /// Le puits d'un trou noir planté reste-t-il jusqu'à la fin de la manche ?
 /// Non (choix de Louis) : il attire encore jusqu'à la fin du tour, puis
 /// s'éteint : la flèche reste plantée comme une autre.
@@ -517,6 +526,10 @@ pub enum Event {
     Caught {
         arrow: usize,
         archer: usize,
+    },
+    /// Un ballon a dérivé jusque dans un trou noir : il disparaît.
+    BalloonSwallowed {
+        at: Vec2,
     },
     /// Une flèche passée trop près d'un trou noir est avalée.
     Swallowed {
@@ -1363,6 +1376,42 @@ impl World {
             })
             .collect();
 
+        // Les ballons dérivent vers les trous noirs actifs ; trop près, ils
+        // sont avalés (sans rien donner).
+        if !wells.is_empty() && !self.balloons.is_empty() {
+            let mut k = 0;
+            while k < self.balloons.len() {
+                let b = self.balloons[k];
+                let mut pull = Vec2::ZERO;
+                for &(_, c) in &wells {
+                    pull += black_hole_pull(c, b.pos);
+                }
+                let mut drift = pull * BLACK_HOLE_BALLOON_DRIFT;
+                let speed = drift.length();
+                if speed > BLACK_HOLE_BALLOON_MAX_SPEED {
+                    drift = drift * (BLACK_HOLE_BALLOON_MAX_SPEED / speed);
+                }
+                let pos = b.pos + drift * cfg.dt;
+                let eaten = wells
+                    .iter()
+                    .any(|&(_, c)| (pos - c).length() <= BLACK_HOLE_SWALLOW + b.radius);
+                if eaten {
+                    self.balloons.remove(k);
+                    events.push(Event::BalloonSwallowed { at: pos });
+                } else {
+                    self.balloons[k].pos = pos;
+                    k += 1;
+                }
+            }
+        }
+        // Les trous noirs qui bougent encore : s'ils se plantent pendant ce
+        // pas, ils aspirent les archers proches (voir plus bas).
+        let flying_holes: Vec<usize> = wells
+            .iter()
+            .map(|&(j, _)| j)
+            .filter(|&j| self.arrows[j].is_moving())
+            .collect();
+
         // 1 bis. Une flèche passée trop près d'un trou noir est avalée.
         if !wells.is_empty() {
             for (i, mv) in moves.iter_mut().enumerate() {
@@ -1653,7 +1702,48 @@ impl World {
             }
         }
         self.apply_kicks(&kicks);
+        for j in flying_holes {
+            if self.arrows[j].state == ArrowState::Stuck {
+                self.pull_archers(j, cfg, &mut events);
+            }
+        }
         events
+    }
+
+    /// Un trou noir vient de se planter : chaque archer vivant dans sa
+    /// portée glisse vers lui le long du sol (voir [`BLACK_HOLE_ARCHER_PULL`]),
+    /// sans le dépasser.
+    fn pull_archers(&mut self, hole: usize, cfg: &Config, events: &mut Vec<Event>) {
+        let c = self.arrows[hole].well_center(cfg);
+        for k in 0..self.archers.len() {
+            let archer = self.archers[k];
+            if !archer.is_alive() || self.arrows[hole].in_archer == Some(k) {
+                continue;
+            }
+            let d = archer.hitbox(cfg).distance(c);
+            if d >= BLACK_HOLE_REACH {
+                continue;
+            }
+            let fade = 1.0 - d / BLACK_HOLE_REACH;
+            let right = Vec2::new(archer.up.y, -archer.up.x);
+            let dx = (c - archer.pos).dot(right);
+            // On s'arrête au bord du trou, sans le traverser.
+            let room = dx.abs() - cfg.archer_half_width - BLACK_HOLE_SWALLOW;
+            let pull = (BLACK_HOLE_ARCHER_PULL * fade).min(room);
+            if pull < 0.1 {
+                continue;
+            }
+            let from = archer.pos;
+            let step = dx.signum() * pull;
+            if self.bodies.is_empty() {
+                self.move_archer(k, archer.pos.x + step, cfg);
+            } else {
+                self.move_archer_on_bodies(k, archer.pos + right * step, cfg);
+            }
+            if (self.archers[k].pos - from).length() > 0.05 {
+                events.push(Event::Pushed { archer: k, from });
+            }
+        }
     }
 
     /// Poussées du souffle sur les flèches : celles qui bougent changent de
