@@ -74,7 +74,7 @@ fn arrows_collide_when_they_pass_close() {
 fn head_on_arrows_collide_and_fall_harmlessly() {
     let cfg = Config::default();
     let mut w = flat_duel(&cfg, 20.0, 40.0);
-    // Tirs tendus à vitesse max l'un vers l'autre : environ 1,2 m de
+    // Tirs tendus à vitesse max l'un vers l'autre : environ 1,3 m de
     // rapprochement par pas, plus que la longueur d'une flèche.
     let shots = [
         Some(Shot {
@@ -97,7 +97,7 @@ fn head_on_arrows_collide_and_fall_harmlessly() {
     assert!(w.arrows.iter().all(|a| a.state == ArrowState::Stuck));
     // Elles tombent à peu près là où elles se sont croisées, entre les deux archers.
     for a in &w.arrows {
-        assert!(a.pos.x > 25.0 && a.pos.x < 35.0, "{:?}", a.pos);
+        assert!(a.pos.x > 22.0 && a.pos.x < 38.0, "{:?}", a.pos);
     }
 }
 

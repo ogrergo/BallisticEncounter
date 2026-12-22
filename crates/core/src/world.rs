@@ -72,12 +72,6 @@ pub fn crescendo_spread(turn: u32, cfg: &Config) -> u32 {
     }
     (1 + turn / cfg.crescendo_every).min(cfg.crescendo_max.max(1))
 }
-/// Rappel du boomerang (m/s²) : une poussée à l'horizontale (pour son
-/// archer), vers l'arrière du tir. Il file, ralentit, puis revient sur ses pas
-/// en retombant. Tiré à ~39° (tan = gravité / rappel), il revient à son tireur
-/// qui le rattrape ; plus bas, il touche au loin à l'aller ; plus haut, il
-/// retombe au retour entre les deux.
-pub const BOOMERANG_PULL: f32 = 12.0;
 /// Écart d'angle entre deux flèches voisines du shotgun (rad) : le cône
 /// fait 4 × 0,05 = 0,2 rad (environ 11°) d'ouverture.
 const SHOTGUN_SPREAD: f32 = 0.05;
@@ -168,9 +162,6 @@ pub enum ArrowKind {
     Bouncy,
     /// Part en gerbe : [`SHOTGUN_PELLETS`] flèches en cône.
     Shotgun,
-    /// Part plus vite, ralentit puis revient vers son tireur, qui la rattrape
-    /// sans dommage : voir [`BOOMERANG_PULL`].
-    Boomerang,
     /// Très lourde : elle attire et dévie les flèches qui passent près
     /// d'elle, et avale celles qui passent trop près. Plantée, elle attire
     /// encore jusqu'à la fin du tour : voir [`BLACK_HOLE_PULL`].
@@ -179,12 +170,11 @@ pub enum ArrowKind {
 
 impl ArrowKind {
     /// Les flèches spéciales.
-    pub const SPECIALS: [ArrowKind; 6] = [
+    pub const SPECIALS: [ArrowKind; 5] = [
         ArrowKind::Explosive,
         ArrowKind::Teleport,
         ArrowKind::Bouncy,
         ArrowKind::Shotgun,
-        ArrowKind::Boomerang,
         ArrowKind::BlackHole,
     ];
 
@@ -196,16 +186,7 @@ impl ArrowKind {
             ArrowKind::Teleport => "Teleportation",
             ArrowKind::Bouncy => "Rebondissante",
             ArrowKind::Shotgun => "Shotgun",
-            ArrowKind::Boomerang => "Boomerang",
             ArrowKind::BlackHole => "Trou noir",
-        }
-    }
-
-    /// Facteur sur la vitesse de départ.
-    pub fn speed_factor(self) -> f32 {
-        match self {
-            ArrowKind::Boomerang => 1.4,
-            _ => 1.0,
         }
     }
 
@@ -405,9 +386,6 @@ pub struct Arrow {
     /// Fait partie d'une gerbe (shotgun, crescendo) : les flèches d'une
     /// même gerbe partent du même point et ne se percutent pas entre elles.
     pub pellet: bool,
-    /// Accélération de retour d'une flèche boomerang en vol (opposée à sa
-    /// direction de départ) ; nulle pour les autres.
-    pub pull: Vec2,
     /// Trou noir qui attire encore les flèches qui bougent (voir
     /// [`BLACK_HOLE_PULL`]) ; faux pour les autres flèches.
     pub well: bool,
@@ -525,11 +503,6 @@ pub enum Event {
     },
     OutOfBounds {
         arrow: usize,
-    },
-    /// Un boomerang revenu à son tireur, qui le rattrape sans dommage.
-    Caught {
-        arrow: usize,
-        archer: usize,
     },
     /// Un archer aspiré jusqu'au bord d'un trou noir qui vient de se
     /// planter en `at` : un PV en moins.
@@ -1080,7 +1053,7 @@ impl World {
         }
         self.arrows.push(Arrow {
             pos,
-            vel: dir * (cfg.arrow_speed(shot.power) * kind.speed_factor()),
+            vel: dir * cfg.arrow_speed(shot.power),
             angle: shot.angle,
             state: ArrowState::Flying,
             owner,
@@ -1091,16 +1064,6 @@ impl World {
             spin: 0.0,
             age: 0,
             pellet: false,
-            pull: if kind == ArrowKind::Boomerang {
-                // L'horizontale de l'archer (perpendiculaire à sa tête), dans
-                // le sens opposé au tir.
-                let up = self.archers[owner].up;
-                let right = Vec2::new(up.y, -up.x);
-                let back = if dir.dot(right) >= 0.0 { -1.0 } else { 1.0 };
-                right * (back * BOOMERANG_PULL)
-            } else {
-                Vec2::ZERO
-            },
             well: kind == ArrowKind::BlackHole,
         });
         self.arrows.len() - 1
@@ -1349,26 +1312,18 @@ impl World {
                 a.is_moving().then(|| {
                     // Le vent pousse toutes les flèches qui bougent, même
                     // celles qui tournoient après un choc.
-                    let acc = self.accel(a.pos, true, cfg);
+                    let mut acc = self.accel(a.pos, true, cfg);
                     // Frottement de l'air, opposé à la vitesse et en v² : les
                     // tirs rapides et longs perdent le plus de vitesse.
                     let drag = a.vel * (-cfg.air_drag * a.vel.length());
                     // Euler semi-implicite : vitesse d'abord, puis position.
                     // (Il garde les orbites stables autour des planètes.)
-                    // Le boomerang en vol est rappelé vers son tireur ; après
-                    // un choc, il tombe comme une autre flèche.
-                    let pull = if a.state == ArrowState::Flying {
-                        a.pull
-                    } else {
-                        Vec2::ZERO
-                    };
-                    let mut acc = acc;
                     if a.kind != ArrowKind::BlackHole {
                         for &(_, c) in &wells {
                             acc += black_hole_pull(c, a.center(cfg));
                         }
                     }
-                    let vel = a.vel + (acc + pull + drag) * cfg.dt;
+                    let vel = a.vel + (acc + drag) * cfg.dt;
                     if a.spin == 0.0 {
                         (vel, a.pos + vel * cfg.dt)
                     } else {
@@ -1557,21 +1512,6 @@ impl World {
                 Some((t, hit)) => {
                     let at = old.pos.lerp(new_pos, t);
                     self.pop_balloons(i, old.pos, at, cfg, &mut events);
-                    if old.kind == ArrowKind::Boomerang
-                        && matches!(hit, Hit::Archer(k) if k == old.owner)
-                    {
-                        // Le boomerang revient dans la main de son tireur.
-                        let arrow = &mut self.arrows[i];
-                        arrow.pos = at;
-                        arrow.vel = Vec2::ZERO;
-                        arrow.spin = 0.0;
-                        arrow.state = ArrowState::Gone;
-                        events.push(Event::Caught {
-                            arrow: i,
-                            archer: old.owner,
-                        });
-                        continue;
-                    }
                     if self.bounce(i, vel, at, hit) {
                         events.push(Event::Bounce { arrow: i, at });
                         continue;
@@ -2064,7 +2004,20 @@ impl World {
             arrow.state = ArrowState::Stuck;
             return;
         }
-        let mid = arrow.pos.x - dir.x * cfg.arrow_length * 0.5;
+        let mut mid = arrow.pos.x - dir.x * cfg.arrow_length * 0.5;
+        // Au pied d'un obstacle : elle se couche à côté, pas dedans.
+        let reach = cfg.arrow_length * 0.5;
+        let y = self.terrain.height_at(mid) + 0.03;
+        for o in &self.obstacles {
+            let b = o.aabb;
+            if y > b.min.y && y < b.max.y && mid + reach > b.min.x && mid - reach < b.max.x {
+                mid = if mid * 2.0 < b.min.x + b.max.x {
+                    b.min.x - reach
+                } else {
+                    b.max.x + reach
+                };
+            }
+        }
         // Pointe du côté où elle était, sur un sol qui peut être en pente.
         let half = if dir.x >= 0.0 { 0.5 } else { -0.5 } * cfg.arrow_length;
         let on_ground = |x: f32| Vec2::new(x, self.terrain.height_at(x) + 0.03);
@@ -2533,6 +2486,8 @@ mod tests {
     fn range_matches_ballistic_formula() {
         let cfg = Config {
             map_width: 200.0,
+            // La formule est celle du vide.
+            air_drag: 0.0,
             ..Config::default()
         };
         // Cible hors de portée, au bord de la map.
@@ -2685,7 +2640,6 @@ mod tests {
             spin: 0.0,
             age: 0,
             pellet: false,
-            pull: Vec2::ZERO,
             well: false,
         });
         // Tir tendu : la flèche passe vers 1 m de haut à x = 10 m.

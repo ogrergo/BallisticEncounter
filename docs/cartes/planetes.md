@@ -34,7 +34,6 @@ _À écrire_
 | Téléportation | | | |
 | Rebondissante | | | |
 | Shotgun | | | |
-| Boomerang | | | |
 
 ## Questions ouvertes
 - Chaque planète a-t-elle son propre look (glace, lave, herbe) ?

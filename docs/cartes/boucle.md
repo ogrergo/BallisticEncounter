@@ -34,7 +34,6 @@ _À écrire_
 | Téléportation | | | |
 | Rebondissante | | | |
 | Shotgun | | | |
-| Boomerang | | | |
 
 ## Questions ouvertes
 - Comment montrer au premier coup d'œil que les bords se rejoignent ?

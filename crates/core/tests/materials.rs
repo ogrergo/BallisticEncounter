@@ -182,7 +182,6 @@ fn flat_falling_arrow_hits_rock_edge_with_its_shaft() {
         spin: 0.0,
         age: 0,
         pellet: false,
-        pull: ballistic_core::Vec2::ZERO,
         well: false,
     });
     let mut knocked = false;

@@ -34,7 +34,6 @@ _À écrire_
 | Téléportation | | | |
 | Rebondissante | | | |
 | Shotgun | | | |
-| Boomerang | | | |
 
 ## Questions ouvertes
 - Quel lien visuel avec Planètes : même espace, ou ambiance différente ?

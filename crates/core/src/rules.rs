@@ -34,10 +34,6 @@ pub enum Mechanic {
     Balloons,
     /// Flèche shotgun : plusieurs flèches partent en cône.
     ShotgunArrow,
-    /// Frottement de l'air : les flèches ralentissent pendant le vol.
-    AirDrag,
-    /// Flèche boomerang : elle fait demi-tour en vol et revient.
-    BoomerangArrow,
     /// Crescendo : une flèche de plus par tir tous les 5 tirs de la manche
     /// (jusqu'à 8), tirées en gerbe.
     Crescendo,
@@ -47,9 +43,8 @@ pub enum Mechanic {
 
 impl Mechanic {
     /// Toutes les mécaniques, dans l'ordre d'affichage du salon.
-    pub const ALL: [Mechanic; 14] = [
+    pub const ALL: [Mechanic; 12] = [
         Mechanic::Wind,
-        Mechanic::AirDrag,
         Mechanic::RockBounce,
         Mechanic::Obstacles,
         Mechanic::SuddenDeath,
@@ -59,7 +54,6 @@ impl Mechanic {
         Mechanic::TeleportArrow,
         Mechanic::BouncyArrow,
         Mechanic::ShotgunArrow,
-        Mechanic::BoomerangArrow,
         Mechanic::BlackHoleArrow,
         Mechanic::Balloons,
     ];
@@ -67,16 +61,11 @@ impl Mechanic {
     /// Les options qu'on coche dans le salon en plus du mode de jeu : elles
     /// ne changent pas le mode. Choisir une carte coche ses options par
     /// défaut (voir [`MapKind::preset`]).
-    pub const OPTIONS: [Mechanic; 4] = [
-        Mechanic::Wind,
-        Mechanic::Obstacles,
-        Mechanic::RockBounce,
-        Mechanic::AirDrag,
-    ];
+    pub const OPTIONS: [Mechanic; 3] = [Mechanic::Wind, Mechanic::Obstacles, Mechanic::RockBounce];
 
     /// Les modificateurs qu'on coche dans le salon (les modes de jeu en
     /// sont des lots), dans l'ordre d'affichage.
-    pub const MODIFIERS: [Mechanic; 10] = [
+    pub const MODIFIERS: [Mechanic; 9] = [
         Mechanic::SuddenDeath,
         Mechanic::Crescendo,
         Mechanic::Balloons,
@@ -85,7 +74,6 @@ impl Mechanic {
         Mechanic::TeleportArrow,
         Mechanic::BouncyArrow,
         Mechanic::ShotgunArrow,
-        Mechanic::BoomerangArrow,
         Mechanic::BlackHoleArrow,
     ];
 
@@ -102,15 +90,13 @@ impl Mechanic {
             Mechanic::BouncyArrow => "bouncy_arrow",
             Mechanic::Balloons => "balloons",
             Mechanic::ShotgunArrow => "shotgun_arrow",
-            Mechanic::BoomerangArrow => "boomerang_arrow",
-            Mechanic::AirDrag => "air_drag",
             Mechanic::Crescendo => "crescendo",
             Mechanic::BlackHoleArrow => "black_hole_arrow",
         }
     }
 
     /// Depuis un identifiant. L'ancien « vent tournant » est devenu le vent ;
-    /// les cases retirées (aperçus, jauge, gravité faible, flèche lourde…)
+    /// les cases retirées (aperçus, jauge, gravité faible, frottement, boomerang…)
     /// donnent `None`.
     pub fn from_id(id: &str) -> Option<Self> {
         if id == "wind_per_turn" {
@@ -132,8 +118,6 @@ impl Mechanic {
             Mechanic::BouncyArrow => "Fleche rebondissante",
             Mechanic::Balloons => "Ballons bonus",
             Mechanic::ShotgunArrow => "Fleche shotgun",
-            Mechanic::BoomerangArrow => "Fleche boomerang",
-            Mechanic::AirDrag => "Frottement de l'air",
             Mechanic::Crescendo => "Crescendo",
             Mechanic::BlackHoleArrow => "Fleche trou noir",
         }
@@ -152,8 +136,6 @@ impl Mechanic {
             Mechanic::BouncyArrow => "Rebondit sur sol et obstacles",
             Mechanic::Balloons => "Perce-les : fleche speciale",
             Mechanic::ShotgunArrow => "5 fleches tirees en cone",
-            Mechanic::BoomerangArrow => "Va, freine et revient vers toi",
-            Mechanic::AirDrag => "Les tirs longs ralentissent",
             Mechanic::Crescendo => "+1 fleche tous les 5 tirs (8 max)",
             Mechanic::BlackHoleArrow => "Attire et avale les fleches proches",
         }
@@ -166,7 +148,6 @@ impl Mechanic {
             Mechanic::TeleportArrow => Some(ArrowKind::Teleport),
             Mechanic::BouncyArrow => Some(ArrowKind::Bouncy),
             Mechanic::ShotgunArrow => Some(ArrowKind::Shotgun),
-            Mechanic::BoomerangArrow => Some(ArrowKind::Boomerang),
             Mechanic::BlackHoleArrow => Some(ArrowKind::BlackHole),
             _ => None,
         }
@@ -266,11 +247,6 @@ impl Rules {
             cfg.balloons = BALLOONS;
         }
         cfg.arsenal = self.enabled().filter_map(Mechanic::arrow_kind).collect();
-        if self.is_on(Mechanic::AirDrag) {
-            cfg.air_drag = AIR_DRAG;
-            // L'arc tire un peu plus fort pour garder une portée proche.
-            cfg.arrow_speed_max = AIR_DRAG_SPEED_MAX;
-        }
         if self.is_on(Mechanic::SuddenDeath) {
             cfg.archer_hp = 1;
         }
@@ -285,13 +261,6 @@ impl Rules {
 /// Assez fort pour dévier un tir de plusieurs mètres, mais une cible à 80 m
 /// reste atteignable plein vent de face à la vitesse maximale (portée ~83 m).
 const WIND_MAX: f32 = 4.2;
-/// Frottement de l'air (1/m) : une flèche à 40 m/s perd environ un quart de
-/// sa vitesse sur un tir de 100 m, et arrive plus plongeante qu'elle n'est partie.
-const AIR_DRAG: f32 = 0.003;
-/// Vitesse maximale de l'arc avec le frottement (m/s) : portée maximale
-/// ~120 m (125 m sans frottement à 35 m/s), et une cible à 80 m reste
-/// atteignable plein vent de face.
-const AIR_DRAG_SPEED_MAX: f32 = 40.0;
 /// Zones de roche par manche.
 const ROCK_ZONES: u32 = 3;
 /// Obstacles par manche.
@@ -320,15 +289,16 @@ mod tests {
     #[test]
     fn no_mechanic_is_the_default_config() {
         assert_eq!(Rules::default().config(), Config::default());
-        // Ancienne case, désormais toujours active : ignorée.
-        assert_eq!(Rules::from_ids(&["arrow_physics"]), Rules::default());
-        // Cases retirées (gravité faible, aperçus, jauge, flèche lourde) : ignorées.
+        // Anciennes cases, désormais toujours actives ou retirées : ignorées.
         for id in [
+            "arrow_physics",
+            "air_drag",
             "low_gravity",
             "aim_preview",
             "short_preview",
             "power_gauge",
             "heavy_arrow",
+            "boomerang_arrow",
         ] {
             assert_eq!(Rules::from_ids(&[id]), Rules::default(), "{id}");
         }

@@ -34,7 +34,6 @@ _À écrire_
 | Téléportation | | | |
 | Rebondissante | | | |
 | Shotgun | | | |
-| Boomerang | | | |
 
 ## Questions ouvertes
 - Parallaxe ou non : un fond de grotte sombre en couches ?

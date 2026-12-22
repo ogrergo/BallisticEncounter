@@ -124,8 +124,6 @@ const DICT: &[(&str, &str)] = &[
     ("Fleche rebondissante", "Bouncy arrow"),
     ("Ballons bonus", "Bonus balloons"),
     ("Fleche shotgun", "Shotgun arrow"),
-    ("Fleche boomerang", "Boomerang arrow"),
-    ("Frottement de l'air", "Air drag"),
     ("Crescendo", "Crescendo"),
     ("Fleche trou noir", "Black hole arrow"),
     (
@@ -158,18 +156,12 @@ const DICT: &[(&str, &str)] = &[
     ),
     ("Perce-les : fleche speciale", "Pop them: special arrow"),
     ("5 fleches tirees en cone", "5 arrows fired in a cone"),
-    (
-        "Va, freine et revient vers toi",
-        "Flies out, slows down and comes back",
-    ),
-    ("Les tirs longs ralentissent", "Long shots slow down"),
     // Flèches (core/world.rs).
     ("Normale", "Normal"),
     ("Explosive", "Explosive"),
     ("Teleportation", "Teleport"),
     ("Rebondissante", "Bouncy"),
     ("Shotgun", "Shotgun"),
-    ("Boomerang", "Boomerang"),
     ("Trou noir", "Black hole"),
     // Serveur.
     (

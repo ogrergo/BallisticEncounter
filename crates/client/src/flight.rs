@@ -56,6 +56,13 @@ impl Flight {
         self.world.is_idle()
     }
 
+    /// PV à afficher : ceux de l'archer moins les coups déjà reçus pendant ce
+    /// tour (la simulation, elle, ne les retire qu'à la fin du tour).
+    pub fn displayed_hp(&self, archer: usize) -> u8 {
+        let hit = self.world.pending_damage[archer];
+        self.world.archers[archer].hp.saturating_sub(hit)
+    }
+
     /// Avance la simulation du temps écoulé. Renvoie les événements survenus.
     pub fn update(&mut self, frame_dt: f32, cfg: &Config) -> Vec<Event> {
         let mut events = Vec::new();
@@ -136,5 +143,49 @@ impl Flight {
     /// Repart d'un monde vierge de trace (nouvelle carte ou flèches retirées).
     pub fn reset(&mut self, world: World) {
         *self = Self::new(world);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ballistic_core::ArrowKind;
+
+    #[test]
+    fn explosion_damage_shows_before_the_turn_ends() {
+        let cfg = Config::default();
+        let mut world = World::duel(5, &cfg);
+        world.arrow_kind = Some(ArrowKind::Explosive);
+        let mut early = false;
+        for i in 0..400 {
+            let shot = Shot {
+                angle: 0.1 + (i / 20) as f32 * 0.05,
+                power: 0.3 + (i % 20) as f32 * 0.035,
+            };
+            let mut flight = Flight::new(world.clone());
+            flight.fire(0, shot, &cfg);
+            // Une autre flèche, tirée très haut, prolonge le tour.
+            let high = Shot {
+                angle: 1.5,
+                power: 1.0,
+            };
+            flight.fire(0, high, &cfg);
+            while !flight.is_idle() {
+                let burned = flight
+                    .update(cfg.dt, &cfg)
+                    .iter()
+                    .any(|e| matches!(e, Event::Burned { archer: 1, .. }));
+                if burned && !flight.is_idle() {
+                    assert_eq!(flight.world.archers[1].hp, cfg.archer_hp);
+                    assert_eq!(flight.displayed_hp(1), cfg.archer_hp - 1);
+                    early = true;
+                    break;
+                }
+            }
+            if early {
+                break;
+            }
+        }
+        assert!(early, "aucun tir n'a brûlé l'adversaire");
     }
 }

@@ -753,12 +753,6 @@ impl Duel {
                     self.slides[archer] = (start - to, SLIDE_TIME);
                 }
                 Event::Explosion { at, .. } => self.explosions.push((at, 0.0)),
-                Event::Caught { arrow, .. } => {
-                    // Le boomerang revient dans la main : un rond de sa couleur.
-                    let at = self.flight.world.arrows[arrow].pos;
-                    self.impacts
-                        .push((at, render::kind_color(ArrowKind::Boomerang), 0.0));
-                }
                 // Avalée par un trou noir : un rond violet au centre.
                 Event::Swallowed { at, .. } => {
                     self.impacts
@@ -917,6 +911,8 @@ impl Duel {
             if let Some(&c) = self.characters.get(i) {
                 render::archer_hat(&archer, &self.cfg, c, px);
             }
+            // Un PV perdu disparaît au moment du coup, sans attendre la fin du tour.
+            archer.hp = self.flight.displayed_hp(i);
             render::hp_pips(&archer, &self.cfg, px);
         }
 
