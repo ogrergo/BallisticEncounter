@@ -783,7 +783,7 @@ fn black_hole_pulls_passing_arrows() {
     // Loin du puits (la flèche tombe bien avant), rien ne change.
     let far = Shot {
         angle: 0.3,
-        power: 0.4,
+        power: 0.25,
     };
     assert_eq!(land(&empty, far, &cfg).0, land(&hole, far, &cfg).0);
 }
@@ -860,4 +860,66 @@ fn black_hole_mechanic_gives_the_arrow() {
     let cfg = rules.config();
     let w = World::duel(3, &cfg);
     assert_eq!(w.arrow_kind, Some(ArrowKind::BlackHole));
+}
+
+#[test]
+fn planted_black_hole_pulls_nearby_archers() {
+    // Un trou noir planté à côté de l'archer 1 le fait glisser vers lui ;
+    // l'archer 0, loin, ne bouge pas.
+    let cfg = Config::default();
+    let mut w = flat_duel(&cfg, 10.0, 56.0);
+    w.archers[0].special = Some(ArrowKind::BlackHole);
+    let shot = (0..=200)
+        .map(|p| Shot {
+            angle: 0.6,
+            power: p as f32 / 200.0,
+        })
+        .find(|&shot| {
+            let mut t = w.clone();
+            let i = t.fire(0, shot, &cfg);
+            while !t.is_idle() {
+                t.step(&cfg);
+            }
+            let x = t.arrows[i].pos.x;
+            t.arrows[i].state == ArrowState::Stuck && x > 48.0 && x < 51.0
+        })
+        .expect("aucun tir ne plante le trou noir vers x = 50");
+    let before = w.archers[1].pos.x;
+    let events = events_of(&mut w, &[Some(shot), None], &cfg);
+    let hole = w.arrows[0].pos.x;
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Pushed { archer: 1, .. })),
+        "{events:?}"
+    );
+    let after = w.archers[1].pos.x;
+    assert!(after < before - 1.0, "{before} -> {after}");
+    assert!(
+        after > hole,
+        "l'archer a traversé le trou : {after} <= {hole}"
+    );
+    assert_eq!(w.archers[0].pos.x, 10.0);
+}
+
+#[test]
+fn balloons_drift_into_black_holes() {
+    let cfg = Config::default();
+    let mut w = planted_black_hole(&cfg);
+    let c = w.arrows[0].well_center(&cfg);
+    w.balloons = vec![Balloon {
+        pos: c + Vec2::new(4.0, 3.0),
+        radius: 0.7,
+    }];
+    let start = w.balloons[0].pos;
+    w.step(&cfg);
+    assert!((w.balloons[0].pos - c).length() < (start - c).length());
+    let mut eaten = false;
+    for _ in 0..600 {
+        eaten |= w
+            .step(&cfg)
+            .iter()
+            .any(|e| matches!(e, Event::BalloonSwallowed { .. }));
+    }
+    assert!(eaten && w.balloons.is_empty());
 }

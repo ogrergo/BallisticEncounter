@@ -758,7 +758,7 @@ impl Duel {
                         .push((at, render::kind_color(ArrowKind::Boomerang), 0.0));
                 }
                 // Avalée par un trou noir : un rond violet au centre.
-                Event::Swallowed { at, .. } => {
+                Event::Swallowed { at, .. } | Event::BalloonSwallowed { at } => {
                     self.impacts
                         .push((at, render::kind_color(ArrowKind::BlackHole), 0.0));
                 }
