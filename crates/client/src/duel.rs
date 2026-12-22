@@ -909,6 +909,8 @@ impl Duel {
             if let Some(&c) = self.characters.get(i) {
                 render::archer_hat(&archer, &self.cfg, c, px);
             }
+            // Un PV perdu disparaît au moment du coup, sans attendre la fin du tour.
+            archer.hp = self.flight.displayed_hp(i);
             render::hp_pips(&archer, &self.cfg, px);
         }
 
