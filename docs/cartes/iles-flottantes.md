@@ -34,7 +34,6 @@ _À écrire_
 | Téléportation | | | |
 | Rebondissante | | | |
 | Shotgun | | | |
-| Boomerang | | | |
 
 ## Questions ouvertes
 - Qu'y a-t-il sous les îles : ciel, mer de nuages, vide ?

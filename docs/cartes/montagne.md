@@ -35,7 +35,6 @@ _À écrire : haute montagne froide, on tire en cloche ?_
 | Téléportation | | | |
 | Rebondissante | | | |
 | Shotgun | | | |
-| Boomerang | | | |
 
 ## Questions ouvertes
 - Le brouillard cache-t-il un peu les flèches qui le traversent, ou reste-t-il purement indicatif ?

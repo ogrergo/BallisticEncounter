@@ -63,7 +63,7 @@ pub struct Config {
     pub target_height: f32,
 
     /// Frottement de l'air : décélération de `air_drag × v²` opposée à la
-    /// vitesse d'une flèche (1/m). 0 = pas de frottement.
+    /// vitesse d'une flèche (1/m). Toujours actif, sur toutes les cartes.
     pub air_drag: f32,
 
     /// Vent le plus fort, tiré au sort à chaque tour d'un match (m/s²
@@ -119,7 +119,9 @@ impl Default for Config {
             kill_y: -20.0,
 
             arrow_speed_min: 10.0,
-            arrow_speed_max: 35.0,
+            // Portée maximale ~120 m avec le frottement de l'air ; une cible à
+            // 80 m reste atteignable plein vent de face.
+            arrow_speed_max: 40.0,
             arrow_length: 1.1,
             arrow_radius: 0.08,
 
@@ -136,7 +138,9 @@ impl Default for Config {
             target_half_width: 0.4,
             target_height: 1.8,
 
-            air_drag: 0.0,
+            // Une flèche à 40 m/s perd environ un quart de sa vitesse sur un
+            // tir de 100 m, et arrive plus plongeante qu'elle n'est partie.
+            air_drag: 0.003,
 
             wind_max: 0.0,
             short_preview: 0.6,

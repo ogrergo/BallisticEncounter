@@ -751,12 +751,6 @@ impl Duel {
                     self.slides[archer] = (start - to, SLIDE_TIME);
                 }
                 Event::Explosion { at, .. } => self.explosions.push((at, 0.0)),
-                Event::Caught { arrow, .. } => {
-                    // Le boomerang revient dans la main : un rond de sa couleur.
-                    let at = self.flight.world.arrows[arrow].pos;
-                    self.impacts
-                        .push((at, render::kind_color(ArrowKind::Boomerang), 0.0));
-                }
                 // Avalée par un trou noir : un rond violet au centre.
                 Event::Swallowed { at, .. } => {
                     self.impacts

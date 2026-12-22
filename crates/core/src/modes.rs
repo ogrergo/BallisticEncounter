@@ -62,7 +62,6 @@ impl GameMode {
                 Mechanic::TeleportArrow,
                 Mechanic::BouncyArrow,
                 Mechanic::ShotgunArrow,
-                Mechanic::BoomerangArrow,
                 Mechanic::BlackHoleArrow,
             ],
             // Sans flèche cochée, les ballons donnent toutes les flèches spéciales.
@@ -104,9 +103,6 @@ fn only(rules: &Rules, list: &[Mechanic]) -> Rules {
 fn only_modifiers(rules: &Rules) -> Rules {
     only(rules, &Mechanic::MODIFIERS)
 }
-
-/// Les options qu'une carte peut cocher d'office (voir [`MapKind::preset`]).
-const MAP_OPTIONS: [Mechanic; 3] = [Mechanic::Wind, Mechanic::Obstacles, Mechanic::RockBounce];
 
 /// Peut-on cocher `m` dans le salon (modificateur ou option) ?
 fn checkable(m: Mechanic) -> bool {
@@ -175,14 +171,12 @@ impl Settings {
     }
 
     /// Passe à la carte `map` et coche ses options par défaut (voir
-    /// [`MapKind::preset`]), décoche les autres options qui vont avec une
-    /// carte. Le frottement de l'air et les modificateurs ne bougent pas.
+    /// [`MapKind::preset`]), décoche les autres. Les modificateurs ne
+    /// bougent pas.
     pub fn set_map(&mut self, map: MapKind) {
         self.map = map;
         for m in Mechanic::OPTIONS {
-            if MAP_OPTIONS.contains(&m) {
-                self.mods.set(m, map.preset().contains(&m));
-            }
+            self.mods.set(m, map.preset().contains(&m));
         }
     }
 
@@ -253,18 +247,17 @@ mod tests {
         assert!(s.mods.is_on(Mechanic::Wind), "Collines : vent par défaut");
         assert_eq!(s.mode(), GameMode::Deathmatch);
         assert!(s.set_modifier(Mechanic::Wind, false));
-        assert!(s.set_modifier(Mechanic::AirDrag, true));
+        assert!(s.set_modifier(Mechanic::RockBounce, false));
         assert_eq!(s.mode(), GameMode::Deathmatch);
         // Changer de mode garde les options.
         s.set_mode(GameMode::Balloons);
-        assert!(!s.mods.is_on(Mechanic::Wind) && s.mods.is_on(Mechanic::AirDrag));
+        assert!(!s.mods.is_on(Mechanic::Wind) && s.mods.is_on(Mechanic::Obstacles));
         let cfg = s.config_for(2);
-        assert_eq!(cfg.wind_max, 0.0);
-        assert!(cfg.air_drag > 0.0);
-        // Choisir une carte coche ses options, sans toucher au frottement.
+        assert_eq!((cfg.wind_max, cfg.rock_zones), (0.0, 0));
+        assert!(cfg.obstacles > 0);
+        // Choisir une carte coche ses options.
         s.set_map(MapKind::Mountain);
         assert!(s.mods.is_on(Mechanic::Wind) && !s.mods.is_on(Mechanic::Obstacles));
-        assert!(s.mods.is_on(Mechanic::AirDrag));
         assert_eq!(s.mode(), GameMode::Balloons);
         // Du vent sur une carte qui n'en a pas d'office.
         s.set_map(MapKind::Cave);
@@ -279,7 +272,7 @@ mod tests {
         assert_eq!(cfg.crescendo_every, 5);
         assert_eq!(cfg.crescendo_max, 8);
         assert_eq!(cfg.balloons, 0);
-        assert_eq!(cfg.arsenal.len(), 6);
+        assert_eq!(cfg.arsenal.len(), 5);
         assert!(!cfg.arsenal.contains(&ArrowKind::Normal));
     }
 

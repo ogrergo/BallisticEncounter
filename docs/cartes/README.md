@@ -73,7 +73,7 @@ Ce qu'on devra construire une fois pour toutes les cartes.
 ### Matrice des interactions
 À remplir carte par carte : comment chaque flèche agit sur chaque élément du
 décor. Flèches actuelles : normale, explosive (feu puis souffle),
-téléportation, rebondissante, shotgun, boomerang.
+téléportation, rebondissante, shotgun, trou noir.
 
 ## Idées en vrac (toutes cartes)
 - 

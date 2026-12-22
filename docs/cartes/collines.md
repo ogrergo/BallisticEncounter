@@ -35,7 +35,6 @@ _À écrire : la carte d'origine, douce et accueillante ?_
 | Téléportation | | | |
 | Rebondissante | | | |
 | Shotgun | | | |
-| Boomerang | | | |
 
 ## Questions ouvertes
 - Le feu se propage-t-il d'une touffe à l'autre, et combien de temps l'herbe reste brûlée (la manche, ou repousse) ?

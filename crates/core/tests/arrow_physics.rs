@@ -151,7 +151,6 @@ fn tumbling(pos: Vec2, vel: Vec2, angle: f32, spin: f32) -> Arrow {
         spin,
         age: 0,
         pellet: false,
-        pull: ballistic_core::Vec2::ZERO,
         well: false,
     }
 }
