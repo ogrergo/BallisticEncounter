@@ -914,12 +914,17 @@ fn balloons_drift_into_black_holes() {
     let start = w.balloons[0].pos;
     w.step(&cfg);
     assert!((w.balloons[0].pos - c).length() < (start - c).length());
-    let mut eaten = false;
+    // Avalé, il compte comme percé par le tireur du trou noir (l'archer 0).
+    w.archers[0].special = None;
+    let mut won = None;
     for _ in 0..600 {
-        eaten |= w
-            .step(&cfg)
-            .iter()
-            .any(|e| matches!(e, Event::BalloonSwallowed { .. }));
+        for e in w.step(&cfg) {
+            if let Event::BalloonPopped { arrow: 0, kind, .. } = e {
+                won = Some(kind);
+            }
+        }
     }
-    assert!(eaten && w.balloons.is_empty());
+    assert!(w.balloons.is_empty());
+    let kind = won.expect("ballon avalé sans rien donner");
+    assert_eq!(w.archers[0].special, Some(kind));
 }

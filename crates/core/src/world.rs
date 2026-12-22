@@ -527,10 +527,6 @@ pub enum Event {
         arrow: usize,
         archer: usize,
     },
-    /// Un ballon a dérivé jusque dans un trou noir : il disparaît.
-    BalloonSwallowed {
-        at: Vec2,
-    },
     /// Une flèche passée trop près d'un trou noir est avalée.
     Swallowed {
         arrow: usize,
@@ -1377,7 +1373,7 @@ impl World {
             .collect();
 
         // Les ballons dérivent vers les trous noirs actifs ; trop près, ils
-        // sont avalés (sans rien donner).
+        // sont avalés et comptent comme percés par le tireur du trou noir.
         if !wells.is_empty() && !self.balloons.is_empty() {
             let mut k = 0;
             while k < self.balloons.len() {
@@ -1394,10 +1390,10 @@ impl World {
                 let pos = b.pos + drift * cfg.dt;
                 let eaten = wells
                     .iter()
-                    .any(|&(_, c)| (pos - c).length() <= BLACK_HOLE_SWALLOW + b.radius);
-                if eaten {
+                    .find(|&&(_, c)| (pos - c).length() <= BLACK_HOLE_SWALLOW + b.radius);
+                if let Some(&(hole, _)) = eaten {
                     self.balloons.remove(k);
-                    events.push(Event::BalloonSwallowed { at: pos });
+                    self.award_balloon(hole, pos, k, cfg, &mut events);
                 } else {
                     self.balloons[k].pos = pos;
                     k += 1;
@@ -2195,22 +2191,32 @@ impl World {
                 continue;
             }
             self.balloons.remove(j);
-            let pool: &[ArrowKind] = if cfg.arsenal.is_empty() {
-                &ArrowKind::SPECIALS
-            } else {
-                &cfg.arsenal
-            };
-            let mut rng =
-                Rng::new(self.seed ^ self.tick.wrapping_mul(0x2545_F491_4F6C_DD1D) ^ j as u64);
-            let kind = pool[(rng.next_u64() % pool.len() as u64) as usize];
-            let owner = self.arrows[i].owner;
-            self.archers[owner].special = Some(kind);
-            events.push(Event::BalloonPopped {
-                arrow: i,
-                at: b.pos,
-                kind,
-            });
+            self.award_balloon(i, b.pos, j, cfg, events);
         }
+    }
+
+    /// Ballon percé en `at` par la flèche `i` (ou avalé par le trou noir
+    /// `i`) : son tireur gagne une flèche spéciale, tirée au sort. `salt`
+    /// distingue les ballons crevés pendant le même pas.
+    fn award_balloon(
+        &mut self,
+        i: usize,
+        at: Vec2,
+        salt: usize,
+        cfg: &Config,
+        events: &mut Vec<Event>,
+    ) {
+        let pool: &[ArrowKind] = if cfg.arsenal.is_empty() {
+            &ArrowKind::SPECIALS
+        } else {
+            &cfg.arsenal
+        };
+        let mut rng =
+            Rng::new(self.seed ^ self.tick.wrapping_mul(0x2545_F491_4F6C_DD1D) ^ salt as u64);
+        let kind = pool[(rng.next_u64() % pool.len() as u64) as usize];
+        let owner = self.arrows[i].owner;
+        self.archers[owner].special = Some(kind);
+        events.push(Event::BalloonPopped { arrow: i, at, kind });
     }
 
     /// Premier obstacle touché par le segment parcouru pendant le pas.
