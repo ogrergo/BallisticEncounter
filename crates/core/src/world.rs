@@ -1628,6 +1628,11 @@ impl World {
                         }
                         Hit::Archer(archer) => {
                             arrow.in_archer = Some(archer);
+                            // Un trou noir qui touche un archer se referme
+                            // dans sa cible : sinon, planté dans son corps, il
+                            // avalerait les flèches qui visent cet archer et
+                            // le protégerait.
+                            arrow.well = false;
                             direct = Some(archer);
                             let dmg = &mut self.pending_damage[archer];
                             *dmg = dmg.saturating_add(1);
@@ -1699,7 +1704,7 @@ impl World {
         }
         self.apply_kicks(&kicks);
         for j in flying_holes {
-            if self.arrows[j].state == ArrowState::Stuck {
+            if self.arrows[j].state == ArrowState::Stuck && self.arrows[j].well {
                 self.pull_archers(j, cfg, &mut events);
             }
         }

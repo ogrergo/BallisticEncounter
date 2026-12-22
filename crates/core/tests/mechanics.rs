@@ -928,3 +928,50 @@ fn balloons_drift_into_black_holes() {
     let kind = won.expect("ballon avalé sans rien donner");
     assert_eq!(w.archers[0].special, Some(kind));
 }
+
+#[test]
+fn black_hole_hitting_an_archer_hurts_and_closes() {
+    // Touché de plein fouet par un trou noir : 1 PV, et le trou se referme
+    // dans sa cible. Une seconde flèche du même tour (rafale) l'atteint
+    // encore au lieu d'être avalée près de lui.
+    let cfg = Config::default();
+    let world = flat_duel(&cfg, 10.0, 40.0);
+    let shot = (0..=400)
+        .map(|p| Shot {
+            angle: 0.4,
+            power: p as f32 / 400.0,
+        })
+        .find(|&shot| {
+            let mut w = world.clone();
+            w.archers[0].special = Some(ArrowKind::BlackHole);
+            let r = w.play_turn(&[Some(shot), None], &cfg);
+            r.events
+                .iter()
+                .any(|(_, e)| matches!(e, Event::HitArcher { archer: 1, .. }))
+        })
+        .expect("aucun trou noir ne touche l'archer 1");
+    let mut w = world.clone();
+    w.archers[0].special = Some(ArrowKind::BlackHole);
+    let mut events = Vec::new();
+    w.fire(0, shot, &cfg);
+    while !w.is_idle() {
+        events.extend(w.step(&cfg));
+        if w.arrows[0].in_archer == Some(1) {
+            break;
+        }
+    }
+    assert!(
+        !w.arrows[0].well,
+        "le trou noir attire encore depuis le corps"
+    );
+    // Une flèche normale tirée maintenant sur l'archer 1 le touche.
+    let i = w.fire(0, shot, &cfg);
+    while !w.is_idle() {
+        events.extend(w.step(&cfg));
+    }
+    assert_eq!(w.arrows[i].in_archer, Some(1), "{events:?}");
+    w.end_turn(&cfg);
+    assert_eq!(w.archers[1].hp, cfg.archer_hp - 2);
+    // Il n'a pas été déplacé par le trou noir qui l'a touché.
+    assert_eq!(w.archers[1].pos.x, 40.0);
+}
