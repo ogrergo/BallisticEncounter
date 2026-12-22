@@ -49,7 +49,6 @@ pub fn kind_color(kind: ArrowKind) -> Color {
         ArrowKind::Teleport => Color::new(0.55, 0.30, 0.80, 1.0),
         ArrowKind::Bouncy => Color::new(0.15, 0.60, 0.35, 1.0),
         ArrowKind::Shotgun => Color::new(0.80, 0.15, 0.45, 1.0),
-        ArrowKind::Boomerang => Color::new(0.10, 0.55, 0.75, 1.0),
         ArrowKind::BlackHole => Color::new(0.42, 0.20, 0.62, 1.0),
     }
 }
@@ -378,18 +377,7 @@ pub fn arrows(arrows: &[Arrow], cfg: &Config, wrap: Option<Aabb>, px: f32) {
             }
         }
         for d in wrap_copies(wrap, tip, cfg.arrow_length + 0.2) {
-            if arrow.kind == ArrowKind::Boomerang {
-                // Un vrai boomerang, centré sur la flèche qui sert à la
-                // physique. En vol, il tourne sur lui-même.
-                let angle = if arrow.state == ArrowState::Flying {
-                    arrow.angle + arrow.age as f32 * cfg.dt * BOOMERANG_SPIN
-                } else {
-                    arrow.angle
-                };
-                draw_boomerang(v((tail + tip) * 0.5 + d), angle, px, 1.0);
-            } else {
-                draw_arrow(v(tail + d), v(tip + d), arrow.kind, px);
-            }
+            draw_arrow(v(tail + d), v(tip + d), arrow.kind, px);
         }
     }
 }
@@ -429,43 +417,6 @@ fn draw_black_hole(c: Vec2, well: bool, px: f32, t: f32) {
     draw_circle(c.x, c.y, core, INK);
 }
 
-/// Rotation d'un boomerang en vol, pour le dessin seulement (rad/s).
-const BOOMERANG_SPIN: f32 = 14.0;
-
-/// Boomerang en forme de V, centré sur `center`, tourné de `angle` (radians,
-/// repère du monde ; en coordonnées écran, passer l'angle opposé). `k`
-/// multiplie sa taille (1 = à l'échelle du jeu, en mètres).
-fn draw_boomerang(center: Vec2, angle: f32, px: f32, k: f32) {
-    let color = kind_color(ArrowKind::Boomerang);
-    let arm = 0.55 * k;
-    let w = (0.13 * k).max(px * 3.0);
-    let edge = (0.04 * k).max(px * 1.2);
-    // Deux bras écartés d'environ 105°, le coude vers l'arrière.
-    let dir = |a: f32| vec2(a.cos(), a.sin());
-    let (d1, d2) = (dir(angle + 0.92), dir(angle - 0.92));
-    let elbow = center - (d1 + d2) * (arm * 0.25);
-    // Chaque bras est un peu courbé : trois segments.
-    let arm_points = |d: Vec2| {
-        let side = vec2(-d.y, d.x) * if d == d1 { -1.0 } else { 1.0 };
-        [
-            elbow,
-            elbow + d * (arm * 0.35) + side * (arm * 0.05),
-            elbow + d * (arm * 0.7) + side * (arm * 0.06),
-            elbow + d * arm + side * (arm * 0.03),
-        ]
-    };
-    for (width, c) in [(w + edge * 2.0, INK), (w, color)] {
-        for d in [d1, d2] {
-            let pts = arm_points(d);
-            for pair in pts.windows(2) {
-                draw_line(pair[0].x, pair[0].y, pair[1].x, pair[1].y, width, c);
-                draw_circle(pair[1].x, pair[1].y, width / 2.0, c);
-            }
-        }
-        draw_circle(elbow.x, elbow.y, width / 2.0, c);
-    }
-}
-
 /// Flèche de la queue à la pointe ; le trait garde au moins 2 pixels de large.
 /// L'empennage prend la couleur du pouvoir de la flèche.
 fn draw_arrow(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32) {
@@ -475,11 +426,6 @@ fn draw_arrow(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32) {
 /// Comme `draw_arrow`, avec les détails (pointe, empennage, épaisseurs)
 /// multipliés par `k` : sert à dessiner une flèche en grand, à l'écran.
 fn draw_arrow_scaled(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32, k: f32) {
-    if kind == ArrowKind::Boomerang {
-        let d = tip - tail;
-        draw_boomerang((tail + tip) * 0.5, d.y.atan2(d.x), px, k);
-        return;
-    }
     let shaft = ARROW_SHAFT * k;
     draw_line(tail.x, tail.y, tip.x, tip.y, shaft.max(px * 2.5), INK);
     let dir = (tip - tail).normalize_or_zero();
@@ -505,8 +451,7 @@ fn draw_arrow_scaled(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32, k: f32) {
 
 /// Flèches par tir (crescendo) : `count` petites flèches debout, côte à
 /// côte, à partir de `top_left` (coordonnées écran), hautes de `height`,
-/// l'empennage dans la couleur du pouvoir `kind` (toujours dessinées en
-/// flèche, même boomerang, pour rester lisibles). Renvoie la largeur occupée.
+/// l'empennage dans la couleur du pouvoir `kind`. Renvoie la largeur occupée.
 pub fn arrow_count(count: u32, kind: ArrowKind, top_left: Vec2, height: f32) -> f32 {
     let step = height * 0.45;
     let fletch = kind_color(kind);
@@ -601,35 +546,6 @@ pub fn arrow_icon(kind: ArrowKind, center: Vec2, size: f32) {
             }
             draw_circle_lines(neck.x, neck.y - h * 0.1, h * 0.1, 3.0, color);
             draw_arrow_scaled(tail, tip, kind, 1.0, k * 0.9);
-        }
-        ArrowKind::Boomerang => {
-            // Il part vers la droite en montant, fait demi-tour et revient
-            // vers la gauche, vers son point de départ.
-            let p0 = center + vec2(-size * 0.42, size * 0.0);
-            let p1 = center + vec2(size * 0.75, -size * 0.65);
-            let p2 = center + vec2(size * 0.75, size * 0.45);
-            let p3 = center + vec2(-size * 0.15, size * 0.35);
-            let at = |t: f32| {
-                let u = 1.0 - t;
-                p0 * (u * u * u)
-                    + p1 * (3.0 * u * u * t)
-                    + p2 * (3.0 * u * t * t)
-                    + p3 * (t * t * t)
-            };
-            let n = 16;
-            for i in 2..n - 1 {
-                let p = at(i as f32 / n as f32 * 0.92);
-                draw_circle(p.x, p.y, 2.0, color);
-            }
-            // Une pointe au bout des pointillés : il revient vers son départ.
-            let end = at(0.92);
-            let back = (end - at(0.85)).normalize();
-            let side = vec2(-back.y, back.x);
-            for s in [1.0, -1.0] {
-                let e = end - back * 7.0 + side * (6.0 * s);
-                draw_line(end.x, end.y, e.x, e.y, 2.5, color);
-            }
-            draw_boomerang(p0, 0.6, 1.0, k * 0.8);
         }
         ArrowKind::BlackHole => {
             // Un disque noir cerclé de violet, et une flèche qui s'y enroule.

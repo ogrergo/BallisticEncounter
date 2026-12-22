@@ -23,13 +23,13 @@ fichier à jour.
 | Vent par manche | À décider | ❌ Écarté | S | Remplacé par le vent qui change à chaque tour : plus de vent fixe pour toute la manche (choix de Louis, PR 45). |
 | Gravité faible | À décider | ❌ Écarté | S | Gravité divisée par deux. Case retirée du salon (PR 41). |
 | Vent qui change à chaque tour | Option du salon (tout le monde) | ✅ Implémenté | S | Vent qui change de force et de sens à chaque tour. Case « Vent » dans les options du salon (PR 72), cochée par défaut sur Collines et Montagne. Ignoré sur les cartes sans gravité vers le bas. |
-| Frottement de l'air | Option du salon (tout le monde) | ✅ Implémenté | S | Case « Frottement de l'air » dans les options du salon (PR 72) : freinage en v², une flèche perd environ un quart de sa vitesse sur un long tir et retombe plus raide. L'arc tire à 40 m/s au lieu de 35 pour garder la portée. PR 35. |
+| Frottement de l'air | Par défaut dans le jeu | ✅ Implémenté | S | Toujours actif, sur toutes les cartes et dans tous les modes, sans case (choix de Louis) : freinage en v², une flèche perd environ un quart de sa vitesse sur un long tir et retombe plus raide. L'arc tire à 40 m/s pour garder ~120 m de portée. PR 35. |
 | Rebond sur la roche | Option du salon (tout le monde) | ✅ Implémenté | M | 3 zones grises par manche, les flèches y rebondissent (4 rebonds au plus). Case « Roche » dans les options du salon (PR 72), cochée par défaut sur Collines. |
 | Gravité inversée en milieu de carte | Option du salon (tout le monde) | 💡 Idée | M | Bande verticale où les flèches remontent. |
 | Chocs physiques entre flèches | Par défaut dans le jeu | ✅ Implémenté | M | Deux flèches qui se percutent rebondissent selon l'angle et le point d'impact, tournoient, puis se plantent (pointe en avant) ou se couchent. Une flèche déviée blesse encore si elle arrive pointe en avant. Dans le jeu de base, plus de case dans le salon. |
 | Matières des obstacles (rochers durs) | Par défaut dans le jeu | ✅ Implémenté | M | Rochers et murs en pierre : la flèche tape dessus comme sur une autre flèche (rebond selon l'angle et le point d'impact, tournoie, retombe) au lieu de s'y planter. Troncs et feuillage en bois : la flèche s'y plante. L'explosive éclate sur la pierre. PR 39. |
 | Brouillard que les flèches dissipent | Option du salon (tout le monde) | 💡 Idée | L | Un brouillard (particules, effet volumétrique) cache plus ou moins les autres archers ; chaque flèche qui le traverse le dissipe peu à peu sur son passage. |
-| Options cochables (vent, obstacles, roche, frottement) | Option du salon (tout le monde) | ✅ Implémenté | S | Ligne « Options » sous la carte dans le salon : Vent, Obstacles, Roche, Frottement de l'air, cochés en plus du mode de jeu (ne font pas passer en Perso, gardés quand on change de mode). Choisir une carte coche ses options par défaut, puis on les change. En carte aléatoire, les options cochées valent pour toutes les manches. PR 72. |
+| Options cochables (vent, obstacles, roche) | Option du salon (tout le monde) | ✅ Implémenté | S | Ligne « Options » sous la carte dans le salon : Vent, Obstacles, Roche, cochés en plus du mode de jeu (ne font pas passer en Perso, gardés quand on change de mode). Choisir une carte coche ses options par défaut, puis on les change. En carte aléatoire, les options cochées valent pour toutes les manches. PR 72. |
 
 ## Règles du match
 
@@ -44,7 +44,7 @@ fichier à jour.
 | Match en 1 manche / en 5 manches | Option du salon (tout le monde) | 💡 Idée | S | Plutôt un réglage qu'une case. |
 | Mode « Crescendo » (de plus en plus de flèches) | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Crescendo », cochée dans Deathmatch : 1 flèche par tir, puis une de plus tous les 5 tirs de la manche (8 au plus), en gerbe comme le shotgun ; le compte repart à 1 à chaque manche. Petites flèches en haut à gauche avec « +1 dans N tirs ». PR 70. |
 | Mode armée (3 archers par joueur) | Option du salon (tout le monde) | 💡 Idée | L | Chaque joueur a 3 archers qui tirent tous en même temps (une visée par archer) ; il faut abattre toute l'armée adverse. |
-| Modes de jeu (Deathmatch, Ballons, Perso) | Par défaut dans le jeu | ✅ Implémenté | M | Un mode = un lot de modificateurs. Deathmatch (par défaut) : 1 PV, crescendo, une flèche spéciale au hasard à chaque manche. Ballons : 3 PV, les ballons donnent les flèches spéciales. Cocher ou décocher une case passe en Perso. Les options (vent, roche, obstacles, frottement) se cochent à part (PR 72). PR 66, 68. |
+| Modes de jeu (Deathmatch, Ballons, Perso) | Par défaut dans le jeu | ✅ Implémenté | M | Un mode = un lot de modificateurs. Deathmatch (par défaut) : 1 PV, crescendo, une flèche spéciale au hasard à chaque manche. Ballons : 3 PV, les ballons donnent les flèches spéciales. Cocher ou décocher une case passe en Perso. Les options (vent, roche, obstacles) se cochent à part (PR 72). PR 66, 68. |
 
 ## Visée et aides
 
@@ -67,11 +67,11 @@ fichier à jour.
 | Flèche bouclier (parer les flèches adverses) | Option du salon (tout le monde) | 💡 Idée | M | Plus grosse hitbox ; en vol, elle repousse les flèches qui la croisent, qui rebondissent dessus. Sert à parer un tir en croisant sa trajectoire. Se sert des chocs physiques entre flèches déjà en place. |
 | Flèche de téléportation | Option du salon (tout le monde) | ✅ Implémenté |  | Case « Flèche téléportation » : l'archer apparaît là où elle se plante, à la fin du tour. |
 | Flèche rebondissante | Option du salon (tout le monde) | ✅ Implémenté |  | Case « Flèche rebondissante » : rebondit sur le sol, les obstacles et les flèches plantées en gardant 95 % de sa vitesse (12 rebonds au plus). |
-| Mode flèche absolue | Option du salon (tout le monde) | ✅ Implémenté |  | C'est le mode Deathmatch (par défaut, PR 66) : une flèche spéciale tirée au sort à chaque manche parmi les six, la même pour tous. En Perso : cocher des flèches spéciales sans les ballons. |
+| Mode flèche absolue | Option du salon (tout le monde) | ✅ Implémenté |  | C'est le mode Deathmatch (par défaut, PR 66) : une flèche spéciale tirée au sort à chaque manche parmi les cinq, la même pour tous. En Perso : cocher des flèches spéciales sans les ballons. |
 | Bonus à tirer (petits ballons) | Option du salon (tout le monde) | ✅ Implémenté |  | Mode Ballons (3 PV) ou case « Ballons bonus » : 2 ballons qui repoussent à chaque tour ; en percer un donne une flèche spéciale pour le tir suivant, tirée parmi les flèches cochées (toutes si aucune). |
 | Flèche shotgun | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Flèche shotgun » : 5 flèches en cône (0,2 rad, environ 11°), 1 PV chacune ; les flèches d'une gerbe ne se percutent pas entre elles. PR 34. |
 | Flèche explosive (feu puis souffle) | Option du salon (tout le monde) | ✅ Implémenté | M | Double explosion (PR 67) : d'abord le feu (2 m, 1 PV à chaque archer dedans, tireur compris ; pas en plus d'une touche directe), puis le souffle (5 m) qui repousse les archers jusqu'à 8 m, dévie les flèches en vol et arrache les flèches plantées. PR 34, 67. |
-| Flèche boomerang | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Flèche boomerang » : dessinée comme un vrai boomerang en V qui tourne sur lui-même en vol, icône du salon avec son trajet aller-retour. Part 1,4 × plus vite et subit un rappel horizontal vers l'arrière : tirée bas, elle touche au loin à l'aller ; plus haut, elle fait demi-tour et retombe au retour ; vers 39°, elle revient à son tireur qui la rattrape sans dommage (rond bleu dans sa main). PR 50, PR 61. |
+| Flèche boomerang | À décider | ❌ Écarté | M | Partait vite, faisait demi-tour et revenait vers son tireur (PR 50, 61). Retirée du jeu (choix de Louis). |
 | Flèche trou noir | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Flèche trou noir » (aussi dans Deathmatch et les ballons). Elle attire les flèches qui bougent jusqu'à 12 m (≈ 125 m/s² à 2 m, 20 m/s² à 5 m), avale celles qui passent à moins de 0,7 m, et pèse 6 fois plus dans les chocs. Les ballons dérivent vers elle ; un ballon avalé compte comme percé par son tireur (il gagne la flèche spéciale) ; quand elle se plante, les archers à moins de 12 m glissent vers elle (jusqu'à 9 m tout près). Plantée, elle attire encore jusqu'à la fin du tour puis s'éteint (choix de Louis). Les trous noirs ne s'attirent pas entre eux. PR 74 puis plus forte. |
 | Flèche éclair | Option du salon (tout le monde) | 💡 Idée | M | Quand elle se plante, un éclair tombe du ciel sur elle ; l'électricité saute de flèche en flèche (plantées à proximité) et électrocute les archers dans le coin. |
 | Téléportation dès que la flèche touche le sol | Option du salon (tout le monde) | 💡 Idée | S | Changement de la flèche de téléportation : le tireur est téléporté au moment où elle touche le sol, plus à la fin du tour. Si elle se plante avant que la flèche adverse arrive, on esquive. |
@@ -153,12 +153,11 @@ tous les réglages sont sur la même page. À gauche, une petite grille de
 **chapeaux** (sans nom) : chacun choisit le sien, sans effet sur la partie.
 Au centre : la **carte** (un dessin et un nom par type), avec en dessous sa
 description et le bouton « Autre tirage » (un dé) qui régénère la carte du
-même type, et la ligne **Options** (vent, obstacles, roche, frottement de
-l'air) ; puis le **mode de jeu** et ses **modificateurs**, des cases à
+même type, et la ligne **Options** (vent, obstacles, roche) ; puis le **mode de jeu** et ses **modificateurs**, des cases à
 cocher toujours visibles.
 
 Un mode de jeu est un lot de modificateurs : Deathmatch (mort subite,
-crescendo et les six flèches spéciales) ou Ballons (ballons bonus seuls). Cocher ou décocher
+crescendo et les cinq flèches spéciales) ou Ballons (ballons bonus seuls). Cocher ou décocher
 une case passe en mode « Perso » ; si les cases retombent sur celles d'un
 mode, ce mode se rallume. Les options se cochent en plus du mode : elles ne
 font pas passer en Perso et restent quand on change de mode. Choisir une
@@ -174,7 +173,6 @@ de victoire, un second ramène tout le monde au salon (plus de revanche).
 | Case | Effet |
 | --- | --- |
 | Vent | Un vent pousse les flèches ; il change de force et de sens à chaque tour. |
-| Frottement de l'air | Freinage en v² (0,003 /m) : une flèche perd environ un quart de sa vitesse sur un long tir et retombe plus raide. L'arc tire à 40 m/s au lieu de 35 pour garder ~120 m de portée. |
 | Roche | 3 zones de roche grises par manche : les flèches y rebondissent. |
 | Obstacles | 2 obstacles (rocher, mur ou arbre) entre les archers. |
 | Mort subite | 1 PV : la première touche gagne la manche. |
@@ -184,13 +182,13 @@ de victoire, un second ramène tout le monde au salon (plus de revanche).
 | Flèche shotgun | 5 flèches en cône (0,2 rad), 1 PV chacune. |
 | Flèche téléportation | Le tireur apparaît là où elle se plante (pas dans un archer), à la fin du tour. |
 | Flèche rebondissante | Rebondit sur le sol, les obstacles et les flèches plantées en perdant très peu de vitesse (12 fois au plus). |
-| Flèche boomerang | Un boomerang qui tourne en vol : il part plus vite, freine, fait demi-tour et revient. Tiré bas, il touche au loin à l'aller ; tiré haut, il retombe au retour ; son tireur le rattrape sans dommage. |
 | Flèche trou noir | Attire les flèches en mouvement jusqu'à 8 m, avale celles qui passent à moins de 0,5 m ; plantée, attire encore jusqu'à la fin du tour. |
 | Ballons bonus | 2 ballons en l'air, qui repoussent à chaque tour : en percer un donne une flèche spéciale au tir suivant. |
 
-Toujours actifs, sans case : l'aperçu court (0,6 s de trajectoire) et la jauge
-de force avec le repère du tir précédent. Les anciennes cases « Aperçu de
-trajectoire », « Aperçu court », « Jauge de force », « Flèche lourde » et « Vent tournant »
+Toujours actifs, sans case : le frottement de l'air (freinage en v², 0,003 /m),
+l'aperçu court (0,6 s de trajectoire) et la jauge de force avec le repère du
+tir précédent. Les anciennes cases « Aperçu de
+trajectoire », « Aperçu court », « Jauge de force », « Flèche lourde », « Flèche boomerang » et « Vent tournant »
 sont retirées (un ancien « vent tournant » devient le vent).
 
 **Flèches spéciales** : les cases « Flèche … » forment l'arsenal du
