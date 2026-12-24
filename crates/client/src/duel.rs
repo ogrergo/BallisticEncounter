@@ -137,6 +137,10 @@ pub struct Duel {
     /// sa position d'avant et sa vraie position (m), et temps restant (s).
     /// La simulation le déplace d'un coup ; seul le dessin glisse.
     slides: Vec<(V, f32)>,
+    /// Manches gagnées à afficher en haut de l'écran. Le `Match` compte le
+    /// point dès le départ des flèches ; ici il n'arrive qu'à la fin du vol,
+    /// pour ne pas annoncer le gagnant avant l'impact.
+    shown_scores: Vec<u32>,
     /// Ce qui s'est passé pendant le dernier tour.
     recap: Recap,
     /// Force de notre dernier tir parti dans la manche (0 à 1), marquée sur la
@@ -318,6 +322,7 @@ impl Duel {
             impacts: Vec::new(),
             explosions: Vec::new(),
             slides: vec![(V::ZERO, 0.0); n],
+            shown_scores: vec![0; n],
             recap: Recap::default(),
             prev_power: None,
             menu: false,
@@ -774,6 +779,7 @@ impl Duel {
         }
         if self.flight.is_idle() {
             self.flight.world.end_turn(&self.cfg);
+            self.shown_scores.clone_from(&self.game.scores);
             self.recap.damage = self
                 .flight
                 .world
@@ -971,7 +977,7 @@ impl Duel {
     }
 
     fn draw_hud(&mut self) -> Outcome {
-        let scores = &self.game.scores;
+        let scores = &self.shown_scores;
         let (me, them) = (self.me, self.them);
         let spans: Vec<(String, Color)> = if self.players() == 2 {
             // Les pseudos s'il y en a, sinon « Toi » contre « Adversaire » ou « IA ».
@@ -1478,4 +1484,34 @@ impl Duel {
 /// Aide en bas de l'écran.
 fn hint(text: &str) {
     render::text(text, 20.0, screen_height() - 18.0, 21.0, render::QUIET);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ballistic_core::best_shot;
+
+    #[test]
+    fn score_waits_for_the_arrows_to_land() {
+        let view = View {
+            center: Vec2::ZERO,
+            width: 40.0,
+        };
+        let mut duel = Duel::vs_ai(5, Settings::default(), Character::ALL[0], view);
+        duel.game.world.archers[1].hp = 1;
+        let shot = best_shot(&duel.game.world, 0, 1, &duel.cfg);
+        duel.game.submit(0, shot);
+        duel.execute_turn(&[Some(shot), None]);
+        // Le match connaît déjà le gagnant, l'écran pas encore.
+        assert_eq!(duel.game.scores, vec![1, 0]);
+
+        let mut frames = 0;
+        while duel.phase == Phase::Executing {
+            assert_eq!(duel.shown_scores, vec![0, 0]);
+            duel.update_flight(1.0 / 60.0);
+            frames += 1;
+        }
+        assert!(frames > 10, "le vol n'a pas été montré");
+        assert_eq!(duel.shown_scores, vec![1, 0]);
+    }
 }
