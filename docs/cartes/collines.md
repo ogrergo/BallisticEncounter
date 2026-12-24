@@ -11,9 +11,9 @@ Déjà en Carnet rond : ciel, soleil, nuages, deux rangs de collines et moulin e
 
 Les animaux sont dans la partie : trois lapins et deux oiseaux par manche (voir plus bas).
 
-La mare et le muret qui casse sont aussi dans la partie (voir « Obstacles »).
+La mare, le muret qui casse, les torches et le feu sont aussi dans la partie (voir « Obstacles »).
 
-Pas encore : feu, torches, maison. Ce sont des mécaniques [jeu], à faire dans `crates/core`.
+Pas encore : maison qui brûle, terriers, oiseaux qui se posent. Ce sont des mécaniques [jeu], à faire dans `crates/core`.
 
 ## Identité en une phrase
 👍 Un monde paisible et vivant, où tout bouge un peu avec le vent (Louis, 2026-12-24).
@@ -61,8 +61,8 @@ Maquette animée : https://claude.ai/artifact/CxrrWakSsj2pocyGHdHELQ (refaite en
 Voir le tableau commun dans [README.md](README.md#matrice-des-interactions).
 
 ## Questions ouvertes
-- Combien de temps l'herbe reste brûlée : toute la manche (choix de la maquette), ou elle repousse ?
-- L'arbre est un obstacle [jeu] : avec un squelette de branches, les flèches se plantent-elles seulement dans le tronc (choix de la maquette), ou aussi dans les branches et le feuillage comme aujourd'hui ? Un arbre brûlé laisse-t-il passer les flèches là où était le feuillage ?
+- Combien de temps l'herbe reste brûlée : toute la manche (choix de la maquette, repris dans le jeu), ou elle repousse ?
+- L'arbre est un obstacle [jeu] : avec un squelette de branches, les flèches se plantent-elles seulement dans le tronc (choix de la maquette), ou aussi dans les branches et le feuillage comme aujourd'hui ? Un arbre brûlé laisse-t-il passer les flèches là où était le feuillage ? (Dans le jeu : le feuillage arrête les flèches tant qu'il n'a pas brûlé, choix Claude à valider.)
 
 ## Obstacles [jeu]
 Les obstacles sont une caractéristique de la carte, plus une option du salon (Louis, 2026-12-24).
@@ -71,6 +71,7 @@ Les obstacles sont une caractéristique de la carte, plus une option du salon (L
   Dans le jeu (`crates/core/src/world.rs`, pour les murets de toutes les cartes) : à partir de 22 m/s (40 % de la puissance au départ de l'arc), la rangée touchée et tout ce qui est au-dessus tombent ; les deux rangées du bas restent. La flèche passe de l'autre côté en tournoyant, avec 30 % de sa vitesse. Une explosion à moins de 2,5 m casse aussi le muret. Il reste cassé toute la manche (choix Claude, à valider).
 - 👍 Petite maison qui brûle quand une flèche en feu la touche (Louis). Dans la maquette : le chaume brûle bande par bande, il reste les murs noircis et la charpente.
 - 👍 Torches qui allument les flèches qui passent à travers la flamme (Louis). 💡 Toute flamme fait pareil : herbe, arbre ou toit en feu (proposition Claude). 👍 Une flèche enflammée enlève 1 PV, comme une flèche normale : le feu ne brûle que le décor (Louis).
+  Dans le jeu (`crates/core/src/fire.rs`, dessin dans `crates/client/src/fire.rs`) : deux manches sur trois, une torche à 5 à 8,5 m devant chaque archer. Une flèche allumée met le feu à l'herbe là où elle touche ; une explosion aussi. Le feu avance de touffe en touffe à 3,5 m/s environ, plus vite dans le sens du vent, et s'arrête aux trous. Il passe de l'herbe aux arbres et inversement. L'herbe brûlée le reste toute la manche. Un arbre brûlé perd son feuillage : les flèches passent à travers, celles qui y étaient plantées tombent, et seul le tronc les arrête encore. Le tour attend la fin d'un feuillage qui brûle, pas celle de l'herbe. Les arbres brûlent sur toutes les cartes ; l'herbe et les torches n'existent que sur Collines (choix Claude, à valider).
 - 👍 Petite mare qui fait plouf et annule la flèche rebondissante (Louis). 💡 Elle éteint aussi les flèches en feu, explosive comprise (proposition Claude).
   Dans le jeu (`crates/core/src/pond.rs`) : une mare de 6 à 9 m entre les archers, deux manches sur trois environ, jamais à moins de 5 m d'eux. La flèche coule au fond : plus de rebond, et l'explosive n'explose pas. Une téléportation dans l'eau dépose l'archer sur la rive (choix Claude, à valider).
 

@@ -3,6 +3,7 @@
 use crate::aim::Aim;
 use crate::animals;
 use crate::effects;
+use crate::fire;
 use crate::flight::Flight;
 use crate::hills;
 use crate::i18n::tr;
@@ -147,7 +148,7 @@ impl Training {
         hills::background(world, self.view);
         set_camera(&self.view.camera());
         let px = self.view.px();
-        render::ground(world, self.view);
+        render::ground(world, &self.flight.effects, self.view);
         effects::pond(world, &self.flight.effects, self.view);
         self.flight.effects.draw_stones(px);
         for (_, trail) in &self.flight.trails {
@@ -158,6 +159,7 @@ impl Training {
         render::arrows(&arrows, &self.cfg, None, px);
         animals::draw(world, &self.flight.displayed_animals(), px);
         render::arrows_in_animals(&arrows, &self.cfg, px);
+        fire::arrows(world, &self.flight.arrow_flames(&arrows), px);
         let shot = match self.phase {
             Phase::Aiming => self.aim.current(),
             _ => None,

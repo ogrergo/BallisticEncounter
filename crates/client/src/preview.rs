@@ -73,8 +73,9 @@ impl Preview {
             width: px * screen.x,
         };
         set_camera(&view.camera());
-        render::ground(&self.world, view);
-        effects::pond(&self.world, &Effects::default(), view);
+        let still = Effects::default();
+        render::ground(&self.world, &still, view);
+        effects::pond(&self.world, &still, view);
         render::extras(&self.world, px);
         animals::draw(&self.world, &animals::resting(&self.world), px);
         render::wrap_frame(&self.world, px);

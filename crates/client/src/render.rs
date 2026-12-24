@@ -1,5 +1,7 @@
 //! Dessin du monde, en formes simples. Unités : mètres.
 
+use crate::effects::Effects;
+use crate::fire;
 use crate::hills;
 use crate::offscreen::{self, Bubble};
 use crate::style::{self, Figure, Pen};
@@ -88,6 +90,8 @@ pub fn text(text: &str, x: f32, y: f32, size: f32, color: Color) {
     draw_text_ex(text, x, y, params(color));
 }
 
+/// Feuillage qui roussit en brûlant.
+const EMBER: Color = style::rgb(0xd08a55);
 /// Épaisseur des traits (m).
 const LINE: f32 = 0.06;
 /// Épaisseur du fût d'une flèche (m).
@@ -105,16 +109,18 @@ const DEPTH: f32 = 500.0;
 
 /// Le sol de la carte : le terrain, ou les corps solides (planètes, îles) sur les cartes qui n'ont pas de sol continu.
 /// Les obstacles et l'herbe passent avant, pour que leur pied soit dans la terre.
-pub fn ground(world: &World, view: View) {
+pub fn ground(world: &World, effects: &Effects, view: View) {
     let px = view.px();
-    obstacles(world, px);
-    hills::grass(world, view);
+    obstacles(world, effects, px);
+    fire::torches(world, px);
+    hills::grass(world, effects, view);
     if world.bodies.is_empty() {
         terrain(world, view);
     } else {
         bodies(world, px);
     }
     ceiling(world);
+    fire::blazes(world, effects, px);
 }
 
 /// Plafond de la grotte : de la roche pleine au-dessus de la polyligne.
@@ -261,7 +267,7 @@ fn terrain(world: &World, view: View) {
 
 /// Rochers, murets et arbres. Les formes remplissent leur boîte de collision :
 /// ce qu'on voit est ce que les flèches touchent.
-fn obstacles(world: &World, px: f32) {
+fn obstacles(world: &World, effects: &Effects, px: f32) {
     let pen = Pen::world(px);
     let t = get_time() as f32;
     let wind = breeze(world);
@@ -283,8 +289,10 @@ fn obstacles(world: &World, px: f32) {
             ObstacleLook::Wall | ObstacleLook::BrokenWall => stone_wall(pen, o, tint),
             ObstacleLook::Trunk => {
                 // Un pied évasé, puis trois branches qui vont dans le feuillage.
+                // Brûlé, il reste tout noir, avec ses branches nues.
                 let c = lo.x + w / 2.0;
-                let wood = tint(style::WOOD);
+                let burnt = effects.tree_burnt(world, i + 1);
+                let wood = tint(style::mix(style::WOOD, style::CHAR, burnt));
                 let top = vec2(c, hi.y - 0.2);
                 for dx in [-0.9, 0.0, 0.9] {
                     let end = top + vec2(dx, 1.0 - 0.3 * f32::abs(dx));
@@ -307,8 +315,13 @@ fn obstacles(world: &World, px: f32) {
                     pen.stroke(&[top - vec2(0.0, 0.6), end], w * 0.5, wood);
                 }
             }
-            ObstacleLook::Foliage => {
-                let color = tint(style::LEAVES[(hills::hash(salt, 1) * 2.0) as usize % 2]);
+            ObstacleLook::Foliage | ObstacleLook::BurntFoliage => {
+                let burnt: f32 = effects.tree_burnt(world, i);
+                if burnt > 0.95 {
+                    continue;
+                }
+                let green = style::LEAVES[(hills::hash(salt, 1) * 2.0) as usize % 2];
+                let color = tint(style::mix(green, EMBER, (burnt * 1.8).min(0.85)));
                 let balls = [
                     (0.19, 0.36, 0.34),
                     (0.81, 0.34, 0.33),
@@ -320,9 +333,11 @@ fn obstacles(world: &World, px: f32) {
                     // Le feuillage bruisse, sans quitter sa boîte.
                     let k = t * 1.8 + x * 5.0 + i as f32;
                     let sway = vec2(wind * 0.05 + 0.035 * k.sin(), 0.025 * (k * 1.3).cos());
-                    (lo + vec2(x * w, y * h) + sway * (0.5 + y), r * h)
+                    // En feu, les boules fondent vers les branches.
+                    let at = vec2(x * w, y * h * (1.0 - 0.3 * burnt));
+                    (lo + at + sway * (0.5 + y), r * h * (1.0 - burnt).sqrt())
                 });
-                pen.blob(&balls, color, 0.3);
+                pen.blob(&balls, color, 0.3 * (1.0 - burnt));
             }
         }
     }
