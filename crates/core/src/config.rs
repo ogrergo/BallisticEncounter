@@ -102,6 +102,9 @@ pub struct Config {
     pub pond: bool,
     /// Des torches sur la carte Collines, certaines manches.
     pub torches: bool,
+    /// Une petite maison sur la carte Collines, certaines manches (à la place
+    /// d'un des `obstacles`).
+    pub house: bool,
     /// Animaux de la carte Collines : une flèche qui en touche un s'arrête là.
     pub rabbits: u32,
     pub birds: u32,
@@ -165,6 +168,7 @@ impl Default for Config {
             balloons: 0,
             pond: true,
             torches: true,
+            house: true,
             rabbits: 3,
             // Avec deux oiseaux, environ une flèche sur douze touche un animal
             // (une sur huit avec trois).

@@ -1,7 +1,7 @@
 //! Le feu de la carte Collines. Une flèche qui traverse une flamme (torche,
 //! herbe en feu) s'allume. Là où elle tombe, l'herbe brûle de touffe en
-//! touffe, et les arbres perdent leur feuillage : les flèches passent alors à
-//! travers. Le feu ne blesse personne ; une flèche enflammée enlève 1 PV,
+//! touffe, les arbres perdent leur feuillage et la maison son toit : les
+//! flèches passent alors à travers. Le feu ne blesse personne ; une flèche enflammée enlève 1 PV,
 //! comme une autre (choix de Louis).
 
 use crate::geom::segment_distance;
@@ -36,6 +36,8 @@ const TREE_REACH: f32 = 1.6;
 const TREE_DELAY: u64 = 40;
 /// Temps que met le feuillage d'un arbre à brûler (pas).
 const TREE_BURN: u64 = 110;
+/// Temps que met le toit de la maison à brûler (pas).
+const ROOF_BURN: u64 = 210;
 /// Un lapin fuit une touffe qui prend feu à cette distance (m).
 const HEAT: f32 = 2.5;
 
@@ -48,10 +50,21 @@ pub struct Fire {
     /// Touffes (voir [`World::tuft`]) et pas où chacune prend feu, parfois
     /// dans le futur : le feu avance.
     pub grass: Vec<(i32, u64)>,
-    /// Feuillages (indice dans `World::obstacles`) et pas où ils prennent feu.
+    /// Feuillages et toits (indice dans `World::obstacles` ; pour un toit,
+    /// celui du rang du bas) et pas où ils prennent feu.
     pub trees: Vec<(usize, u64)>,
     /// Les premières touffes de la liste, éteintes depuis un tour précédent.
     cold: usize,
+}
+
+/// Temps que met un obstacle à disparaître dans les flammes (pas), s'il
+/// brûle.
+fn burn_time(look: ObstacleLook) -> Option<u64> {
+    match look {
+        ObstacleLook::Foliage => Some(TREE_BURN),
+        ObstacleLook::Thatch => Some(ROOF_BURN),
+        _ => None,
+    }
 }
 
 /// Petit hasard fixe, de 0 à 1.
@@ -161,15 +174,23 @@ impl World {
         }
         for n in 0..self.fire.trees.len() {
             let (k, since) = self.fire.trees[n];
-            if self.obstacles[k].look == ObstacleLook::Foliage && self.tick >= since + TREE_BURN {
+            let end = burn_time(self.obstacles[k].look).map(|t| since + t);
+            if end.is_some_and(|end| self.tick >= end) {
                 self.bare(k);
+                // Tous les rangs du toit ensemble.
+                let mut next = k + 1;
+                while (self.obstacles.get(next)).is_some_and(|o| o.look == ObstacleLook::Thatch) {
+                    self.bare(next);
+                    next += 1;
+                }
             }
         }
     }
 
-    /// Un feuillage brûle-t-il encore ? Le tour attend qu'il ait disparu.
-    pub(crate) fn tree_burning(&self) -> bool {
-        (self.fire.trees.iter()).any(|&(k, _)| self.obstacles[k].look == ObstacleLook::Foliage)
+    /// Un feuillage ou un toit brûle-t-il encore ? Le tour attend qu'il ait
+    /// disparu.
+    pub(crate) fn still_burning(&self) -> bool {
+        (self.fire.trees.iter()).any(|&(k, _)| burn_time(self.obstacles[k].look).is_some())
     }
 
     /// Fin du tour : l'herbe s'éteint.
@@ -191,9 +212,15 @@ impl World {
         }
         for k in 0..self.obstacles.len() {
             let o = &self.obstacles[k];
-            let wood = matches!(o.look, ObstacleLook::Trunk | ObstacleLook::Foliage);
+            let wood = matches!(
+                o.look,
+                ObstacleLook::Trunk
+                    | ObstacleLook::Foliage
+                    | ObstacleLook::House
+                    | ObstacleLook::Thatch
+            );
             if wood && o.aabb.distance(at) < radius.min(FIRE_RADIUS) * 0.5 {
-                self.burn_tree(k, self.tick);
+                self.burn_wood(k, self.tick);
             }
         }
     }
@@ -230,38 +257,56 @@ impl World {
         }
         for k in 0..self.obstacles.len() {
             let o = self.obstacles[k];
-            if o.look == ObstacleLook::Trunk && (o.aabb.center().x - x).abs() < TREE_REACH {
-                self.burn_tree(k, since + TREE_DELAY);
+            let foot = matches!(o.look, ObstacleLook::Trunk | ObstacleLook::House);
+            if foot && (o.aabb.center().x - x).abs() < self.reach(k) {
+                self.burn_wood(k, since + TREE_DELAY);
             }
         }
         true
     }
 
-    /// L'arbre dont `k` est le tronc ou le feuillage prend feu au pas `since`.
-    fn burn_tree(&mut self, k: usize, since: u64) {
-        // Un tronc est toujours suivi de son feuillage.
-        let top = if self.obstacles[k].look == ObstacleLook::Trunk {
-            k + 1
-        } else {
-            k
+    /// L'arbre ou la maison dont l'obstacle `k` fait partie prend feu au pas
+    /// `since`.
+    fn burn_wood(&mut self, k: usize, since: u64) {
+        let look = |k: usize| self.obstacles.get(k).map(|o| o.look);
+        // Un tronc est toujours suivi de son feuillage, et les murs de la
+        // maison, des rangs de son toit.
+        let mut top = match look(k) {
+            Some(ObstacleLook::Trunk | ObstacleLook::House) => k + 1,
+            _ => k,
         };
-        let leaves = (self.obstacles.get(top)).is_some_and(|o| o.look == ObstacleLook::Foliage);
-        if !leaves || self.fire.trees.iter().any(|&(j, _)| j == top) {
+        while top > 0 && look(top) == Some(ObstacleLook::Thatch) && look(top - 1) == look(top) {
+            top -= 1;
+        }
+        let burns = look(top).is_some_and(|l| burn_time(l).is_some());
+        if !burns || self.fire.trees.iter().any(|&(j, _)| j == top) {
             return;
         }
         self.fire.trees.push((top, since));
+        let reach = self.reach(top.saturating_sub(1));
         let x = self.obstacles[top].aabb.center().x;
         let near = libm::floorf(x / TUFT_STEP) as i32;
-        for i in near - 2..=near + 2 {
-            if self.tuft(i).is_some_and(|t| (t - x).abs() < TREE_REACH) {
+        for i in near - 3..=near + 3 {
+            if self.tuft(i).is_some_and(|t| (t - x).abs() < reach) {
                 self.burn_grass(i, since + TREE_DELAY);
             }
         }
     }
 
-    /// Le feuillage `k` a fini de brûler : ce qui tenait dedans tombe.
+    /// Distance au milieu de l'obstacle `k` (tronc ou murs) à laquelle le feu
+    /// passe entre lui et l'herbe.
+    fn reach(&self, k: usize) -> f32 {
+        let o = self.obstacles[k].aabb;
+        TREE_REACH + (o.max.x - o.min.x) / 2.0 - 0.25
+    }
+
+    /// Le feuillage ou le rang de chaume `k` a fini de brûler : ce qui tenait
+    /// dedans tombe.
     fn bare(&mut self, k: usize) {
-        self.obstacles[k].look = ObstacleLook::BurntFoliage;
+        self.obstacles[k].look = match self.obstacles[k].look {
+            ObstacleLook::Thatch => ObstacleLook::BurntThatch,
+            _ => ObstacleLook::BurntFoliage,
+        };
         let was = self.obstacles[k].aabb;
         let held = |a: &Arrow| {
             a.state == ArrowState::Stuck

@@ -175,9 +175,15 @@ impl Effects {
         age.map_or(0.0, |a| (a / fire::GRASS_TIME).clamp(0.0, 1.0))
     }
 
-    /// Part brûlée du feuillage `k` (indice de l'obstacle).
+    /// Depuis combien de temps brûle le feuillage ou le toit `k` (indice de
+    /// l'obstacle).
+    pub fn wood_age(&self, world: &World, k: usize) -> Option<f32> {
+        self.tree_fires(world).find(|f| f.0 == k).map(|f| f.1)
+    }
+
+    /// Part brûlée du feuillage `k`.
     pub fn tree_burnt(&self, world: &World, k: usize) -> f32 {
-        let age = self.tree_fires(world).find(|f| f.0 == k).map(|f| f.1);
+        let age = self.wood_age(world, k);
         age.map_or(0.0, |a| (a / fire::LEAVES_TIME).clamp(0.0, 1.0))
     }
 

@@ -10,6 +10,7 @@ mod effects;
 mod fire;
 mod flight;
 mod hills;
+mod house;
 mod i18n;
 mod lobby;
 mod mobile;
