@@ -605,17 +605,6 @@ fn map_icon(m: MapKind, r: Rect, color: Color) {
                 draw_circle(p.x, p.y, r.h * k * 0.5 + 2.0, color);
             }
         }
-        MapKind::BigPlanet => {
-            let rad = r.h * 0.48;
-            draw_circle(c.x, c.y + 1.0, rad, color);
-            let top = vec2(c.x, c.y + 1.0 - rad);
-            draw_triangle(
-                top + vec2(-6.0, 3.0),
-                top + vec2(6.0, 3.0),
-                top + vec2(0.0, -6.0),
-                color,
-            );
-        }
         MapKind::Islands => {
             for (u, v, w) in [(0.05, 0.75, 0.35), (0.38, 0.35, 0.28), (0.66, 0.65, 0.3)] {
                 let p = at(u, v);

@@ -1,6 +1,6 @@
-//! Corps solides des cartes sans sol continu : planètes, grosse planète,
-//! îles flottantes. Sur ces cartes, les archers se tiennent sur un corps (debout
-//! le long de la normale de sa surface), et la gravité peut changer d'un
+//! Corps solides des cartes sans sol continu : planètes, îles
+//! flottantes. Sur ces cartes, les archers se tiennent sur un corps (debout le
+//! long de la normale de sa surface), et la gravité peut changer d'un
 //! point à l'autre (voir [`Gravity`]).
 //!
 //! Le terrain habituel existe toujours, très loin en dessous (voir
@@ -28,9 +28,6 @@ pub struct Body {
     pub shape: Shape,
     /// Attraction de la planète (G·M, m³/s²), 0 pour un corps qui n'attire pas.
     pub mu: f32,
-    /// Faux pour une montagne de la grosse planète : un archer ne s'y pose
-    /// pas (téléportation, souffle), il reste sur la planète.
-    pub standable: bool,
 }
 
 /// D'où vient la gravité.
@@ -66,18 +63,11 @@ const SCREEN_ASPECT: (f32, f32) = (1.0, 2.6);
 /// Marge en plus de tout ce que peut montrer l'écran (m) : une flèche n'est
 /// jamais perdue alors qu'on la voit encore.
 const VIEW_MARGIN: f32 = 25.0;
-/// Rayon de la grosse planète à deux joueurs (m), tiré entre ces bornes.
-/// Avec `PLANET_SURFACE_G`, la vitesse d'orbite au ras du sol (~20 m/s) et
-/// celle de libération (~29 m/s) restent sous la vitesse maximale de l'arc :
-/// une flèche peut faire le tour.
-const BIG_RADIUS: (f32, f32) = (16.0, 20.0);
-
 impl Body {
     fn disc(center: Vec2, radius: f32, mu: f32) -> Self {
         Self {
             shape: Shape::Disc { center, radius },
             mu,
-            standable: true,
         }
     }
 
@@ -145,9 +135,6 @@ impl Body {
     /// Place debout la plus proche de `p` : pieds sur la surface, et la
     /// direction de la tête. `None` si le corps n'a pas de face où se tenir.
     pub fn stand(&self, p: Vec2) -> Option<(Vec2, Vec2)> {
-        if !self.standable {
-            return None;
-        }
         match &self.shape {
             Shape::Disc { .. } => Some(self.surface(p)),
             // On ne tient que sur les faces tournées vers le haut (dessus d'une île).
@@ -230,7 +217,6 @@ pub fn layout(seed: u64, cfg: &Config) -> Option<Layout> {
     let mut rng = Rng::new(seed ^ 0x00B0_D1E5);
     match cfg.map {
         MapKind::Planets => Some(planets(&mut rng, cfg)),
-        MapKind::BigPlanet => Some(big_planet(&mut rng, cfg)),
         MapKind::Islands => Some(islands(&mut rng, cfg)),
         MapKind::Loop => Some(loop_islands(&mut rng, cfg)),
         // `Random` est déjà remplacé par un vrai type dans `World::duel`.
@@ -379,103 +365,6 @@ fn planets(rng: &mut Rng, cfg: &Config) -> Layout {
     }
 }
 
-/// Grosse planète : une seule, les archers répartis tout autour (en duel,
-/// aux antipodes, à un peu près). Pour se toucher, la flèche doit faire le
-/// tour en se servant de la gravité.
-fn big_planet(rng: &mut Rng, cfg: &Config) -> Layout {
-    let n = cfg.players.max(1);
-    let g = cfg.gravity * PLANET_SURFACE_G;
-    let radius = rng.range(BIG_RADIUS.0, BIG_RADIUS.1) + 3.0 * n.saturating_sub(2) as f32;
-    let center = Vec2::new(cfg.map_width / 2.0, cfg.ground_base);
-    let start = rng.range(0.0, 2.0 * PI);
-    let spots: Vec<(Vec2, Vec2)> = (0..n)
-        .map(|i| {
-            let angle = start + 2.0 * PI * (i as f32 + rng.range(-0.04, 0.04)) / n as f32;
-            let up = Vec2::from_angle(angle);
-            (center + up * radius, up)
-        })
-        .collect();
-    let mut bodies = vec![Body::disc(center, radius, g * radius * radius)];
-    // Une montagne entre chaque archer et le suivant (en duel, une sur
-    // chaque chemin autour de la planète) : le tir rasant qui se met en
-    // orbite s'y plante, il faut passer par-dessus.
-    let mut angles: Vec<f32> = spots.iter().map(|&(_, up)| up.angle()).collect();
-    angles.sort_by(f32::total_cmp);
-    for i in 0..angles.len() {
-        let a0 = angles[i];
-        let a1 = if i + 1 < angles.len() {
-            angles[i + 1]
-        } else {
-            angles[0] + 2.0 * PI
-        };
-        let gap = a1 - a0;
-        // Une ou deux montagnes, plus ou moins près de chaque archer : la
-        // bonne hausse change d'une carte à l'autre.
-        let count = 1 + (rng.next_u64() % 2) as usize;
-        let mut placed: Vec<(f32, f32)> = Vec::new();
-        for _ in 0..count * 10 {
-            if placed.len() == count {
-                break;
-            }
-            let at = a0 + gap * rng.range(0.25, 0.75);
-            // Demi-largeur de la base (angle), sans approcher les archers.
-            let half = (rng.range(4.5, 7.0) / radius).min(gap * 0.15);
-            // Deux montagnes côte à côte, pas l'une dans l'autre.
-            if placed.iter().any(|&(a, h)| (a - at).abs() < h + half) {
-                continue;
-            }
-            placed.push((at, half));
-            let height = rng.range(MOUNTAIN_HEIGHT.0, MOUNTAIN_HEIGHT.1);
-            bodies.push(mountain(
-                center,
-                radius,
-                at,
-                half,
-                height,
-                rng.range(-0.35, 0.35),
-            ));
-        }
-    }
-    let view = view(&bodies, &spots);
-    Layout {
-        bounds: hull(grow(union(&bodies), 70.0), grow(view, 10.0)),
-        view: Some(view),
-        bodies,
-        gravity: Gravity::Planets,
-        spots,
-        max_flight: Some(MAX_FLIGHT),
-        wrap: None,
-    }
-}
-
-/// Hauteur des montagnes de la grosse planète (m), tirée entre ces bornes.
-const MOUNTAIN_HEIGHT: (f32, f32) = (5.0, 9.0);
-
-/// Montagne posée sur la planète (centre, rayon) à l'angle `at` : un
-/// triangle dont la base, de demi-largeur `half` (angle), s'enfonce dans la
-/// planète, et dont le sommet est à `height` m au-dessus du sol, décalé de
-/// `tilt` (part de la demi-largeur) pour qu'elle ne soit pas symétrique.
-fn mountain(center: Vec2, radius: f32, at: f32, half: f32, height: f32, tilt: f32) -> Body {
-    let base = radius - 1.5;
-    let points = vec![
-        center + Vec2::from_angle(at - half) * base,
-        center + Vec2::from_angle(at + tilt * half) * (radius + height),
-        center + Vec2::from_angle(at + half) * base,
-    ];
-    // Sens trigonométrique, comme le veut `Shape::Poly`.
-    let (a, b, c) = (points[0], points[1], points[2]);
-    let points = if (b - a).cross(c - a) > 0.0 {
-        points
-    } else {
-        vec![a, c, b]
-    };
-    Body {
-        shape: Shape::Poly(points),
-        mu: 0.0,
-        standable: false,
-    }
-}
-
 /// Île flottante : dessus plat de `width` m à la hauteur `top`, dessous en
 /// pointe de `depth` m (polygone convexe).
 fn island(x: f32, top: f32, width: f32, depth: f32) -> Body {
@@ -490,7 +379,6 @@ fn island(x: f32, top: f32, width: f32, depth: f32) -> Body {
     Body {
         shape: Shape::Poly(points),
         mu: 0.0,
-        standable: true,
     }
 }
 
@@ -579,38 +467,37 @@ mod tests {
     /// une flèche ne disparaît pas alors qu'on la voit encore.
     #[test]
     fn view_covers_every_screen() {
-        for map in [MapKind::Planets, MapKind::BigPlanet] {
-            for players in 2..=4 {
-                for seed in 0..50 {
-                    let c = cfg(map).with_players(players);
-                    let l = layout(seed, &c).unwrap();
-                    let view = l.view.unwrap();
-                    let mut b = union(&l.bodies);
-                    for &(p, up) in &l.spots {
-                        b = hull(
-                            b,
-                            Aabb {
-                                min: p + up * (c.archer_height + 2.0),
-                                max: p + up * (c.archer_height + 2.0),
-                            },
-                        );
-                    }
-                    let b = grow(b, 12.0);
-                    let size = b.max - b.min;
-                    let center = (b.min + b.max) * 0.5;
-                    for aspect in [4.0 / 3.0, 16.0 / 10.0, 16.0 / 9.0, 19.5 / 9.0, 21.0 / 9.0] {
-                        let w = size.x.max(size.y * aspect);
-                        let half = Vec2::new(w, w / aspect) * 0.5 + Vec2::new(10.0, 10.0);
-                        let screen = Aabb {
-                            min: center - half,
-                            max: center + half,
-                        };
-                        assert!(
-                            view.contains(screen.min) && view.contains(screen.max),
-                            "{map:?} {players} {seed} {aspect}"
-                        );
-                        assert!(l.bounds.contains(view.min) && l.bounds.contains(view.max));
-                    }
+        let map = MapKind::Planets;
+        for players in 2..=4 {
+            for seed in 0..50 {
+                let c = cfg(map).with_players(players);
+                let l = layout(seed, &c).unwrap();
+                let view = l.view.unwrap();
+                let mut b = union(&l.bodies);
+                for &(p, up) in &l.spots {
+                    b = hull(
+                        b,
+                        Aabb {
+                            min: p + up * (c.archer_height + 2.0),
+                            max: p + up * (c.archer_height + 2.0),
+                        },
+                    );
+                }
+                let b = grow(b, 12.0);
+                let size = b.max - b.min;
+                let center = (b.min + b.max) * 0.5;
+                for aspect in [4.0 / 3.0, 16.0 / 10.0, 16.0 / 9.0, 19.5 / 9.0, 21.0 / 9.0] {
+                    let w = size.x.max(size.y * aspect);
+                    let half = Vec2::new(w, w / aspect) * 0.5 + Vec2::new(10.0, 10.0);
+                    let screen = Aabb {
+                        min: center - half,
+                        max: center + half,
+                    };
+                    assert!(
+                        view.contains(screen.min) && view.contains(screen.max),
+                        "{map:?} {players} {seed} {aspect}"
+                    );
+                    assert!(l.bounds.contains(view.min) && l.bounds.contains(view.max));
                 }
             }
         }
@@ -618,7 +505,7 @@ mod tests {
 
     #[test]
     fn spots_stand_on_their_body() {
-        for map in [MapKind::Planets, MapKind::BigPlanet, MapKind::Islands] {
+        for map in [MapKind::Planets, MapKind::Islands] {
             for players in 2..=4 {
                 for seed in 0..50 {
                     let c = cfg(map).with_players(players);
@@ -668,20 +555,6 @@ mod tests {
             counts[3] > 15 && counts[4] > 15 && counts[5] > 15,
             "{counts:?}"
         );
-    }
-
-    #[test]
-    fn big_planet_puts_duelists_at_the_antipodes() {
-        let c = cfg(MapKind::BigPlanet);
-        for seed in 0..50 {
-            let l = layout(seed, &c).unwrap();
-            // La planète et une ou deux montagnes de chaque côté.
-            assert!((3..=5).contains(&l.bodies.len()), "graine {seed}");
-            assert!(l.bodies[1..].iter().all(|b| !b.standable && b.mu == 0.0));
-            let (a, b) = (l.spots[0].1, l.spots[1].1);
-            // Presque opposés : à moins de 15° des antipodes.
-            assert!(a.dot(b) < -(15f32.to_radians().cos()), "graine {seed}");
-        }
     }
 
     #[test]

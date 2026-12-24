@@ -99,9 +99,9 @@ pub fn best_shot(world: &World, me: usize, victim: usize, cfg: &Config) -> Shot 
     }
 }
 
-/// Même recherche sur une carte de corps solides (planètes, grosse planète,
-/// îles) : la cible peut être dans n'importe quelle direction, on essaie donc
-/// tout le tour, sauf les tirs droit dans son propre sol.
+/// Même recherche sur une carte de corps solides (planètes, îles) : la
+/// cible peut être dans n'importe quelle direction, on essaie donc tout le
+/// tour, sauf les tirs droit dans son propre sol.
 fn best_shot_around(world: &World, me: usize, victim: usize, cfg: &Config) -> Shot {
     let up = world.archers[me].up;
     let mut best = (f32::INFINITY, 0.0_f32, 1.0_f32);

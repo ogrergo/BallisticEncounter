@@ -571,8 +571,8 @@ pub struct World {
     /// Flèches par tir (crescendo, voir [`crescendo_spread`]) : au-delà
     /// d'une, elles partent en gerbe.
     pub spread: u32,
-    /// Corps solides des cartes sans sol continu (planètes, grosse planète,
-    /// îles) ; vide sur les cartes à sol.
+    /// Corps solides des cartes sans sol continu (planètes, îles) ;
+    /// vide sur les cartes à sol.
     pub bodies: Vec<Body>,
     /// D'où vient la gravité.
     pub gravity: Gravity,
@@ -1181,8 +1181,6 @@ impl World {
             self.bodies
                 .iter()
                 .filter_map(|b| b.stand(p))
-                // Pas sous une montagne de la grosse planète.
-                .filter(|&(q, u)| self.bodies.iter().all(|b| !b.contains(q + u * 0.3)))
                 .min_by(|x, y| (p - x.0).length().total_cmp(&(p - y.0).length()))
         };
         let free = |pos: Vec2| {

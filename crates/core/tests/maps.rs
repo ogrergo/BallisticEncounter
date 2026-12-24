@@ -144,12 +144,7 @@ fn a_match_can_be_played_on_every_map() {
 }
 
 /// Cartes de corps solides (sans sol continu).
-const NEW_MAPS: [MapKind; 4] = [
-    MapKind::Planets,
-    MapKind::BigPlanet,
-    MapKind::Islands,
-    MapKind::Loop,
-];
+const NEW_MAPS: [MapKind; 3] = [MapKind::Planets, MapKind::Islands, MapKind::Loop];
 
 #[test]
 fn the_ai_can_hit_on_the_new_maps() {
@@ -223,51 +218,6 @@ fn islands_have_nothing_below() {
     );
     run(&mut w, &cfg);
     assert_eq!(w.arrows[0].state, ArrowState::Gone);
-}
-
-#[test]
-fn big_planet_arrows_go_around_to_hit() {
-    let cfg = cfg_for(MapKind::BigPlanet, 2);
-    for seed in 0..10 {
-        let w = World::duel(seed, &cfg);
-        let (a, b) = (w.archers[0], w.archers[1]);
-        // La planète cache l'adversaire : la ligne droite traverse le sol.
-        assert!(w.bodies[0]
-            .hit(a.pos + a.up * 1.5, b.pos + b.up * 1.5)
-            .is_some());
-        let shot = ballistic_core::best_shot(&w, 0, 1, &cfg);
-        let mut sim = w.clone();
-        if sim.play_turn(&[Some(shot), None], &cfg).hp[1] < cfg.archer_hp {
-            return;
-        }
-    }
-    panic!("aucun tir ne fait le tour de la planète");
-}
-
-#[test]
-fn big_planet_mountains_stop_the_flat_orbit() {
-    // Sans montagnes, un tir presque à l'horizontale se mettait en orbite et
-    // touchait l'adversaire sur toutes les cartes : il doit se planter. Seule
-    // une force très précise, différente sur chaque carte, peut encore passer.
-    let cfg = cfg_for(MapKind::BigPlanet, 2);
-    let (mut shots, mut hits) = (0, 0);
-    for seed in 0..10 {
-        let w = World::duel(seed, &cfg);
-        let up = w.archers[0].up;
-        for side in [1.0f32, -1.0] {
-            for tilt in [0.0f32, 3.0] {
-                let angle = up.angle() + side * (90.0 - tilt).to_radians();
-                for k in 0..=70 {
-                    let power = 0.3 + 0.01 * k as f32;
-                    let mut sim = w.clone();
-                    let hp = sim.play_turn(&[Some(Shot { angle, power }), None], &cfg).hp[1];
-                    shots += 1;
-                    hits += u32::from(hp < cfg.archer_hp);
-                }
-            }
-        }
-    }
-    assert!(hits * 100 < shots, "{hits} touches sur {shots} tirs");
 }
 
 #[test]

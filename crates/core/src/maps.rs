@@ -21,9 +21,6 @@ pub enum MapKind {
     /// Des planètes : chaque archer sur la sienne, la gravité tire vers
     /// chacune, et une flèche peut se mettre en orbite.
     Planets,
-    /// Une seule grosse planète, archers aux antipodes : on se touche en
-    /// faisant tourner la flèche autour.
-    BigPlanet,
     /// Des îlots en l'air, sans sol dessous.
     Islands,
     /// Des îlots dans une boîte dont les bords se rejoignent : ce qui sort
@@ -39,12 +36,11 @@ pub enum MapKind {
 
 impl MapKind {
     /// Tous les types, dans l'ordre du salon (les flèches gauche / droite).
-    pub const ALL: [MapKind; 9] = [
+    pub const ALL: [MapKind; 8] = [
         MapKind::Hills,
         MapKind::Mountain,
         MapKind::Cube,
         MapKind::Planets,
-        MapKind::BigPlanet,
         MapKind::Islands,
         MapKind::Loop,
         MapKind::Cave,
@@ -52,12 +48,11 @@ impl MapKind {
     ];
 
     /// Les types qu'on peut tirer au sort : tous sauf [`MapKind::Random`].
-    pub const PLAYABLE: [MapKind; 8] = [
+    pub const PLAYABLE: [MapKind; 7] = [
         MapKind::Hills,
         MapKind::Mountain,
         MapKind::Cube,
         MapKind::Planets,
-        MapKind::BigPlanet,
         MapKind::Islands,
         MapKind::Loop,
         MapKind::Cave,
@@ -70,7 +65,6 @@ impl MapKind {
             MapKind::Mountain => "mountain",
             MapKind::Cube => "cube",
             MapKind::Planets => "planets",
-            MapKind::BigPlanet => "big_planet",
             MapKind::Islands => "islands",
             MapKind::Loop => "loop",
             MapKind::Cave => "cave",
@@ -89,7 +83,6 @@ impl MapKind {
             MapKind::Mountain => "Montagne",
             MapKind::Cube => "Cube",
             MapKind::Planets => "Planetes",
-            MapKind::BigPlanet => "Grosse planete",
             MapKind::Islands => "Iles flottantes",
             MapKind::Loop => "Boucle",
             MapKind::Cave => "Grotte",
@@ -104,7 +97,6 @@ impl MapKind {
             MapKind::Mountain => "Une montagne entre les archers : tire en cloche",
             MapKind::Cube => "Murs et plafond : les fleches y rebondissent",
             MapKind::Planets => "Chaque planete attire les fleches, parfois en orbite",
-            MapKind::BigPlanet => "Face a face aux antipodes : fais le tour",
             MapKind::Islands => "Des ilots en l'air : rien dessous, gare au vide",
             MapKind::Loop => "Pas de bord : sors a gauche, reviens par la droite",
             MapKind::Cave => "Un plafond a stalactites : les fleches s'y plantent",
@@ -126,7 +118,6 @@ impl MapKind {
             // gravité vers le bas, ni vent, ni roche, ni obstacles.
             MapKind::Cube
             | MapKind::Planets
-            | MapKind::BigPlanet
             | MapKind::Islands
             | MapKind::Loop
             | MapKind::Random => &[],
