@@ -1,8 +1,9 @@
 //! Dessin du monde, en formes simples. Unités : mètres.
 
+use crate::offscreen::{self, Bubble};
 use ballistic_core::{
     Aabb, Archer, Arrow, ArrowKind, ArrowState, Character, Config, ObstacleLook, Shape, Shot, Side,
-    Vec2 as V, World, BLACK_HOLE_REACH, BLACK_HOLE_SWALLOW,
+    Vec2 as V, World, BLACK_HOLE_SWALLOW,
 };
 use macroquad::prelude::*;
 
@@ -363,7 +364,7 @@ pub fn arrows(arrows: &[Arrow], cfg: &Config, wrap: Option<Aabb>, px: f32) {
             // Le puits d'abord, sous la flèche et à part : il déborde
             // largement de la flèche.
             let c = arrow.well_center(cfg);
-            for d in wrap_copies(wrap, c, BLACK_HOLE_REACH) {
+            for d in wrap_copies(wrap, c, BLACK_HOLE_HALO) {
                 draw_black_hole(v(c + d), arrow.well, px, get_time() as f32);
             }
         }
@@ -373,9 +374,13 @@ pub fn arrows(arrows: &[Arrow], cfg: &Config, wrap: Option<Aabb>, px: f32) {
     }
 }
 
+/// Rayon du halo dessiné autour d'un trou noir actif (m), pour le dessin
+/// seulement : l'attraction porte bien plus loin (`BLACK_HOLE_REACH`).
+const BLACK_HOLE_HALO: f32 = 3.0;
+
 /// Trou noir centré sur `c` (mètres). Actif (`well`) : un disque noir cerclé
-/// de violet, et des points qui s'enroulent vers lui jusqu'au bord de sa
-/// portée. Éteint : seulement un petit disque sombre. Couleurs opaques,
+/// de violet, et quelques points qui s'enroulent vers lui dans un halo
+/// discret. Éteint : seulement un petit disque sombre. Couleurs opaques,
 /// mélangées à la main (voir le piège de transparence WebGL).
 fn draw_black_hole(c: Vec2, well: bool, px: f32, t: f32) {
     let color = kind_color(ArrowKind::BlackHole);
@@ -384,27 +389,28 @@ fn draw_black_hole(c: Vec2, well: bool, px: f32, t: f32) {
         draw_circle_lines(c.x, c.y, 0.22_f32.max(px * 3.0), px * 1.5, color);
         return;
     }
-    // Repères de la portée : deux cercles pâles.
+    // Un halo discret, bien plus petit que la portée réelle (qui couvre
+    // presque tout l'écran en vol) : un cercle pâle et quelques points qui
+    // s'enroulent lentement vers le centre.
     let pale = Color::new(0.86, 0.82, 0.92, 1.0);
     let mid = Color::new(0.70, 0.60, 0.82, 1.0);
-    draw_circle_lines(c.x, c.y, BLACK_HOLE_REACH, px * 1.2, pale);
-    draw_circle_lines(c.x, c.y, BLACK_HOLE_REACH * 0.5, px * 1.2, mid);
-    // Spirales de points qui tombent vers le centre.
-    let arms = 4;
-    let dots = 14;
+    let halo = BLACK_HOLE_HALO;
+    draw_circle_lines(c.x, c.y, halo, px, pale);
+    let arms = 3;
+    let dots = 6;
     for arm in 0..arms {
         for k in 0..dots {
-            // u va de 0 (bord) à 1 (centre) et avance avec le temps.
-            let u = ((k as f32 + t * 3.0) / dots as f32).fract();
-            let r = BLACK_HOLE_REACH * (1.0 - u) * 0.95 + BLACK_HOLE_SWALLOW;
-            let a = arm as f32 * std::f32::consts::TAU / arms as f32 + u * 4.0 + t * 1.5;
+            // u va de 0 (bord du halo) à 1 (centre) et avance avec le temps.
+            let u = ((k as f32 + t * 1.2) / dots as f32).fract();
+            let r = (halo - BLACK_HOLE_SWALLOW) * (1.0 - u) + BLACK_HOLE_SWALLOW;
+            let a = arm as f32 * std::f32::consts::TAU / arms as f32 + u * 3.0 + t * 0.6;
             let p = c + vec2(a.cos(), a.sin()) * r;
             let col = if u < 0.5 { mid } else { color };
-            draw_circle(p.x, p.y, (0.05 + 0.07 * u).max(px * 1.5), col);
+            draw_circle(p.x, p.y, (0.03 + 0.04 * u).max(px * 1.2), col);
         }
     }
     let core = BLACK_HOLE_SWALLOW.max(px * 5.0);
-    draw_circle(c.x, c.y, core * 1.35, color);
+    draw_circle(c.x, c.y, core * 1.2, color);
     draw_circle(c.x, c.y, core, INK);
 }
 
@@ -437,6 +443,62 @@ fn draw_arrow_scaled(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32, k: f32) {
     }
     if kind == ArrowKind::Explosive {
         draw_circle(base.x, base.y, (0.12 * k).max(px * 3.0), color);
+    }
+}
+
+/// Bulle d'une flèche sortie de l'écran (voir `offscreen`), cerclée de la
+/// couleur du tireur : la flèche telle qu'elle vole, un triangle de son côté
+/// et sa distance.
+pub fn offscreen_bubble(b: &Bubble) {
+    let (c, r) = (b.at, offscreen::RADIUS);
+    let color = player_color(b.owner);
+    let side = vec2(-b.toward.y, b.toward.x);
+    let base = c + b.toward * (r + 2.0);
+    draw_triangle(
+        c + b.toward * (r + 17.0),
+        base + side * 12.0,
+        base - side * 12.0,
+        color,
+    );
+    draw_poly(c.x, c.y, 48, r, 0.0, color);
+    draw_poly(c.x, c.y, 48, r - 3.5, 0.0, WHITE);
+
+    // L'axe Y de l'écran va vers le bas.
+    let dir = vec2(b.angle.cos(), -b.angle.sin());
+    let len = r * 1.25;
+    draw_arrow_scaled(
+        c - dir * (len / 2.0),
+        c + dir * (len / 2.0),
+        b.kind,
+        1.0,
+        len / 1.5,
+    );
+    if b.kind == ArrowKind::BlackHole {
+        draw_circle(c.x, c.y, 7.0, kind_color(b.kind));
+        draw_circle(c.x, c.y, 5.0, INK);
+    }
+
+    // La distance sur le bord de la bulle, à l'opposé si le triangle est en bas.
+    let below = if b.toward.y > 0.5 { -1.0 } else { 1.0 };
+    let label = format!("{} m", b.distance.round().max(1.0));
+    let m = measure(&label, 20.0);
+    let y = c.y + below * r;
+    // Étiquette arrondie, posée sur le cercle.
+    for (h, fill) in [(13.0, color), (10.5, WHITE)] {
+        draw_rectangle(c.x - m.width / 2.0, y - h, m.width, h * 2.0, fill);
+        for s in [-1.0, 1.0] {
+            draw_poly(c.x + s * m.width / 2.0, y, 32, h, 0.0, fill);
+        }
+    }
+    text(&label, c.x - m.width / 2.0, y + 7.0, 20.0, INK);
+    if b.count > 1 {
+        text(
+            &format!("x{}", b.count),
+            c.x + r * 0.6,
+            c.y - below * r * 0.6 + 7.0,
+            20.0,
+            color,
+        );
     }
 }
 
@@ -567,6 +629,16 @@ pub fn arrow_icon(kind: ArrowKind, center: Vec2, size: f32) {
             let (tail, tip) = flat(center, 0.0, len);
             draw_arrow_scaled(tail, tip, kind, 1.0, k * 1.2);
         }
+    }
+}
+
+/// Cercle qui bat autour de chaque ballon, pour les repérer de loin en vue
+/// d'ensemble.
+pub fn balloon_halos(world: &World, px: f32) {
+    let beat = (get_time() as f32 * 5.0).sin() * 0.5 + 0.5;
+    for b in &world.balloons {
+        let r = b.radius + px * (7.0 + 5.0 * beat);
+        draw_circle_lines(b.pos.x, b.pos.y, r, px * 2.5, ACCENT);
     }
 }
 

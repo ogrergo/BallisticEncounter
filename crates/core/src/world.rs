@@ -86,8 +86,6 @@ const MIN_BOUNCE_SPEED: f32 = 5.0;
 const MAX_BOUNCES: u8 = 4;
 /// Rebonds au plus pour une flèche rebondissante.
 const BOUNCY_MAX_BOUNCES: u8 = 12;
-/// Rayon d'un ballon (m).
-const BALLOON_RADIUS: f32 = 0.7;
 
 /// Chocs physiques entre flèches (voir [`World::arrows_bounce_off`]).
 /// Centre de gravité, en part de la longueur depuis la pointe : la pointe
@@ -640,10 +638,13 @@ impl World {
     pub fn duel_after(seed: u64, cfg: &Config, previous: Option<MapKind>) -> Self {
         let map_seed = cfg.map_seed.unwrap_or(seed);
         if cfg.map == MapKind::Random {
-            let picked = Config {
+            let mut picked = Config {
                 map: MapKind::Random.pick(map_seed, previous),
                 ..cfg.clone()
             };
+            for m in picked.map.features() {
+                m.apply_to_map(&mut picked);
+            }
             return Self::duel(seed, &picked);
         }
         if let Some(layout) = bodies::layout(map_seed, cfg) {
@@ -685,8 +686,8 @@ impl World {
             let mut rng = Rng::new(map_seed ^ 0x0CA7_E5CA);
             world.ceiling = Some(Terrain::cave_ceiling(&mut rng, cfg, &world.terrain, &xs));
         }
-        world.decorate(map_seed, cfg);
         world.map = cfg.map;
+        world.decorate(map_seed, cfg);
         world
     }
 
@@ -814,17 +815,16 @@ impl World {
             // quand même d'une manche à l'autre.
             rng = Rng::new(self.seed ^ 0xDEC0_8A7E);
         }
-        for _ in 0..cfg.balloons {
-            self.spawn_balloon(&mut rng);
-        }
+        self.spawn_balloons(&mut rng, cfg);
         if cfg.balloons == 0 && !cfg.arsenal.is_empty() {
             let i = (rng.next_u64() % cfg.arsenal.len() as u64) as usize;
             self.arrow_kind = Some(cfg.arsenal[i]);
         }
     }
 
-    /// Début du tour `turn` (après le premier) : nouveau vent s'il y en a, et
-    /// les ballons percés repoussent.
+    /// Début du tour `turn` (après le premier) : nouveau vent s'il y en a, les
+    /// ballons restants se déplacent un peu et les ballons percés repoussent
+    /// (à la suite des restants, dans `balloons`).
     pub fn new_turn(&mut self, turn: u32, cfg: &Config) {
         self.spread = crescendo_spread(turn, cfg);
         let salt = u64::from(turn).wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -835,9 +835,8 @@ impl World {
             );
         }
         let mut rng = Rng::new(self.seed ^ 0xBA11_0075 ^ salt);
-        while self.balloons.len() < cfg.balloons as usize {
-            self.spawn_balloon(&mut rng);
-        }
+        self.drift_balloons(&mut rng, cfg);
+        self.spawn_balloons(&mut rng, cfg);
     }
 
     /// Abscisses entre l'archer le plus à gauche et le plus à droite, avec une marge.
@@ -913,65 +912,6 @@ impl World {
                 self.terrain.height_at(x0).min(self.terrain.height_at(x1)),
                 f32::min,
             )
-    }
-
-    fn spawn_balloon(&mut self, rng: &mut Rng) {
-        if !self.bodies.is_empty() {
-            return self.spawn_balloon_in_space(rng);
-        }
-        let (lo, hi) = self.middle(8.0);
-        let x = rng.range(lo, hi);
-        let mut y = self.terrain.height_at(x) + rng.range(9.0, 18.0);
-        if let Some(c) = &self.ceiling {
-            // Sous le plafond de la grotte (et ses stalactites).
-            let top = (-2..=2)
-                .map(|k| c.height_at(x + k as f32 * BALLOON_RADIUS))
-                .fold(f32::INFINITY, f32::min);
-            y = y.min(top - BALLOON_RADIUS - 1.0);
-        }
-        self.balloons.push(Balloon {
-            pos: Vec2::new(x, y),
-            radius: BALLOON_RADIUS,
-        });
-    }
-
-    /// Ballon sur une carte de corps solides : quelque part entre les corps,
-    /// loin de leur surface et des archers.
-    fn spawn_balloon_in_space(&mut self, rng: &mut Rng) {
-        let all = self
-            .bodies
-            .iter()
-            .map(Body::bounds)
-            .reduce(|a, b| Aabb {
-                min: Vec2::new(a.min.x.min(b.min.x), a.min.y.min(b.min.y)),
-                max: Vec2::new(a.max.x.max(b.max.x), a.max.y.max(b.max.y)),
-            })
-            .unwrap_or(Aabb {
-                min: Vec2::ZERO,
-                max: Vec2::ZERO,
-            });
-        let pick = |rng: &mut Rng| {
-            Vec2::new(
-                rng.range(all.min.x, all.max.x),
-                rng.range(all.min.y, all.max.y + 12.0),
-            )
-        };
-        let mut p = pick(rng);
-        for _ in 0..40 {
-            let clear = self
-                .bodies
-                .iter()
-                .all(|b| !b.contains(p) && (b.surface(p).0 - p).length() > 3.0)
-                && self.archers.iter().all(|a| (a.pos - p).length() > 6.0);
-            if clear {
-                break;
-            }
-            p = pick(rng);
-        }
-        self.balloons.push(Balloon {
-            pos: p,
-            radius: BALLOON_RADIUS,
-        });
     }
 
     /// Vrai si l'abscisse `x` est dans une zone de roche.

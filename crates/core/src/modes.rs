@@ -2,9 +2,10 @@
 //! personnage (voir [`Character`](crate::Character)).
 //!
 //! Un mode de jeu est un lot de règles, la façon de jouer sur la carte. Les
-//! options (vent, roche, obstacles… voir [`Mechanic::OPTIONS`]) se cochent
-//! en plus, quel que soit le mode ; choisir une carte coche les siennes
-//! (voir [`MapKind::preset`]). Le tout donne les [`Rules`] du match.
+//! options (le vent, voir [`Mechanic::OPTIONS`]) se cochent en plus, quel
+//! que soit le mode ; choisir une carte coche les siennes (voir
+//! [`MapKind::preset`]). Les obstacles et la roche viennent toujours avec
+//! la carte ([`MapKind::features`]). Le tout donne les [`Rules`] du match.
 
 use crate::{MapKind, Mechanic, Rules};
 
@@ -190,11 +191,16 @@ impl Settings {
         true
     }
 
-    /// Les règles du match : la carte, les modificateurs et les options.
+    /// Les règles du match : la carte (avec ses obstacles et sa roche), les
+    /// modificateurs et les options.
     pub fn rules(&self) -> Rules {
-        only_checkable(&self.mods)
+        let mut rules = only_checkable(&self.mods)
             .with_map(self.map)
-            .with_map_seed(self.map_seed)
+            .with_map_seed(self.map_seed);
+        for m in self.map.features() {
+            rules.set(m, true);
+        }
+        rules
     }
 
     /// Configuration d'un match à `players` archers.
@@ -247,22 +253,27 @@ mod tests {
         assert!(s.mods.is_on(Mechanic::Wind), "Collines : vent par défaut");
         assert_eq!(s.mode(), GameMode::Deathmatch);
         assert!(s.set_modifier(Mechanic::Wind, false));
-        assert!(s.set_modifier(Mechanic::RockBounce, false));
         assert_eq!(s.mode(), GameMode::Deathmatch);
+        // Obstacles et roche font partie de la carte : pas de case.
+        assert!(!s.set_modifier(Mechanic::RockBounce, false));
+        assert!(!s.set_modifier(Mechanic::Obstacles, false));
         // Changer de mode garde les options.
         s.set_mode(GameMode::Balloons);
-        assert!(!s.mods.is_on(Mechanic::Wind) && s.mods.is_on(Mechanic::Obstacles));
+        assert!(!s.mods.is_on(Mechanic::Wind));
         let cfg = s.config_for(2);
-        assert_eq!((cfg.wind_max, cfg.rock_zones), (0.0, 0));
-        assert!(cfg.obstacles > 0);
+        assert_eq!(cfg.wind_max, 0.0);
+        assert!(cfg.obstacles > 0 && cfg.rock_zones > 0);
         // Choisir une carte coche ses options.
         s.set_map(MapKind::Mountain);
-        assert!(s.mods.is_on(Mechanic::Wind) && !s.mods.is_on(Mechanic::Obstacles));
+        assert!(s.mods.is_on(Mechanic::Wind));
+        assert_eq!(s.config_for(2).obstacles, 0);
         assert_eq!(s.mode(), GameMode::Balloons);
-        // Du vent sur une carte qui n'en a pas d'office.
+        // Du vent sur une carte qui n'en a pas d'office ; la grotte garde
+        // ses obstacles.
         s.set_map(MapKind::Cave);
         s.set_modifier(Mechanic::Wind, true);
-        assert!(s.config_for(2).wind_max > 0.0);
+        let cfg = s.config_for(2);
+        assert!(cfg.wind_max > 0.0 && cfg.obstacles > 0 && cfg.rock_zones == 0);
     }
 
     #[test]
@@ -296,7 +307,7 @@ mod tests {
     }
 
     #[test]
-    fn a_random_map_keeps_the_options_checked() {
+    fn a_random_map_keeps_the_options_and_the_drawn_map_features() {
         let mut settings = Settings {
             mods: Rules::default(),
             ..Settings::default()
@@ -308,15 +319,20 @@ mod tests {
         for seed in 0..60 {
             let world = crate::World::duel(seed, &cfg);
             seen_hills |= world.map == MapKind::Hills;
-            // Du vent partout où la gravité tire vers le bas, jamais de roche
-            // (pas cochée).
+            // Du vent partout où la gravité tire vers le bas ; la roche
+            // seulement sur la carte qui en a (Collines).
             assert_eq!(
                 world.wind_max > 0.0,
                 world.gravity == crate::Gravity::Down,
                 "{:?}",
                 world.map
             );
-            assert!(world.rock_zones.is_empty(), "{:?}", world.map);
+            assert_eq!(
+                !world.rock_zones.is_empty(),
+                world.map == MapKind::Hills,
+                "{:?}",
+                world.map
+            );
         }
         assert!(seen_hills);
     }

@@ -55,6 +55,7 @@ fichier à jour.
 | Aperçu de trajectoire | À décider | ❌ Écarté | S | Retiré : seul l'aperçu court reste (choix de Louis, PR 45). |
 | Aperçu limité (début de la courbe seulement) | Par défaut dans le jeu | ✅ Implémenté | S | Toujours affiché en duel : les 0,6 premières secondes du vol. Plus de case dans le salon. PR 45. |
 | Voir la flèche adverse en vol de l'autre côté | Par défaut dans le jeu | 💡 Idée | S | Caméra qui suit les deux flèches. |
+| Bulle pour les flèches sorties de l'écran | Par défaut dans le jeu | ✅ Implémenté | S | Quand une flèche en vol sort de l'écran, une bulle au bord, cerclée de la couleur du tireur, montre la flèche, son orientation et sa distance au bord en mètres. Des flèches proches du même tireur partagent une bulle (« x3 »). Aussi à l'entraînement. |
 | Jauge de force et repère du tir précédent | Par défaut dans le jeu | ✅ Implémenté | S | Toujours affichée en duel : pendant la visée, barre de force en % sous l'archer, avec un repère (et sa valeur) à la force du dernier tir parti. PR 40, par défaut depuis PR 45 (plus de case). |
 
 ## Flèches spéciales
@@ -68,7 +69,7 @@ fichier à jour.
 | Flèche de téléportation | Option du salon (tout le monde) | ✅ Implémenté |  | Case « Flèche téléportation » : l'archer apparaît là où elle se plante, à la fin du tour. |
 | Flèche rebondissante | Option du salon (tout le monde) | ✅ Implémenté |  | Case « Flèche rebondissante » : rebondit sur le sol, les obstacles et les flèches plantées en gardant 95 % de sa vitesse (12 rebonds au plus). |
 | Mode flèche absolue | Option du salon (tout le monde) | ✅ Implémenté |  | C'est le mode Deathmatch (par défaut, PR 66) : une flèche spéciale tirée au sort à chaque manche parmi les cinq, la même pour tous. En Perso : cocher des flèches spéciales sans les ballons. |
-| Bonus à tirer (petits ballons) | Option du salon (tout le monde) | ✅ Implémenté |  | Mode Ballons (3 PV) ou case « Ballons bonus » : 2 ballons qui repoussent à chaque tour ; en percer un donne une flèche spéciale pour le tir suivant, tirée parmi les flèches cochées (toutes si aucune). |
+| Bonus à tirer (petits ballons) | Option du salon (tout le monde) | ✅ Implémenté |  | Mode Ballons (3 PV) ou case « Ballons bonus » : 2 ballons qui repoussent à chaque tour ; en percer un donne une flèche spéciale pour le tir suivant, tirée parmi les flèches cochées (toutes si aucune). Toujours à l'écran en vue d'ensemble et à égale distance des archers. Entre deux tours, ils se déplacent de 1 à 4 m et la vue d'ensemble les montre 1,6 s, entourés, avant la visée. |
 | Flèche shotgun | Option du salon (tout le monde) | ✅ Implémenté | M | Case « Flèche shotgun » : 5 flèches en cône (0,2 rad, environ 11°), 1 PV chacune ; les flèches d'une gerbe ne se percutent pas entre elles. PR 34. |
 | Flèche explosive (feu puis souffle) | Option du salon (tout le monde) | ✅ Implémenté | M | Double explosion (PR 67) : d'abord le feu (2 m, 1 PV à chaque archer dedans, tireur compris ; pas en plus d'une touche directe), puis le souffle (5 m) qui repousse les archers jusqu'à 8 m, dévie les flèches en vol et arrache les flèches plantées. PR 34, 67. |
 | Flèche boomerang | À décider | ❌ Écarté | M | Partait vite, faisait demi-tour et revenait vers son tireur (PR 50, 61). Retirée du jeu (choix de Louis). |
@@ -183,7 +184,7 @@ de victoire, un second ramène tout le monde au salon (plus de revanche).
 | Flèche téléportation | Le tireur apparaît là où elle se plante (pas dans un archer), à la fin du tour. |
 | Flèche rebondissante | Rebondit sur le sol, les obstacles et les flèches plantées en perdant très peu de vitesse (12 fois au plus). |
 | Flèche trou noir | Attire les flèches en mouvement jusqu'à 8 m, avale celles qui passent à moins de 0,5 m ; plantée, attire encore jusqu'à la fin du tour. |
-| Ballons bonus | 2 ballons en l'air, qui repoussent à chaque tour : en percer un donne une flèche spéciale au tir suivant. |
+| Ballons bonus | 2 ballons en l'air, à égale distance des archers, qui se déplacent un peu et repoussent à chaque tour (montrés 1,6 s avant la visée) : en percer un donne une flèche spéciale au tir suivant. |
 
 Toujours actifs, sans case : le frottement de l'air (freinage en v², 0,003 /m),
 l'aperçu court (0,6 s de trajectoire) et la jauge de force avec le repère du

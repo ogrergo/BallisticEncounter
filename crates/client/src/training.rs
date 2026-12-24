@@ -3,6 +3,7 @@
 use crate::aim::Aim;
 use crate::flight::Flight;
 use crate::i18n::tr;
+use crate::offscreen;
 use crate::render;
 use crate::view::View;
 use ballistic_core::{Config, Event, World};
@@ -165,6 +166,12 @@ impl Training {
         );
 
         set_default_camera();
+        offscreen::draw(
+            &self.flight.displayed_arrows(&self.cfg),
+            self.view,
+            View::whole_map(world, &self.cfg),
+            &self.cfg,
+        );
         let text = format!(
             "{}   {} {} / {} {}",
             tr("Entrainement", "Training"),
