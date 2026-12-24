@@ -743,6 +743,8 @@ impl Duel {
                 }
                 // Brûlé par le feu : il clignote comme un archer touché.
                 Event::Burned { archer, .. } => self.flash[archer] = FLASH_DURATION,
+                // Aspiré au bord d'un trou noir : il clignote aussi.
+                Event::Sucked { archer, .. } => self.flash[archer] = FLASH_DURATION,
                 Event::Pushed { archer, from } => {
                     self.flash[archer] = FLASH_DURATION;
                     // Part d'où il est dessiné, même s'il glissait déjà.

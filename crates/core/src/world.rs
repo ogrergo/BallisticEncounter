@@ -45,12 +45,16 @@ const BLACK_HOLE_SOFTENING: f32 = 0.8;
 pub const BLACK_HOLE_SWALLOW: f32 = 0.7;
 /// Quand un trou noir se plante, les archers dans sa portée glissent vers
 /// lui le long du sol : jusqu'à ce nombre de mètres tout près, moins en
-/// s'éloignant (rien au bord de la portée).
+/// s'éloignant (rien au bord de la portée). Aspiré jusqu'au bord du trou,
+/// il perd 1 PV.
 pub const BLACK_HOLE_ARCHER_PULL: f32 = 9.0;
 /// Les ballons dérivent vers un trou noir actif : vitesse de dérive
 /// (m/s) = attraction (m/s²) × ce facteur (s), plafonnée à
 /// [`BLACK_HOLE_BALLOON_MAX_SPEED`].
 const BLACK_HOLE_BALLOON_DRIFT: f32 = 0.25;
+/// Un archer aspiré à moins de cette marge (m) du bord du trou (rayon
+/// [`BLACK_HOLE_SWALLOW`]) perd 1 PV.
+const BLACK_HOLE_EDGE: f32 = 0.3;
 const BLACK_HOLE_BALLOON_MAX_SPEED: f32 = 12.0;
 /// Le puits d'un trou noir planté reste-t-il jusqu'à la fin de la manche ?
 /// Non (choix de Louis) : il attire encore jusqu'à la fin du tour, puis
@@ -499,6 +503,12 @@ pub enum Event {
     },
     OutOfBounds {
         arrow: usize,
+    },
+    /// Un archer aspiré jusqu'au bord d'un trou noir qui vient de se
+    /// planter en `at` : un PV en moins.
+    Sucked {
+        archer: usize,
+        at: Vec2,
     },
     /// Une flèche passée trop près d'un trou noir est avalée.
     Swallowed {
@@ -1665,24 +1675,33 @@ impl World {
             if d >= BLACK_HOLE_REACH {
                 continue;
             }
-            let fade = 1.0 - d / BLACK_HOLE_REACH;
+            // Forte jusqu'à mi-portée, puis s'éteint au bord : un archer à
+            // moins de ~6,5 m est aspiré jusqu'au bord du trou.
+            let fade = 1.0 - (d / BLACK_HOLE_REACH) * (d / BLACK_HOLE_REACH);
             let right = Vec2::new(archer.up.y, -archer.up.x);
             let dx = (c - archer.pos).dot(right);
             // On s'arrête au bord du trou, sans le traverser.
             let room = dx.abs() - cfg.archer_half_width - BLACK_HOLE_SWALLOW;
             let pull = (BLACK_HOLE_ARCHER_PULL * fade).min(room);
-            if pull < 0.1 {
-                continue;
+            if pull >= 0.1 {
+                let from = archer.pos;
+                let step = dx.signum() * pull;
+                if self.bodies.is_empty() {
+                    self.move_archer(k, archer.pos.x + step, cfg);
+                } else {
+                    self.move_archer_on_bodies(k, archer.pos + right * step, cfg);
+                }
+                if (self.archers[k].pos - from).length() > 0.05 {
+                    events.push(Event::Pushed { archer: k, from });
+                }
             }
-            let from = archer.pos;
-            let step = dx.signum() * pull;
-            if self.bodies.is_empty() {
-                self.move_archer(k, archer.pos.x + step, cfg);
-            } else {
-                self.move_archer_on_bodies(k, archer.pos + right * step, cfg);
-            }
-            if (self.archers[k].pos - from).length() > 0.05 {
-                events.push(Event::Pushed { archer: k, from });
+            // Aspiré jusqu'au bord du trou (ou déjà contre lui) : 1 PV.
+            let archer = self.archers[k];
+            let gap = (c - archer.pos).dot(right).abs() - cfg.archer_half_width;
+            if gap <= BLACK_HOLE_SWALLOW + BLACK_HOLE_EDGE {
+                let dmg = &mut self.pending_damage[k];
+                *dmg = dmg.saturating_add(1);
+                events.push(Event::Sucked { archer: k, at: c });
             }
         }
     }
