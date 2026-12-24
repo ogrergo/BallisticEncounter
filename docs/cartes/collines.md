@@ -9,7 +9,9 @@ Collines douces tirées au sort à chaque manche. Preset : vent, obstacles (roch
 
 Déjà en Carnet rond : ciel, soleil, nuages, deux rangs de collines et moulin en parallaxe, herbe et fleurs au vent, ombre des nuages, rochers, muret avec lierre, arbres, lumière différente selon la manche (plein jour, fin d'après-midi, petite pluie, matin brumeux), écharpe au vent, flèches qui vibrent en se plantant.
 
-Pas encore : animaux, feu, torches, mare, maison, muret qui casse. Ce sont des mécaniques [jeu], à faire dans `crates/core`.
+Les animaux sont dans la partie : trois lapins et deux oiseaux par manche (voir plus bas).
+
+Pas encore : feu, torches, mare, maison, muret qui casse. Ce sont des mécaniques [jeu], à faire dans `crates/core`.
 
 ## Identité en une phrase
 👍 Un monde paisible et vivant, où tout bouge un peu avec le vent (Louis, 2026-12-24).
@@ -48,6 +50,9 @@ Maquette animée : https://claude.ai/artifact/CxrrWakSsj2pocyGHdHELQ (refaite en
 - 👍 Des petits lapins, faits d'ensembles de ronds dessinés de manière procédurale (Louis).
 - 👍 Des oiseaux (Louis).
 - 👍 Touchés, ils meurent : la flèche se plante dedans et ils tombent ensemble par terre (Louis).
+- 👍 Toucher un animal annule la flèche, aussi en plein vol (Louis).
+- Dans le jeu (`crates/core/src/animals.rs`, dessin dans `crates/client/src/animals.rs`) : la flèche reste dans l'animal et ne gêne plus les tirs suivants. Une téléportation est annulée, un trou noir se referme, une explosive explose quand même et son feu tue les animaux proches. Les lapins fuient ce qui tombe à moins de 8 m. Un animal mort reste par terre jusqu'à la fin de la manche. L'IA voit les animaux quand elle cherche son tir (choix Claude, à valider).
+- Les oiseaux volent en rond entre les archers, 8 à 15 m au-dessus du sol. Se poser sur les arbres et s'envoler reste à faire.
 - 💡 Ils ont peur des flèches ou sont poussés par les souffles (idée Louis, toutes cartes). Dans la maquette : les lapins fuient les flèches et le feu, les oiseaux s'envolent de leur branche et vont se poser sur un arbre qui n'a pas brûlé.
 
 ## Matrice des interactions

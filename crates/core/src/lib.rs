@@ -7,6 +7,7 @@
 //! Tout est déterministe : même graine et mêmes tirs donnent le même résultat.
 
 mod ai;
+mod animals;
 mod balloons;
 mod bodies;
 mod characters;
@@ -21,6 +22,7 @@ mod terrain;
 mod world;
 
 pub use ai::{best_shot, Ai};
+pub use animals::{Animal, AnimalKind, AnimalState};
 pub use bodies::{Body, Gravity, Shape};
 pub use characters::Character;
 pub use config::Config;

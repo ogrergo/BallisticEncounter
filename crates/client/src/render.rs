@@ -452,7 +452,7 @@ pub fn target(world: &World, debug: bool, px: f32) {
 /// aussi dessinée de l'autre côté.
 pub fn arrows(arrows: &[Arrow], cfg: &Config, wrap: Option<Aabb>, px: f32) {
     for arrow in arrows {
-        if arrow.state == ArrowState::Gone {
+        if arrow.state == ArrowState::Gone || arrow.in_animal.is_some() {
             continue;
         }
         let (tail, tip) = (arrow.tail(cfg), arrow.pos);
@@ -467,6 +467,15 @@ pub fn arrows(arrows: &[Arrow], cfg: &Config, wrap: Option<Aabb>, px: f32) {
         for d in wrap_copies(wrap, tip, cfg.arrow_length + 0.2) {
             draw_arrow(v(tail + d), v(tip + d), arrow.kind, px);
         }
+    }
+}
+
+/// Les flèches plantées dans un animal, à dessiner après lui : la pointe est
+/// dans le corps, on ne la voit pas.
+pub fn arrows_in_animals(arrows: &[Arrow], cfg: &Config, px: f32) {
+    for arrow in arrows.iter().filter(|a| a.in_animal.is_some()) {
+        let end = arrow.pos - V::from_angle(arrow.angle) * 0.25;
+        draw_shaft(v(arrow.tail(cfg)), v(end), arrow.kind, px, 1.0);
     }
 }
 
@@ -519,21 +528,11 @@ fn draw_arrow(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32) {
 /// Comme `draw_arrow`, avec les détails (pointe, empennage, épaisseurs)
 /// multipliés par `k` : sert à dessiner une flèche en grand, à l'écran.
 fn draw_arrow_scaled(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32, k: f32) {
-    let shaft = (ARROW_SHAFT * k).max(px * 2.2);
+    draw_shaft(tail, tip, kind, px, k);
     let ink = style::mix(style::OUTLINE, INK, 0.45);
-    draw_line(tail.x, tail.y, tip.x, tip.y, shaft, ink);
     let dir = (tip - tail).normalize_or_zero();
     let side = vec2(-dir.y, dir.x);
     let color = kind_color(kind);
-    // Empennage : deux chevrons, de la couleur du pouvoir.
-    let feather = (LINE * 1.2 * k).max(px * 2.0);
-    for back in [0.0, 0.17] {
-        let root = tail + dir * ((0.16 + back) * k);
-        for s in [1.0, -1.0] {
-            let end = root + (side * (0.15 * s) - dir * 0.16) * k;
-            draw_line(root.x, root.y, end.x, end.y, feather, color);
-        }
-    }
     // Pointe : sombre, ou de la couleur du pouvoir, cernée de sombre.
     let head = |grow: f32, c: Color| {
         let front = tip + dir * grow * 1.6;
@@ -552,6 +551,25 @@ fn draw_arrow_scaled(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32, k: f32) {
         let r = (0.12 * k).max(px * 3.0);
         draw_circle(base.x, base.y, r + (0.03 * k).max(px), ink);
         draw_circle(base.x, base.y, r, color);
+    }
+}
+
+/// Le fût et l'empennage d'une flèche, sans sa pointe.
+fn draw_shaft(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32, k: f32) {
+    let shaft = (ARROW_SHAFT * k).max(px * 2.2);
+    let ink = style::mix(style::OUTLINE, INK, 0.45);
+    draw_line(tail.x, tail.y, tip.x, tip.y, shaft, ink);
+    let dir = (tip - tail).normalize_or_zero();
+    let side = vec2(-dir.y, dir.x);
+    let color = kind_color(kind);
+    // Empennage : deux chevrons, de la couleur du pouvoir.
+    let feather = (LINE * 1.2 * k).max(px * 2.0);
+    for back in [0.0, 0.17] {
+        let root = tail + dir * ((0.16 + back) * k);
+        for s in [1.0, -1.0] {
+            let end = root + (side * (0.15 * s) - dir * 0.16) * k;
+            draw_line(root.x, root.y, end.x, end.y, feather, color);
+        }
     }
 }
 

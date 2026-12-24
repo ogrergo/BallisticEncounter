@@ -6,6 +6,7 @@
 //!   rejoue alors le tour sur son `Match`, la simulation étant déterministe.
 
 use crate::aim::Aim;
+use crate::animals;
 use crate::flight::Flight;
 use crate::hills;
 use crate::i18n::{tr, tr_fr};
@@ -16,8 +17,8 @@ use crate::render;
 use crate::victory;
 use crate::view::View;
 use ballistic_core::{
-    Ai, ArrowKind, ArrowState, Character, Config, Event, MapKind, Match, Phase as MatchPhase,
-    Settings, Shot, Vec2 as V, EXPLOSION_RADIUS, FIRE_RADIUS,
+    Ai, AnimalKind, ArrowKind, ArrowState, Character, Config, Event, MapKind, Match,
+    Phase as MatchPhase, Settings, Shot, Vec2 as V, EXPLOSION_RADIUS, FIRE_RADIUS,
 };
 use ballistic_proto::{timing, ClientMsg, ServerMsg};
 use macroquad::prelude::*;
@@ -181,6 +182,8 @@ struct Recap {
     /// Écart de notre flèche à l'adversaire le long du tir (m) : négatif =
     /// trop court, positif = trop long. `None` si elle n'est pas retombée au sol.
     miss: Option<f32>,
+    /// Animal touché par notre flèche.
+    prey: Option<AnimalKind>,
     /// Sur une carte de corps solides (planètes…), « court » et « long »
     /// n'ont pas de sens : distance (m) entre notre flèche et l'adversaire le
     /// plus proche.
@@ -824,6 +827,12 @@ impl Duel {
                     self.recap.collided = true;
                     self.impacts.push((at, render::INK, 0.0));
                 }
+                Event::HitAnimal { arrow, animal, .. } => {
+                    let world = &self.flight.world;
+                    if world.arrows[arrow].owner == self.me {
+                        self.recap.prey = Some(world.animals[animal].kind);
+                    }
+                }
                 Event::Knock { at, .. } => self.impacts.push((at, render::INK, 0.0)),
                 Event::BalloonPopped { arrow, at, kind } => {
                     if self.flight.world.arrows[arrow].owner == self.me {
@@ -835,7 +844,7 @@ impl Duel {
             }
         }
         if self.flight.is_idle() {
-            self.flight.world.end_turn(&self.cfg);
+            self.flight.end_turn(&self.cfg);
             self.shown_scores.clone_from(&self.game.scores);
             self.recap.damage = self
                 .flight
@@ -931,12 +940,10 @@ impl Duel {
         for (_, trail) in &self.flight.trails {
             render::trail(trail, px);
         }
-        render::arrows(
-            &self.flight.displayed_arrows(&self.cfg),
-            &self.cfg,
-            world.wrap,
-            px,
-        );
+        let arrows = self.flight.displayed_arrows(&self.cfg);
+        render::arrows(&arrows, &self.cfg, world.wrap, px);
+        animals::draw(world, &self.flight.displayed_animals(), px);
+        render::arrows_in_animals(&arrows, &self.cfg, px);
         render::wrap_frame(world, px);
         for &(at, color, age) in &self.impacts {
             render::impact(at, color, age / IMPACT_GROW, px);
@@ -1515,6 +1522,13 @@ impl Duel {
         }
         if r.collided || r.damage.get(self.them).copied().unwrap_or(0) > 0 {
             return None;
+        }
+        if let Some(prey) = r.prey {
+            let text = match prey {
+                AnimalKind::Rabbit => tr("Ta fleche a touche un lapin", "Your arrow hit a rabbit"),
+                AnimalKind::Bird => tr("Ta fleche a touche un oiseau", "Your arrow hit a bird"),
+            };
+            return Some(text.to_string());
         }
         if !r.me_fired {
             return Some(tr("Tu n'as pas tire a temps", "You did not shoot in time").to_string());

@@ -98,6 +98,9 @@ pub struct Config {
     pub obstacles: u32,
     /// Ballons en l'air : les percer donne une flèche spéciale pour le tir suivant.
     pub balloons: u32,
+    /// Animaux de la carte Collines : une flèche qui en touche un s'arrête là.
+    pub rabbits: u32,
+    pub birds: u32,
     /// Flèches spéciales du match. Sans ballons, toutes les flèches d'une manche
     /// ont le même pouvoir, tiré dans cette liste (mode « flèche absolue ») ;
     /// avec des ballons, ce sont les flèches qu'ils donnent (toutes si vide).
@@ -156,6 +159,10 @@ impl Default for Config {
             rock_zones: 0,
             obstacles: 0,
             balloons: 0,
+            rabbits: 3,
+            // Avec deux oiseaux, environ une flèche sur douze touche un animal
+            // (une sur huit avec trois).
+            birds: 2,
             arsenal: Vec::new(),
         }
     }
