@@ -148,6 +148,7 @@ fn tumbling(pos: Vec2, vel: Vec2, angle: f32, spin: f32) -> Arrow {
         in_archer: None,
         in_animal: None,
         wet: false,
+        lit: false,
         kind: ballistic_core::ArrowKind::Normal,
         bounces: 0,
         spin,

@@ -102,8 +102,9 @@ Claude. Une carte ne remplit sa propre matrice que pour ce qui lui est propre.
 | Shotgun | 💡 Fauche une bande d’herbe, les brins volent. | 💡 Casse de petites branches et fait tomber beaucoup de feuilles. | 💡 Tous les oiseaux s’envolent d’un coup ; peut en toucher plusieurs. | 💡 Cinq sillages en éventail. | 💡 Cinq flèches enflammées, donc cinq départs de feu. |
 | Trou noir | 💡 L’herbe se couche vers lui, les fleurs s’arrachent et tournent autour. | 💡 Les branches se tendent vers lui, les feuilles partent en spirale. | 💡 Les lapins glissent vers lui, les oiseaux battent des ailes à contresens, puis sont avalés. | 💡 Étire les nuages en spirale. | 💡 Aspire les flammes : c’est la flèche qui éteint le feu. |
 
-À trancher : la flèche qui prend feu en traversant des flammes, ou qui
-rebondit sur un animal, reste-t-elle [cosmétique] ou devient-elle [jeu] ?
+La flèche qui prend feu en traversant des flammes est [jeu], codée sur
+Collines : elle enlève toujours 1 PV, mais un arbre brûlé laisse passer les
+flèches (voir [collines.md](collines.md)).
 
 ## Idées en vrac (toutes cartes)
 - 

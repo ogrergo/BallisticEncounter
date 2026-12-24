@@ -29,6 +29,9 @@ pub struct Flight {
     /// Depuis combien de temps chaque flèche s'est plantée (s), pour la faire
     /// vibrer ; infini si elle vole, ou si elle est là depuis longtemps.
     planted: Vec<f32>,
+    /// Depuis combien de temps chaque flèche ne bouge plus (s) : sa flamme
+    /// s'éteint peu à peu.
+    resting_for: Vec<f32>,
     /// Animaux au pas précédent, pour interpoler l'affichage.
     prev_animals: Vec<Animal>,
     /// Depuis combien de temps la simulation est arrêtée (s) : les oiseaux
@@ -68,6 +71,7 @@ impl Flight {
             ticks: 0,
             accumulator: 0.0,
             planted: Vec::new(),
+            resting_for: Vec::new(),
             prev_animals,
             resting: 0.0,
             drift,
@@ -92,7 +96,7 @@ impl Flight {
                 *age += frame_dt;
             }
         }
-        for age in &mut self.planted {
+        for age in self.planted.iter_mut().chain(&mut self.resting_for) {
             *age += frame_dt;
         }
     }
@@ -149,8 +153,13 @@ impl Flight {
                 self.effects.add(event, &self.world);
             }
             self.planted.resize(self.world.arrows.len(), f32::INFINITY);
+            self.resting_for
+                .resize(self.world.arrows.len(), f32::INFINITY);
             for (i, was) in self.prev.iter().enumerate() {
                 let now = self.world.arrows[i].state;
+                if was.is_moving() && now == ArrowState::Stuck {
+                    self.resting_for[i] = 0.0;
+                }
                 if was.state == ArrowState::Flying && now == ArrowState::Stuck {
                     self.planted[i] = 0.0;
                 }
@@ -223,6 +232,23 @@ impl Flight {
             .collect()
     }
 
+    /// Flammes des flèches affichées `arrows` : pointe et taille (0 à 1).
+    pub fn arrow_flames(&self, arrows: &[Arrow]) -> Vec<(V, f32)> {
+        let size = |i: usize, a: &Arrow| match a.state {
+            ArrowState::Gone => 0.0,
+            ArrowState::Stuck => {
+                let age = self.resting_for.get(i).copied().unwrap_or(f32::INFINITY);
+                (1.6 - age / 2.0).clamp(0.0, 1.0)
+            }
+            _ => 1.0,
+        };
+        (arrows.iter().enumerate())
+            .filter(|(_, a)| a.lit)
+            .map(|(i, a)| (a.pos, size(i, a)))
+            .filter(|f| f.1 > 0.0)
+            .collect()
+    }
+
     /// Animaux à afficher, interpolés comme les flèches.
     pub fn displayed_animals(&self) -> Vec<Shown> {
         let tick = self.world.tick;
@@ -270,9 +296,11 @@ impl Flight {
             });
         } else {
             let planted = std::mem::take(&mut self.planted);
+            let resting_for = std::mem::take(&mut self.resting_for);
             let trails = std::mem::take(&mut self.trails);
             *self = Self {
                 planted,
+                resting_for,
                 trails,
                 ..Self::new(world)
             };
@@ -281,7 +309,7 @@ impl Flight {
 
     /// Entraînement, sans tour à finir : les lapins en plein bond se posent.
     pub fn settle(&mut self) {
-        self.smoothly(|f| f.world.settle_animals());
+        self.smoothly(|f| f.world.settle());
     }
 
     /// Fin du tour (voir `World::end_turn`).

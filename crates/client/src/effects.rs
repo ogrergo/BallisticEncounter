@@ -2,6 +2,7 @@
 //! éclabousse. Pour les yeux seulement : la simulation ne connaît que la
 //! nouvelle hauteur du muret et l'endroit du plouf.
 
+use crate::fire;
 use crate::hills::{self, hash};
 use crate::render;
 use crate::style::{mix, rgb, Pen, OUTLINE};
@@ -15,6 +16,8 @@ const CATTAIL: Color = rgb(0x9a7a5f);
 const LILY: Color = rgb(0x94b48c);
 
 const GRAVITY: f32 = 9.81;
+/// Pas de simulation par seconde.
+const TICK_RATE: f32 = 60.0;
 /// Durée des gouttes et des vagues d'un plouf (s).
 const SPLASH_TIME: f32 = 2.5;
 /// Au-delà, les plus vieilles pierres tombées disparaissent.
@@ -39,6 +42,10 @@ struct Splash {
 pub struct Effects {
     stones: Vec<Stone>,
     splashes: Vec<Splash>,
+    /// Depuis combien de temps brûle chaque touffe et chaque feuillage de
+    /// `World::fire` (s) ; négatif si le feu n'y est pas encore.
+    grass: Vec<f32>,
+    trees: Vec<f32>,
 }
 
 impl Effects {
@@ -88,6 +95,22 @@ impl Effects {
     }
 
     pub fn update(&mut self, dt: f32, world: &World) {
+        // Le feu suit la simulation pendant le vol, puis continue seul.
+        let since = |at: u64| (world.tick as f32 - at as f32) / TICK_RATE;
+        fn track(ages: &mut Vec<f32>, dt: f32, starts: impl Iterator<Item = f32>) {
+            for age in ages.iter_mut() {
+                *age += dt;
+            }
+            for (n, start) in starts.enumerate() {
+                match ages.get_mut(n) {
+                    Some(age) => *age = age.max(start),
+                    None => ages.push(start),
+                }
+            }
+        }
+        let fire = &world.fire;
+        track(&mut self.grass, dt, fire.grass.iter().map(|g| since(g.1)));
+        track(&mut self.trees, dt, fire.trees.iter().map(|t| since(t.1)));
         for s in &mut self.splashes {
             s.age += dt;
         }
@@ -130,6 +153,32 @@ impl Effects {
                 .collect();
             pen.shape(&points, s.color, 0.06);
         }
+    }
+
+    /// Âge du feu de chaque touffe et de chaque feuillage (s). Ceux qu'on n'a
+    /// pas vus commencer ont fini depuis longtemps.
+    pub fn grass_fires(&self, world: &World) -> impl Iterator<Item = (i32, f32)> + '_ {
+        let ids: Vec<i32> = world.fire.grass.iter().map(|g| g.0).collect();
+        let age = |n: usize| self.grass.get(n).copied().unwrap_or(f32::INFINITY);
+        ids.into_iter().enumerate().map(move |(n, i)| (i, age(n)))
+    }
+
+    pub fn tree_fires(&self, world: &World) -> impl Iterator<Item = (usize, f32)> + '_ {
+        let ids: Vec<usize> = world.fire.trees.iter().map(|t| t.0).collect();
+        let age = |n: usize| self.trees.get(n).copied().unwrap_or(f32::INFINITY);
+        ids.into_iter().enumerate().map(move |(n, k)| (k, age(n)))
+    }
+
+    /// Part brûlée de la touffe `i` (0 à 1).
+    pub fn grass_burnt(&self, world: &World, i: i32) -> f32 {
+        let age = self.grass_fires(world).find(|f| f.0 == i).map(|f| f.1);
+        age.map_or(0.0, |a| (a / fire::GRASS_TIME).clamp(0.0, 1.0))
+    }
+
+    /// Part brûlée du feuillage `k` (indice de l'obstacle).
+    pub fn tree_burnt(&self, world: &World, k: usize) -> f32 {
+        let age = self.tree_fires(world).find(|f| f.0 == k).map(|f| f.1);
+        age.map_or(0.0, |a| (a / fire::LEAVES_TIME).clamp(0.0, 1.0))
     }
 
     /// Hauteur des vagues en `x`.

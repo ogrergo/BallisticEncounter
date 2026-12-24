@@ -15,6 +15,8 @@ pub const SKIN: Color = rgb(0xf7ecd9);
 pub const WOOD: Color = rgb(0x9a7a5f);
 pub const STONE: Color = rgb(0xcfccbe);
 pub const LEAVES: [Color; 2] = [rgb(0xa3bd80), rgb(0xb9c98a)];
+/// Bois et herbe brûlés.
+pub const CHAR: Color = rgb(0x5d564f);
 const STEEL: Color = rgb(0xc3cad0);
 const HORN: Color = rgb(0xfaf0d8);
 const RANGER: Color = rgb(0x8fb07a);

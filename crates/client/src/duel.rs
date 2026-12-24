@@ -8,6 +8,7 @@
 use crate::aim::Aim;
 use crate::animals;
 use crate::effects;
+use crate::fire;
 use crate::flight::Flight;
 use crate::hills;
 use crate::i18n::{tr, tr_fr};
@@ -938,7 +939,7 @@ impl Duel {
         hills::background(world, self.view);
         set_camera(&self.view.camera());
         let px = self.view.px();
-        render::ground(world, self.view);
+        render::ground(world, &self.flight.effects, self.view);
         effects::pond(world, &self.flight.effects, self.view);
         render::extras(world, px);
         self.flight.effects.draw_stones(px);
@@ -952,6 +953,7 @@ impl Duel {
         render::arrows(&arrows, &self.cfg, world.wrap, px);
         animals::draw(world, &self.flight.displayed_animals(), px);
         render::arrows_in_animals(&arrows, &self.cfg, px);
+        fire::arrows(world, &self.flight.arrow_flames(&arrows), px);
         render::wrap_frame(world, px);
         for &(at, color, age) in &self.impacts {
             render::impact(at, color, age / IMPACT_GROW, px);

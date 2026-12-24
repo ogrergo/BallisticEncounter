@@ -174,7 +174,8 @@ impl World {
             && x < cfg.map_width - EDGE_GAP
             && !self.pond.is_some_and(|p| p.near(x, OBSTACLE_GAP))
             && !self.obstacles.iter().any(|o| {
-                o.aabb.min.y < top
+                o.is_solid()
+                    && o.aabb.min.y < top
                     && x > o.aabb.min.x - OBSTACLE_GAP
                     && x < o.aabb.max.x + OBSTACLE_GAP
             })
@@ -254,6 +255,7 @@ impl World {
         let hit = self
             .obstacles
             .iter()
+            .filter(|o| o.is_solid())
             .filter_map(|o| segment_aabb_hit(from, to, &o.aabb))
             .min_by(|p, q| p.0.total_cmp(&q.0));
         if let Some((t, n)) = hit {
@@ -358,19 +360,24 @@ impl World {
                 | Event::Explosion { at, .. } => at,
                 _ => continue,
             };
-            for a in &mut self.animals {
-                let near = (a.pos - at).length() < FEAR_RADIUS;
-                if a.kind == AnimalKind::Rabbit && a.is_alive() && near {
-                    a.facing = if a.pos.x < at.x { -1.0 } else { 1.0 };
-                    a.fear = FEAR;
-                    a.rest = a.rest.min(SCARED_REST);
-                }
+            self.scare(at, FEAR_RADIUS);
+        }
+    }
+
+    /// Les lapins à moins de `radius` de `at` s'enfuient.
+    pub(crate) fn scare(&mut self, at: Vec2, radius: f32) {
+        for a in &mut self.animals {
+            let near = (a.pos - at).length() < radius;
+            if a.kind == AnimalKind::Rabbit && a.is_alive() && near {
+                a.facing = if a.pos.x < at.x { -1.0 } else { 1.0 };
+                a.fear = FEAR;
+                a.rest = a.rest.min(SCARED_REST);
             }
         }
     }
 
     /// Fin du tour : un lapin en plein bond se pose.
-    pub fn settle_animals(&mut self) {
+    pub(crate) fn settle_animals(&mut self) {
         for a in &mut self.animals {
             if a.kind == AnimalKind::Rabbit && a.is_alive() {
                 a.pos.y = self.terrain.height_at(a.pos.x) + RABBIT_BODY;

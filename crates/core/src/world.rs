@@ -1,4 +1,5 @@
 use crate::bodies::{self, Body, Gravity, VOID_DEPTH};
+use crate::fire::Fire;
 use crate::geom::{
     closest_on_segment, closest_points, segment_aabb, segment_aabb_hit, segment_circle,
     segment_distance, segment_segment,
@@ -316,6 +317,8 @@ pub enum ObstacleLook {
     BrokenWall,
     Trunk,
     Foliage,
+    /// Un feuillage qui a brûlé : il n'arrête plus rien.
+    BurntFoliage,
     /// Mur ou plafond du cube : les flèches y rebondissent comme sur la roche.
     CubeWall,
 }
@@ -325,7 +328,9 @@ impl ObstacleLook {
     pub fn material(self) -> Material {
         match self {
             ObstacleLook::Rock | ObstacleLook::Wall | ObstacleLook::BrokenWall => Material::Stone,
-            ObstacleLook::Trunk | ObstacleLook::Foliage => Material::Wood,
+            ObstacleLook::Trunk | ObstacleLook::Foliage | ObstacleLook::BurntFoliage => {
+                Material::Wood
+            }
             ObstacleLook::CubeWall => Material::Elastic,
         }
     }
@@ -354,6 +359,11 @@ pub struct Obstacle {
 }
 
 impl Obstacle {
+    /// Arrête-t-il encore les flèches ?
+    pub fn is_solid(&self) -> bool {
+        self.look != ObstacleLook::BurntFoliage
+    }
+
     pub fn is_wall(&self) -> bool {
         matches!(self.look, ObstacleLook::Wall | ObstacleLook::BrokenWall)
     }
@@ -419,6 +429,8 @@ pub struct Arrow {
     pub pellet: bool,
     /// Sous l'eau de la mare : elle coule, sans son pouvoir.
     pub wet: bool,
+    /// Enflammée : elle met le feu là où elle tombe (voir `fire`).
+    pub lit: bool,
     /// Trou noir qui attire encore les flèches qui bougent (voir
     /// [`BLACK_HOLE_PULL`]) ; faux pour les autres flèches.
     pub well: bool,
@@ -544,6 +556,11 @@ pub enum Event {
     OutOfBounds {
         arrow: usize,
     },
+    /// La flèche traverse une flamme et s'allume.
+    Lit {
+        arrow: usize,
+        at: Vec2,
+    },
     /// La flèche tombe dans la mare.
     Splash {
         arrow: usize,
@@ -617,6 +634,8 @@ pub struct World {
     pub obstacles: Vec<Obstacle>,
     /// La mare (carte Collines).
     pub pond: Option<Pond>,
+    /// Torches, herbe et arbres qui brûlent.
+    pub fire: Fire,
     pub balloons: Vec<Balloon>,
     /// Lapins et oiseaux (carte Collines) ; jamais retirés de la liste.
     pub animals: Vec<Animal>,
@@ -663,6 +682,9 @@ impl World {
         let mut world = Self::training_on(seed, terrain, left_x, right_x, cfg);
         world.pond = pond;
         world.place_animals(cfg);
+        if cfg.has_torches() {
+            world.place_torches(seed);
+        }
         world
     }
 
@@ -842,6 +864,7 @@ impl World {
             rock_zones: Vec::new(),
             obstacles: Vec::new(),
             pond: None,
+            fire: Fire::default(),
             balloons: Vec::new(),
             animals: Vec::new(),
             arrow_kind: None,
@@ -895,6 +918,9 @@ impl World {
         self.spawn_balloons(&mut rng, cfg);
         if cfg.map == MapKind::Hills {
             self.place_animals(cfg);
+        }
+        if cfg.has_torches() {
+            self.place_torches(map_seed);
         }
         if cfg.balloons == 0 && !cfg.arsenal.is_empty() {
             let i = (rng.next_u64() % cfg.arsenal.len() as u64) as usize;
@@ -1085,6 +1111,7 @@ impl World {
             in_archer: None,
             in_animal: None,
             wet: false,
+            lit: false,
             kind,
             bounces: 0,
             spin: 0.0,
@@ -1096,16 +1123,24 @@ impl World {
     }
 
     /// Vrai quand plus aucune flèche ne bouge ni n'attend de partir, et
-    /// qu'aucun animal touché ne tombe encore.
+    /// qu'aucun animal touché ne tombe ni aucun feuillage ne brûle encore.
     pub fn is_idle(&self) -> bool {
         self.volleys.is_empty()
             && self.arrows.iter().all(|a| !a.is_moving())
             && self.animals.iter().all(|a| a.state != AnimalState::Falling)
+            && !self.tree_burning()
     }
 
     /// Retire les flèches qui ne bougent plus.
     pub fn clear_arrows(&mut self) {
         self.arrows.retain(|a| a.is_moving());
+    }
+
+    /// Entre deux tours : les lapins en plein bond se posent, l'herbe
+    /// s'éteint.
+    pub fn settle(&mut self) {
+        self.settle_animals();
+        self.settle_fire();
     }
 
     /// Applique d'un coup les dégâts et les téléportations du tour.
@@ -1118,7 +1153,7 @@ impl World {
                 }
             }
         }
-        self.settle_animals();
+        self.settle();
         for (archer, dmg) in self.archers.iter_mut().zip(&mut self.pending_damage) {
             archer.hp = archer.hp.saturating_sub(*dmg);
             *dmg = 0;
@@ -1152,7 +1187,7 @@ impl World {
                     && self
                         .obstacles
                         .iter()
-                        .filter(|o| o.look != ObstacleLook::CubeWall)
+                        .filter(|o| o.look != ObstacleLook::CubeWall && o.is_solid())
                         .all(|o| x <= o.aabb.min.x - half - 0.1 || x >= o.aabb.max.x + half + 0.1)
                     && !self.pond.is_some_and(|p| p.near(x, half))
                     && self.archers.iter().enumerate().all(|(j, a)| {
@@ -1497,6 +1532,11 @@ impl World {
             let old = self.arrows[i];
             let falling = old.state == ArrowState::Falling;
             let impact = self.first_impact(i, old.pos, new_pos, cfg);
+            let end = impact.map_or(new_pos, |(t, _)| old.pos.lerp(new_pos, t));
+            if !old.lit && !old.wet && self.crosses_flame(old.pos, end) {
+                self.arrows[i].lit = true;
+                events.push(Event::Lit { arrow: i, at: end });
+            }
             if let Some((t, at)) = self.splash(&old, new_pos) {
                 if impact.is_none_or(|(hit, _)| t < hit) {
                     self.pop_balloons(i, old.pos, at, cfg, &mut events);
@@ -1505,6 +1545,7 @@ impl World {
                     arrow.vel = vel * SPLASH_KEEP;
                     arrow.spin *= SPLASH_KEEP;
                     arrow.wet = true;
+                    arrow.lit = false;
                     arrow.armed = true;
                     events.push(Event::Splash { arrow: i, at });
                     continue;
@@ -1739,6 +1780,7 @@ impl World {
             }
         }
         self.scare_animals(&events);
+        self.step_fire(&events);
         events
     }
 
@@ -2051,7 +2093,7 @@ impl World {
     fn tail_obstacle_hit(&self, p0: Vec2, p1: Vec2) -> Option<(f32, Vec2)> {
         self.obstacles
             .iter()
-            .filter(|o| !o.aabb.contains(p0))
+            .filter(|o| o.is_solid() && !o.aabb.contains(p0))
             .filter_map(|o| segment_aabb_hit(p0, p1, &o.aabb))
             .reduce(|x, y| if y.0 < x.0 { y } else { x })
     }
@@ -2073,7 +2115,7 @@ impl World {
         let (d0, d1) = (Vec2::from_angle(old.angle), Vec2::from_angle(angle1));
         let (tail0, tail1) = (old.pos - d0 * len, tip1 - d1 * len);
         let mut best: Option<(f32, Vec2, Vec2)> = None;
-        for o in &self.obstacles {
+        for o in self.obstacles.iter().filter(|o| o.is_solid()) {
             let b = o.aabb;
             for c in [
                 b.min,
@@ -2165,7 +2207,7 @@ impl World {
         // Au pied d'un obstacle : elle se couche à côté, pas dedans.
         let reach = cfg.arrow_length * 0.5;
         let y = self.terrain.height_at(mid) + 0.03;
-        for o in &self.obstacles {
+        for o in self.obstacles.iter().filter(|o| o.is_solid()) {
             let b = o.aabb;
             if y > b.min.y && y < b.max.y && mid + reach > b.min.x && mid - reach < b.max.x {
                 mid = if mid * 2.0 < b.min.x + b.max.x {
@@ -2407,7 +2449,7 @@ impl World {
                 consider(t, Hit::Arrow(j, (other.pos - tail).perp().normalized()));
             }
         }
-        for o in &self.obstacles {
+        for o in self.obstacles.iter().filter(|o| o.is_solid()) {
             if let Some((t, n)) = segment_aabb_hit(p0, p1, &o.aabb) {
                 consider(t, Hit::Obstacle(n, o.look));
             }
@@ -2804,6 +2846,7 @@ mod tests {
             in_archer: None,
             in_animal: None,
             wet: false,
+            lit: false,
             kind: ArrowKind::Normal,
             bounces: 0,
             spin: 0.0,

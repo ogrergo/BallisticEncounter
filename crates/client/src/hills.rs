@@ -5,10 +5,12 @@
 //! Tout est cosmétique : rien ici ne touche à la partie, et tout se déduit de
 //! la graine de la carte et de l'heure.
 
+use crate::effects::Effects;
 use crate::render::breeze;
-use crate::style::{mix, rgb, Pen};
+use crate::style::{self, mix, rgb, Pen};
 use crate::view::View;
-use ballistic_core::{MapKind, World};
+pub use ballistic_core::hash;
+use ballistic_core::{MapKind, World, TUFT_STEP};
 use macroquad::prelude::*;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -118,17 +120,6 @@ pub fn tint(world: &World, c: Color) -> Color {
     } else {
         c
     }
-}
-
-/// Petit hasard fixe, de 0 à 1.
-pub fn hash(i: i32, salt: u32) -> f32 {
-    let mut x = (i as u32).wrapping_mul(0x9E37_79B9) ^ salt.wrapping_mul(0x85EB_CA6B);
-    x ^= x >> 15;
-    x = x.wrapping_mul(0x2C1B_3C6D);
-    x ^= x >> 12;
-    x = x.wrapping_mul(0x297A_2D39);
-    x ^= x >> 15;
-    (x & 0xFFFF) as f32 / 65536.0
 }
 
 /// Vue d'une couche lointaine : elle glisse et grossit `k` fois moins que le
@@ -283,8 +274,10 @@ fn rain(light: &Light, wind: f32, t: f32) {
     }
 }
 
-/// L'herbe et les fleurs, à dessiner avant le sol, qui cache leur pied.
-pub fn grass(world: &World, view: View) {
+/// L'herbe et les fleurs, à dessiner avant le sol, qui cache leur pied. Une
+/// touffe brûlée n'est plus que quelques tiges noires qui ne bougent presque
+/// plus.
+pub fn grass(world: &World, effects: &Effects, view: View) {
     if !is_here(world) {
         return;
     }
@@ -293,22 +286,19 @@ pub fn grass(world: &World, view: View) {
     let t = get_time() as f32;
     let wind = breeze(world);
     let (x0, x1) = view.span();
-    const STEP: f32 = 1.25;
     let color = light.on(GRASS);
     let width = (0.08_f32).max(view.px() * 1.3);
-    let first = (x0 / STEP).floor() as i32 - 1;
-    for i in first..=(x1 / STEP).ceil() as i32 + 1 {
-        // Des touffes par groupes, avec des trous entre eux.
-        let clump = (i as f32 * 0.42 + hash(world.seed as i32, 41) * 9.0).sin();
-        let x = (i as f32 + hash(i, 42) * 0.7) * STEP;
-        let stony = world.rock_zones.iter().any(|&(a, b)| x > a && x < b);
-        let wet = world.pond.is_some_and(|p| p.near(x, 0.2));
-        if clump < -0.1 || stony || wet {
+    let char = light.on(style::CHAR);
+    let first = (x0 / TUFT_STEP).floor() as i32 - 1;
+    for i in first..=(x1 / TUFT_STEP).ceil() as i32 + 1 {
+        let Some(x) = world.tuft(i) else {
             continue;
-        }
+        };
+        let burnt = effects.grass_burnt(world, i);
+        let color = mix(color, char, (burnt * 1.6).min(1.0));
         let gust = wind * (0.75 + 0.35 * (x * 0.13 * wind.signum() - t * 1.3).sin());
-        let sway = gust * 0.55 + 0.05 * (t * 4.0 + i as f32).sin();
-        let tall = 0.45 + 0.35 * hash(i, 43);
+        let sway = (gust * 0.55 + 0.05 * (t * 4.0 + i as f32).sin()) * (1.0 - 0.85 * burnt);
+        let tall = (0.45 + 0.35 * hash(i, 43)) * (1.0 - 0.45 * burnt);
         let mut top = Vec2::ZERO;
         for b in -1_i32..=1 {
             let lean = b as f32 * 0.32 + sway;
@@ -323,7 +313,7 @@ pub fn grass(world: &World, view: View) {
                 top = tip;
             }
         }
-        if hash(i, 44) < 0.16 {
+        if hash(i, 44) < 0.16 && burnt < 0.3 {
             let petal = PETALS[(hash(i, 45) * 3.0) as usize % 3];
             pen.blob(&[(top, 0.13)], light.on(petal), 0.0);
         }
