@@ -245,6 +245,9 @@ pub mod timing {
     pub const FAST_RAMP: f32 = 0.3;
     /// Pause de résumé après un tour (s).
     pub const RECAP: f32 = 2.0;
+    /// Vue d'ensemble avant la visée, à partir du deuxième tour, quand il y a
+    /// des ballons : on voit où ils sont et où ils se déplacent (s).
+    pub const BALLOONS: f32 = 1.6;
     /// Bandeau de fin de manche (s).
     pub const BANNER: f32 = 2.2;
     /// Vue d'ensemble au début d'une manche (s).
@@ -253,10 +256,15 @@ pub mod timing {
     pub const GRACE: f32 = 0.5;
 
     /// Durée d'affichage d'un tour de `ticks` pas de simulation (s), avant le
-    /// tour suivant. `round_over` ajoute le bandeau et l'intro de la manche suivante.
-    pub fn turn_display(ticks: u32, dt: f32, round_over: bool) -> f32 {
+    /// tour suivant. `round_over` ajoute le bandeau et l'intro de la manche suivante,
+    /// `balloons` le passage qui montre les ballons (l'intro les montre déjà).
+    pub fn turn_display(ticks: u32, dt: f32, round_over: bool, balloons: bool) -> f32 {
         let flight = flight_display(ticks as f32 * dt);
-        let extra = if round_over { BANNER + INTRO } else { RECAP };
+        let extra = match (round_over, balloons) {
+            (true, _) => BANNER + INTRO,
+            (false, true) => RECAP + BALLOONS,
+            (false, false) => RECAP,
+        };
         flight + extra
     }
 

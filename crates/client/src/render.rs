@@ -570,6 +570,16 @@ pub fn arrow_icon(kind: ArrowKind, center: Vec2, size: f32) {
     }
 }
 
+/// Cercle qui bat autour de chaque ballon, pour les repérer de loin en vue
+/// d'ensemble.
+pub fn balloon_halos(world: &World, px: f32) {
+    let beat = (get_time() as f32 * 5.0).sin() * 0.5 + 0.5;
+    for b in &world.balloons {
+        let r = b.radius + px * (7.0 + 5.0 * beat);
+        draw_circle_lines(b.pos.x, b.pos.y, r, px * 2.5, ACCENT);
+    }
+}
+
 /// Ballon bonus en coordonnées écran, avec une flèche qui file vers lui.
 pub fn balloon_icon(center: Vec2, size: f32) {
     let r = size * 0.2;

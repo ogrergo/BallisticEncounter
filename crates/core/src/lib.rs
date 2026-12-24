@@ -7,6 +7,7 @@
 //! Tout est déterministe : même graine et mêmes tirs donnent le même résultat.
 
 mod ai;
+mod balloons;
 mod bodies;
 mod characters;
 mod config;
