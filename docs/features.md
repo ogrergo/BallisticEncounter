@@ -55,6 +55,7 @@ fichier à jour.
 | Aperçu de trajectoire | À décider | ❌ Écarté | S | Retiré : seul l'aperçu court reste (choix de Louis, PR 45). |
 | Aperçu limité (début de la courbe seulement) | Par défaut dans le jeu | ✅ Implémenté | S | Toujours affiché en duel : les 0,6 premières secondes du vol. Plus de case dans le salon. PR 45. |
 | Voir la flèche adverse en vol de l'autre côté | Par défaut dans le jeu | 💡 Idée | S | Caméra qui suit les deux flèches. |
+| Bulle pour les flèches sorties de l'écran | Par défaut dans le jeu | ✅ Implémenté | S | Quand une flèche en vol sort de l'écran, une bulle au bord, cerclée de la couleur du tireur, montre la flèche, son orientation et sa distance au bord en mètres. Des flèches proches du même tireur partagent une bulle (« x3 »). Aussi à l'entraînement. |
 | Jauge de force et repère du tir précédent | Par défaut dans le jeu | ✅ Implémenté | S | Toujours affichée en duel : pendant la visée, barre de force en % sous l'archer, avec un repère (et sa valeur) à la force du dernier tir parti. PR 40, par défaut depuis PR 45 (plus de case). |
 
 ## Flèches spéciales

@@ -1,5 +1,6 @@
 //! Dessin du monde, en formes simples. Unités : mètres.
 
+use crate::offscreen::{self, Bubble};
 use ballistic_core::{
     Aabb, Archer, Arrow, ArrowKind, ArrowState, Character, Config, ObstacleLook, Shape, Shot, Side,
     Vec2 as V, World, BLACK_HOLE_REACH, BLACK_HOLE_SWALLOW,
@@ -437,6 +438,62 @@ fn draw_arrow_scaled(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32, k: f32) {
     }
     if kind == ArrowKind::Explosive {
         draw_circle(base.x, base.y, (0.12 * k).max(px * 3.0), color);
+    }
+}
+
+/// Bulle d'une flèche sortie de l'écran (voir `offscreen`), cerclée de la
+/// couleur du tireur : la flèche telle qu'elle vole, un triangle de son côté
+/// et sa distance.
+pub fn offscreen_bubble(b: &Bubble) {
+    let (c, r) = (b.at, offscreen::RADIUS);
+    let color = player_color(b.owner);
+    let side = vec2(-b.toward.y, b.toward.x);
+    let base = c + b.toward * (r + 2.0);
+    draw_triangle(
+        c + b.toward * (r + 17.0),
+        base + side * 12.0,
+        base - side * 12.0,
+        color,
+    );
+    draw_poly(c.x, c.y, 48, r, 0.0, color);
+    draw_poly(c.x, c.y, 48, r - 3.5, 0.0, WHITE);
+
+    // L'axe Y de l'écran va vers le bas.
+    let dir = vec2(b.angle.cos(), -b.angle.sin());
+    let len = r * 1.25;
+    draw_arrow_scaled(
+        c - dir * (len / 2.0),
+        c + dir * (len / 2.0),
+        b.kind,
+        1.0,
+        len / 1.5,
+    );
+    if b.kind == ArrowKind::BlackHole {
+        draw_circle(c.x, c.y, 7.0, kind_color(b.kind));
+        draw_circle(c.x, c.y, 5.0, INK);
+    }
+
+    // La distance sur le bord de la bulle, à l'opposé si le triangle est en bas.
+    let below = if b.toward.y > 0.5 { -1.0 } else { 1.0 };
+    let label = format!("{} m", b.distance.round().max(1.0));
+    let m = measure(&label, 20.0);
+    let y = c.y + below * r;
+    // Étiquette arrondie, posée sur le cercle.
+    for (h, fill) in [(13.0, color), (10.5, WHITE)] {
+        draw_rectangle(c.x - m.width / 2.0, y - h, m.width, h * 2.0, fill);
+        for s in [-1.0, 1.0] {
+            draw_poly(c.x + s * m.width / 2.0, y, 32, h, 0.0, fill);
+        }
+    }
+    text(&label, c.x - m.width / 2.0, y + 7.0, 20.0, INK);
+    if b.count > 1 {
+        text(
+            &format!("x{}", b.count),
+            c.x + r * 0.6,
+            c.y - below * r * 0.6 + 7.0,
+            20.0,
+            color,
+        );
     }
 }
 
