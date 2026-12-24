@@ -8,11 +8,11 @@ Collines, et le style commun (archers, flèches, obstacles), sont codés.
 | --- | --- | --- | --- |
 | Collines | [collines.md](collines.md) | Oui | 🔨 En cours |
 | Montagne | [montagne.md](montagne.md) | Oui | 💡 En réflexion |
-| Grotte | [grotte.md](grotte.md) | À décider | 💡 En réflexion |
+| Grotte | [grotte.md](grotte.md) | Oui (proposé) | 💡 En réflexion |
 | Cube | [cube.md](cube.md) | Non (probablement) | 💡 En réflexion |
 | Boucle | [boucle.md](boucle.md) | Non (probablement) | 💡 En réflexion |
-| Îles flottantes | [iles-flottantes.md](iles-flottantes.md) | À décider | 💡 En réflexion |
-| Planètes | [planetes.md](planetes.md) | À décider | 💡 En réflexion |
+| Îles flottantes | [iles-flottantes.md](iles-flottantes.md) | Oui (proposé) | 💡 En réflexion |
+| Planètes | [planetes.md](planetes.md) | Oui (proposé) | 💡 En réflexion |
 
 « Aléatoire » n'a pas de fichier : elle reprend le décor de la carte tirée.
 
@@ -52,6 +52,7 @@ Statuts du design d'une carte : 💡 En réflexion → ✏️ Design validé →
   https://claude.ai/artifact/CxrrWakSsj2pocyGHdHELQ
 - Dans le code : `crates/client/src/style.rs` (contour, ombre, archer). Le
   décor de Collines est dans `crates/client/src/hills.rs`.
+- Les six autres cartes, en maquette jouable à valider : https://claude.ai/artifact/359uvtotjkms5JCtjDrUBS
 - Les six styles comparés : https://claude.ai/artifact/93fkJuh3wF4yCnydzVzxvD
 
 ## Briques communes
