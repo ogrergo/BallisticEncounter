@@ -10,6 +10,7 @@ use crate::flight::Flight;
 use crate::i18n::{tr, tr_fr};
 use crate::mobile;
 use crate::net::{Net, NetState};
+use crate::offscreen;
 use crate::render;
 use crate::victory;
 use crate::view::View;
@@ -964,6 +965,12 @@ impl Duel {
             let m = render::measure(&name, 22.0);
             render::text(&name, at.x - m.width / 2.0, at.y, 22.0, color);
         }
+        offscreen::draw(
+            &self.flight.displayed_arrows(&self.cfg),
+            self.view,
+            View::whole_map(&self.flight.world, &self.cfg),
+            &self.cfg,
+        );
         self.draw_hud()
     }
 

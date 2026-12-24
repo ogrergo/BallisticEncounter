@@ -11,6 +11,7 @@ mod i18n;
 mod lobby;
 mod mobile;
 mod net;
+mod offscreen;
 mod picker;
 mod render;
 mod setup;
