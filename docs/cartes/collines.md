@@ -23,6 +23,17 @@ Maquette animée : https://claude.ai/artifact/CxrrWakSsj2pocyGHdHELQ (direction 
 - 💡 Teintes de la maquette : ciel `#b4d1d6` vers crème `#f8ead2`, sol `#b3bd8c`, feuillages `#7f9c70` / `#9db783` / `#bccb97`, trait `#4a4f45` (proposition Claude).
 - 💡 Une flèche qui traverse un nuage écarte ses volumes, qui reviennent ensuite (proposition Claude).
 
+## Univers graphique
+Retour de Louis sur la première maquette (2026-12-24) : les archers ne sont pas dans le style du reste, et l'écran est trop chargé. L'archer doit rester simple, le stickman lui plaît, et il aime beaucoup les lapins.
+
+Six univers à comparer, avec la même scène allégée : https://claude.ai/artifact/93fkJuh3wF4yCnydzVzxvD (choix de Louis en attente).
+- 💡 Carnet rond : tout en formes rondes, avec un seul trait et une seule ombre, archer compris (recommandé par Claude).
+- 💡 Trait d'encre : tout le décor devient stickman.
+- 💡 Papier découpé : aplats sans contour, avec une ombre portée.
+- 💡 Contre-jour : silhouettes d'une seule couleur sur un grand ciel, écharpes vives.
+- 💡 Aquarelle : taches de couleur, presque sans trait.
+- 💡 Sérigraphie : trois encres et des points d'imprimeur.
+
 ## Fond en parallaxe
 - 💡 Collines lointaines plus pâles derrière le terrain, sur 2 ou 3 couches (idée Louis : parallaxe sur les collines). La maquette en montre 3, avec de petits arbres et une couche de nuages.
 
