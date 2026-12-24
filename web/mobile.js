@@ -196,7 +196,7 @@
 
     miniquad_add_plugin({
         name: "ballistic_mobile",
-        version: 1,
+        version: 2,
         register_plugin: function (importObject) {
             importObject.env.mobile_text_field = function (x, y, w, h) {
                 field = w > 0 ? { x: x, y: y, w: w, h: h } : null;
@@ -204,6 +204,9 @@
             };
             // Part de la hauteur de l'écran encore visible (le clavier
             // virtuel cache le bas).
+            importObject.env.mobile_reduced_motion = function () {
+                return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 0;
+            };
             importObject.env.mobile_visible = function () {
                 var vv = window.visualViewport;
                 if (!vv || !window.innerHeight || document.activeElement !== input) return 1;

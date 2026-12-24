@@ -114,32 +114,32 @@ impl Mechanic {
             Mechanic::SuddenDeath => "Mort subite",
             Mechanic::RockBounce => "Roche",
             Mechanic::Obstacles => "Obstacles",
-            Mechanic::DoubleShot => "Deux fleches",
-            Mechanic::ExplosiveArrow => "Fleche explosive",
-            Mechanic::TeleportArrow => "Fleche teleportation",
-            Mechanic::BouncyArrow => "Fleche rebondissante",
+            Mechanic::DoubleShot => "Deux flèches",
+            Mechanic::ExplosiveArrow => "Flèche explosive",
+            Mechanic::TeleportArrow => "Flèche téléportation",
+            Mechanic::BouncyArrow => "Flèche rebondissante",
             Mechanic::Balloons => "Ballons bonus",
-            Mechanic::ShotgunArrow => "Fleche shotgun",
+            Mechanic::ShotgunArrow => "Flèche shotgun",
             Mechanic::Crescendo => "Crescendo",
-            Mechanic::BlackHoleArrow => "Fleche trou noir",
+            Mechanic::BlackHoleArrow => "Flèche trou noir",
         }
     }
 
     /// Une ligne d'explication, affichée sous le nom.
     pub fn description(self) -> &'static str {
         match self {
-            Mechanic::Wind => "Change a chaque tour",
-            Mechanic::RockBounce => "Les fleches rebondissent sur la roche",
+            Mechanic::Wind => "Change à chaque tour",
+            Mechanic::RockBounce => "Les flèches rebondissent sur la roche",
             Mechanic::Obstacles => "Rochers, murs et arbres",
-            Mechanic::SuddenDeath => "1 PV : premiere touche gagne",
-            Mechanic::DoubleShot => "Une 2e fleche part 0,3 s apres",
+            Mechanic::SuddenDeath => "1 PV : première touche gagne",
+            Mechanic::DoubleShot => "Une 2e flèche part 0,3 s après",
             Mechanic::ExplosiveArrow => "Feu en zone, puis souffle",
-            Mechanic::TeleportArrow => "Tu apparais ou elle se plante",
+            Mechanic::TeleportArrow => "Tu apparais où elle se plante",
             Mechanic::BouncyArrow => "Rebondit sur sol et obstacles",
-            Mechanic::Balloons => "Perce-les : fleche speciale",
-            Mechanic::ShotgunArrow => "5 fleches tirees en cone",
-            Mechanic::Crescendo => "+1 fleche tous les 5 tirs (8 max)",
-            Mechanic::BlackHoleArrow => "Attire et avale les fleches proches",
+            Mechanic::Balloons => "Perce-les : flèche spéciale",
+            Mechanic::ShotgunArrow => "5 flèches tirées en cône",
+            Mechanic::Crescendo => "+1 flèche tous les 5 tirs (8 max)",
+            Mechanic::BlackHoleArrow => "Attire et avale les flèches proches",
         }
     }
 

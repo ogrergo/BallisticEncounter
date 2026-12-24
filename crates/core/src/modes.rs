@@ -43,7 +43,7 @@ impl GameMode {
         Self::ALL.into_iter().find(|m| m.id() == id)
     }
 
-    /// Nom affiché dans le salon (sans accents).
+    /// Nom affiché dans le salon.
     pub fn name(self) -> &'static str {
         match self {
             GameMode::Deathmatch => "Deathmatch",
