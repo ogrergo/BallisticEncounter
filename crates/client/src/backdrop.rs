@@ -3,6 +3,7 @@
 //! première manche. Changer de carte la fait glisser de côté pendant que la
 //! nouvelle arrive.
 
+use crate::hills;
 use crate::render;
 use crate::view::View;
 use ballistic_core::{Character, Config, MapKind, Settings, World, MAX_PLAYERS};
@@ -53,9 +54,10 @@ impl Scene {
         clip(x0, x1);
         let mut view = self.view;
         view.center.x -= offset * view.width / sw.max(1.0);
+        hills::background(&self.world, view);
         set_camera(&view.camera());
-        let px = view.width / sw.max(1.0);
-        render::ground(&self.world, px);
+        let px = view.px();
+        render::ground(&self.world, view);
         render::extras(&self.world, px);
         render::wrap_frame(&self.world, px);
         for (i, archer) in self.world.archers.iter().enumerate() {
@@ -64,10 +66,9 @@ impl Scene {
             } else {
                 render::GHOST
             };
-            render::archer(archer, &self.cfg, None, color, px);
-            if let Some(&c) = self.characters.get(i).filter(|_| i < self.present) {
-                render::archer_hat(archer, &self.cfg, c, px);
-            }
+            let character = self.characters.get(i).copied().unwrap_or_default();
+            let look = render::Look::new(color, character, &self.world);
+            render::archer(archer, &self.cfg, None, look, px);
         }
         set_default_camera();
         unclip();

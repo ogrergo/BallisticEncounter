@@ -9,6 +9,7 @@ use ballistic_core::Character;
 use macroquad::prelude::*;
 
 use crate::render;
+use crate::style::{self, rgb, Figure, Pen};
 
 /// Un archer du match sur l'écran de victoire.
 pub struct Guest {
@@ -17,9 +18,8 @@ pub struct Guest {
     pub name: String,
 }
 
-const WOOD: Color = Color::new(0.45, 0.33, 0.22, 1.0);
-const GOLD: Color = Color::new(0.95, 0.75, 0.15, 1.0);
-const GROUND: Color = Color::new(0.62, 0.60, 0.52, 1.0);
+const GOLD: Color = rgb(0xf5c95c);
+const GROUND: Color = rgb(0xb2c088);
 /// Couleurs pâles (opaques) de la foule du fond.
 const CROWD: [Color; 6] = [
     Color::new(0.60, 0.70, 0.88, 1.0),
@@ -74,12 +74,19 @@ pub fn draw(winner: &Guest, others: &[Guest], t: f32) {
         );
     }
     draw_rectangle(0.0, ground, w, h - ground, GROUND);
+    draw_line(0.0, ground, w, ground, 3.0, style::OUTLINE);
 
     // Le podium au centre.
     let (pw, ph) = (h * 0.26, h * 0.13);
     let top = ground - ph;
-    draw_rectangle(w / 2.0 - pw / 2.0, top, pw, ph, WOOD);
-    draw_rectangle(w / 2.0 - pw / 2.0, top, pw, ph * 0.12, GOLD);
+    let pen = Pen::screen(2.0);
+    let (lo, hi) = (
+        vec2(w - pw, top * 2.0) / 2.0,
+        vec2(w + pw, ground * 2.0) / 2.0,
+    );
+    pen.shape(&style::round_rect(lo, hi, 8.0), style::WOOD, 7.0);
+    let edge = vec2(hi.x, top + ph * 0.16);
+    pen.shape(&style::round_rect(lo, edge, 6.0), GOLD, 3.0);
     let label = "1";
     let m = render::measure(label, ph * 0.6);
     render::text(
@@ -158,7 +165,7 @@ enum Mood {
     Crowd,
 }
 
-/// Un stickman qui fait la fête, pieds en `feet`, de hauteur `size`,
+/// Un petit archer qui fait la fête, pieds en `feet`, de hauteur `size`,
 /// tourné vers `facing` (1 = droite, -1 = gauche).
 #[allow(clippy::too_many_arguments)]
 fn cheer(
@@ -183,79 +190,71 @@ fn cheer(
         Mood::Crowd => 0.18,
     } * size
         * beat.abs();
-    let up = vec2(0.0, -1.0);
-    let line = (size * 0.045).max(2.0);
-    let feet = feet - vec2(0.0, hop);
-    let hip = feet + up * (size * 0.45);
-    let neck = feet + up * (size * 0.72);
-    let head = feet + up * (size * 0.83);
-    let r = size * 0.1;
-    let shoulder = feet + up * (size * 0.66);
-
-    // Jambes : écartées en l'air, serrées à l'atterrissage.
-    let spread = 0.12 + 0.1 * beat.abs();
-    for dx in [-spread, spread] {
-        let foot = feet + vec2(dx * size, 0.0);
-        draw_line(hip.x, hip.y, foot.x, foot.y, line, color);
+    let me = Figure {
+        feet: feet - vec2(0.0, hop),
+        up: vec2(0.0, -1.0),
+        front: vec2(facing, 0.0),
+        height: size,
+        color,
+        character,
+        ghost: false,
+    };
+    let pen = Pen::screen((size * 0.016).max(1.2));
+    let (width, skin) = (me.limb_width() * 0.9, me.skin());
+    let shoulder = me.shoulder();
+    let arm = size * 0.42;
+    let reach = |angle: f32| shoulder + Vec2::from_angle(angle) * arm;
+    if mood != Mood::Crowd {
+        me.scarf(pen, -facing * 0.6, t + phase);
     }
-    draw_line(hip.x, hip.y, neck.x, neck.y, line, color);
-    draw_circle_lines(head.x, head.y, r, line, color);
-
-    let arm = size * 0.3;
+    // Bras levés : derrière la tête, qui est large.
+    if mood == Mood::Crowd {
+        for s in [-1.0, 1.0] {
+            let a = -PI / 2.0 + s * (0.85 + 0.25 * (t * 8.0 + phase + s).sin());
+            pen.limb(&[shoulder, reach(a)], width, skin);
+        }
+    }
+    // Jambes : écartées en l'air, serrées à l'atterrissage.
+    me.legs(pen, 0.09 + 0.07 * beat.abs());
+    me.tunic(pen);
+    me.head(pen);
     match mood {
         Mood::Champion => {
             // Un bras brandit l'arc bien haut, l'autre fait un V.
-            let wave = 0.25 * (t * 3.0).sin();
-            let a = -PI / 2.0 + facing * (0.25 + wave);
-            let grip = shoulder + vec2(a.cos(), a.sin()) * arm;
-            draw_line(shoulder.x, shoulder.y, grip.x, grip.y, line, color);
+            let wave = 0.2 * (t * 3.0).sin();
+            let grip = reach(-PI / 2.0 + facing * (0.95 + wave));
+            pen.limb(&[shoulder, grip], width, skin);
             // Arc debout, tourné vers l'avant, tenu au bout du bras.
             let ahead = if facing > 0.0 { 0.0 } else { PI };
-            bow(grip, ahead, size, line, color);
-            let b = -PI / 2.0 - facing * 0.7;
-            let hand = shoulder + vec2(b.cos(), b.sin()) * arm;
-            draw_line(shoulder.x, shoulder.y, hand.x, hand.y, line, color);
+            bow(pen, grip, ahead, size);
+            let hand = reach(-PI / 2.0 - facing * 0.95);
+            pen.limb(&[shoulder, hand], width, skin);
         }
         Mood::Clap => {
             // Les mains se rejoignent devant la poitrine au rythme des sauts.
-            let open = 0.12 + 0.18 * (t * 14.0 + phase).sin().abs();
-            let center = shoulder + vec2(facing * arm * 0.55, -arm * 0.6);
+            let open = 0.10 + 0.16 * (t * 14.0 + phase).sin().abs();
+            let center = shoulder + vec2(facing * arm * 0.6, -arm * 0.1);
             for s in [-1.0, 1.0] {
-                let hand = center + vec2(s * open * arm * 0.6, 0.0);
-                draw_line(shoulder.x, shoulder.y, hand.x, hand.y, line, color);
+                let hand = center + vec2(0.0, s * open * arm);
+                pen.limb(&[shoulder, hand], width, skin);
             }
         }
-        Mood::Crowd => {
-            // Deux bras en l'air qui s'agitent.
-            for s in [-1.0, 1.0] {
-                let a = -PI / 2.0 + s * (0.5 + 0.3 * (t * 8.0 + phase + s).sin());
-                let hand = shoulder + vec2(a.cos(), a.sin()) * arm;
-                draw_line(shoulder.x, shoulder.y, hand.x, hand.y, line, color);
-            }
-        }
+        Mood::Crowd => {}
     }
-    render::hat(character, head, up, vec2(facing, 0.0), r, line);
 }
 
 /// Un arc tenu en `grip`, pointé dans la direction `angle`.
-fn bow(grip: Vec2, angle: f32, size: f32, line: f32, color: Color) {
-    let dir = vec2(angle.cos(), angle.sin());
+fn bow(pen: Pen, grip: Vec2, angle: f32, size: f32) {
+    let dir = Vec2::from_angle(angle);
     let side = vec2(-dir.y, dir.x);
     let (half, bend) = (size * 0.28, size * 0.1);
-    let mut prev: Option<Vec2> = None;
-    for i in 0..=12 {
-        let k = i as f32 / 6.0 - 1.0;
-        let p = grip + side * (half * k) - dir * (bend * k * k);
-        if let Some(q) = prev {
-            draw_line(q.x, q.y, p.x, p.y, line * 1.2, color);
-        }
-        prev = Some(p);
-    }
-    let (a, b) = (
-        grip + side * half - dir * bend,
-        grip - side * half - dir * bend,
-    );
-    draw_line(a.x, a.y, b.x, b.y, line * 0.4, render::QUIET);
+    let points: Vec<Vec2> = (0..=12)
+        .map(|i| i as f32 / 6.0 - 1.0)
+        .map(|k| grip + side * (half * k) - dir * (bend * k * k))
+        .collect();
+    let (a, b) = (points[0], points[12]);
+    draw_line(a.x, a.y, b.x, b.y, pen.line, pen.ink);
+    pen.limb(&points, size * 0.035, style::WOOD);
 }
 
 /// Des flèches qui montent et éclatent en étoiles, l'une après l'autre.

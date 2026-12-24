@@ -1,11 +1,15 @@
 # Collines
 
-**Statut du design :** 💡 En réflexion
+**Statut du design :** 🔨 En cours
 
 **Parallaxe :** Oui
 
 ## Aujourd'hui dans le jeu
-Collines douces tirées au sort à chaque manche. Preset : vent, obstacles (rocher, mur de briques, arbre), roche. C'est la carte par défaut.
+Collines douces tirées au sort à chaque manche. Preset : vent, obstacles (rocher, muret, arbre), roche. C'est la carte par défaut.
+
+Déjà en Carnet rond : ciel, soleil, nuages, deux rangs de collines et moulin en parallaxe, herbe et fleurs au vent, ombre des nuages, rochers, muret avec lierre, arbres, lumière différente selon la manche (plein jour, fin d'après-midi, petite pluie, matin brumeux), écharpe au vent, flèches qui vibrent en se plantant.
+
+Pas encore : animaux, feu, torches, mare, maison, muret qui casse. Ce sont des mécaniques [jeu], à faire dans `crates/core`.
 
 ## Identité en une phrase
 👍 Un monde paisible et vivant, où tout bouge un peu avec le vent (Louis, 2026-12-24).

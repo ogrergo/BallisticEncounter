@@ -14,6 +14,7 @@
 
 use crate::i18n::{tr, tr_fr};
 use crate::render;
+use crate::style::{self, mix, Pen};
 use ballistic_core::{Character, GameMode, MapKind, Mechanic, Settings};
 use macroquad::prelude::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -473,21 +474,24 @@ fn draw_item(
         Item::Character(c) => {
             let on = me == c;
             card(r, on, hover);
-            let head_r = r.h * 0.17;
-            let head = vec2(r.center().x - r.w * 0.04, r.y + r.h * 0.68);
-            let line = (r.h * 0.04).max(2.0);
-            let shown = if on { color } else { render::QUIET };
-            draw_circle_lines(head.x, head.y, head_r, line, shown);
-            // Le cou, pour qu'on voie une tête et pas un rond.
-            draw_line(
-                head.x,
-                head.y + head_r,
-                head.x,
-                r.bottom() - 6.0,
-                line,
-                shown,
-            );
-            render::hat(c, head, vec2(0.0, -1.0), vec2(1.0, 0.0), head_r, line);
+            // Le buste : la tunique dépasse sous la tête.
+            let pen = Pen::screen(2.0);
+            let head_r = r.h * 0.21;
+            let head = vec2(r.center().x - r.w * 0.02, r.y + r.h * 0.58);
+            let shown = if on { color } else { render::GHOST };
+            let cloth = mix(shown, WHITE, 0.24);
+            let base = r.bottom() - 6.0;
+            let bust: Vec<Vec2> = [(-1.05, 0.0), (-0.75, 0.75), (0.75, 0.75), (1.05, 0.0)]
+                .map(|(x, y)| {
+                    vec2(
+                        head.x + x * head_r,
+                        base - y * (base - head.y - head_r * 0.5),
+                    )
+                })
+                .to_vec();
+            pen.shape(&bust, cloth, 4.0);
+            let (up, front) = (vec2(0.0, -1.0), vec2(1.0, 0.0));
+            style::head(pen, head, up, front, head_r, style::SKIN, cloth, c);
         }
         Item::Map(m) => {
             let on = settings.map == m;

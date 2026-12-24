@@ -7,6 +7,7 @@ mod aim;
 mod backdrop;
 mod duel;
 mod flight;
+mod hills;
 mod i18n;
 mod lobby;
 mod mobile;
@@ -15,6 +16,7 @@ mod offscreen;
 mod picker;
 mod render;
 mod setup;
+mod style;
 mod training;
 mod victory;
 mod view;
@@ -35,6 +37,8 @@ fn window_conf() -> Conf {
         window_width: 1280,
         window_height: 720,
         high_dpi: true,
+        // Bords lissés, pour la version native (le navigateur lisse déjà).
+        sample_count: 4,
         ..Default::default()
     }
 }

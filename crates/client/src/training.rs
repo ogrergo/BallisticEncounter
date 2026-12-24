@@ -2,6 +2,7 @@
 
 use crate::aim::Aim;
 use crate::flight::Flight;
+use crate::hills;
 use crate::i18n::tr;
 use crate::offscreen;
 use crate::render;
@@ -71,6 +72,7 @@ impl Training {
 
     /// Avance d'une image. Renvoie vrai si le joueur veut revenir au menu.
     pub fn update(&mut self, frame_dt: f32) -> bool {
+        self.flight.animate(frame_dt);
         if (is_key_pressed(KeyCode::Escape) || crate::mobile::back_pressed())
             && !self.aim.dragging()
         {
@@ -139,14 +141,14 @@ impl Training {
 
     pub fn draw(&self) {
         let world = &self.flight.world;
+        hills::background(world, self.view);
         set_camera(&self.view.camera());
-        // Taille d'un pixel en mètres, pour garder des traits lisibles de loin.
-        let px = self.view.width / screen_width().max(1.0);
-        render::ground(world, px);
+        let px = self.view.px();
+        render::ground(world, self.view);
         for (_, trail) in &self.flight.trails {
             render::trail(trail, px);
         }
-        render::target(world, self.debug);
+        render::target(world, self.debug, px);
         render::arrows(
             &self.flight.displayed_arrows(&self.cfg),
             &self.cfg,
@@ -157,13 +159,9 @@ impl Training {
             Phase::Aiming => self.aim.current(),
             _ => None,
         };
-        render::archer(
-            &world.archers[0],
-            &self.cfg,
-            shot,
-            render::player_color(0),
-            px,
-        );
+        let me = crate::picker::remembered_character();
+        let look = render::Look::new(render::player_color(0), me, world);
+        render::archer(&world.archers[0], &self.cfg, shot, look, px);
 
         set_default_camera();
         offscreen::draw(

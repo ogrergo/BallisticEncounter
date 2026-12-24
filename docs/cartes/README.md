@@ -1,11 +1,12 @@
 # Identité visuelle des cartes
 
 Un fichier d'idées par carte, pour designer chaque carte avant de
-l'implémenter. Rien ici n'est encore codé : ce sont des fichiers de travail.
+l'implémenter. Ce sont des fichiers de travail : seul le décor de Collines et
+le style commun (archers, flèches, obstacles) sont codés.
 
 | Carte | Fichier | Parallaxe | Statut du design |
 | --- | --- | --- | --- |
-| Collines | [collines.md](collines.md) | Oui | 💡 En réflexion |
+| Collines | [collines.md](collines.md) | Oui | 🔨 En cours |
 | Montagne | [montagne.md](montagne.md) | Oui | 💡 En réflexion |
 | Grotte | [grotte.md](grotte.md) | À décider | 💡 En réflexion |
 | Cube | [cube.md](cube.md) | Non (probablement) | 💡 En réflexion |
@@ -49,6 +50,8 @@ Statuts du design d'une carte : 💡 En réflexion → ✏️ Design validé →
 - D'une carte à l'autre, seuls changent les couleurs, le décor et la lumière.
 - Modèle à suivre : la maquette de Collines,
   https://claude.ai/artifact/CxrrWakSsj2pocyGHdHELQ
+- Dans le code : `crates/client/src/style.rs` (contour, ombre, archer). Le
+  décor de Collines est dans `crates/client/src/hills.rs`.
 - Les six styles comparés : https://claude.ai/artifact/93fkJuh3wF4yCnydzVzxvD
 
 ## Briques communes
