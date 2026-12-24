@@ -11,7 +11,9 @@ Déjà en Carnet rond : ciel, soleil, nuages, deux rangs de collines et moulin e
 
 Les animaux sont dans la partie : trois lapins et deux oiseaux par manche (voir plus bas).
 
-Pas encore : feu, torches, mare, maison, muret qui casse. Ce sont des mécaniques [jeu], à faire dans `crates/core`.
+La mare et le muret qui casse sont aussi dans la partie (voir « Obstacles »).
+
+Pas encore : feu, torches, maison. Ce sont des mécaniques [jeu], à faire dans `crates/core`.
 
 ## Identité en une phrase
 👍 Un monde paisible et vivant, où tout bouge un peu avec le vent (Louis, 2026-12-24).
@@ -66,9 +68,11 @@ Voir le tableau commun dans [README.md](README.md#matrice-des-interactions).
 Les obstacles sont une caractéristique de la carte, plus une option du salon (Louis, 2026-12-24).
 - 👍 Rochers ronds (Louis), avec de la mousse. Les flèches ricochent dessus, comme aujourd'hui.
 - 👍 Vieux muret de pierre avec du lierre, qui se casse quand une flèche assez forte tape dessus (Louis). Dans la maquette : au-dessus de 15,5 m/s, ou avec le souffle d'une explosion ; les pierres sans appui tombent aussi. Une flèche plus lente ricoche.
+  Dans le jeu (`crates/core/src/world.rs`, pour les murets de toutes les cartes) : à partir de 22 m/s (40 % de la puissance au départ de l'arc), la rangée touchée et tout ce qui est au-dessus tombent ; les deux rangées du bas restent. La flèche passe de l'autre côté en tournoyant, avec 30 % de sa vitesse. Une explosion à moins de 2,5 m casse aussi le muret. Il reste cassé toute la manche (choix Claude, à valider).
 - 👍 Petite maison qui brûle quand une flèche en feu la touche (Louis). Dans la maquette : le chaume brûle bande par bande, il reste les murs noircis et la charpente.
-- 👍 Torches qui allument les flèches qui passent à travers la flamme (Louis). 💡 Toute flamme fait pareil : herbe, arbre ou toit en feu (proposition Claude).
+- 👍 Torches qui allument les flèches qui passent à travers la flamme (Louis). 💡 Toute flamme fait pareil : herbe, arbre ou toit en feu (proposition Claude). 👍 Une flèche enflammée enlève 1 PV, comme une flèche normale : le feu ne brûle que le décor (Louis).
 - 👍 Petite mare qui fait plouf et annule la flèche rebondissante (Louis). 💡 Elle éteint aussi les flèches en feu, explosive comprise (proposition Claude).
+  Dans le jeu (`crates/core/src/pond.rs`) : une mare de 6 à 9 m entre les archers, deux manches sur trois environ, jamais à moins de 5 m d'eux. La flèche coule au fond : plus de rebond, et l'explosive n'explose pas. Une téléportation dans l'eau dépose l'archer sur la rive (choix Claude, à valider).
 
 ## Détails d'ambiance [cosmétique]
 - 👍 Moulin au loin, dont les ailes suivent le vent (Louis).

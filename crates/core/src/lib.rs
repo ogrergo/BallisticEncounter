@@ -16,6 +16,7 @@ mod game;
 mod geom;
 mod maps;
 mod modes;
+mod pond;
 mod rng;
 mod rules;
 mod terrain;
@@ -31,6 +32,7 @@ pub use game::{Match, Phase};
 pub use geom::{Aabb, Obb, Vec2};
 pub use maps::{MapKind, CUBE_HEIGHT, CUBE_WALL};
 pub use modes::{GameMode, Settings};
+pub use pond::Pond;
 pub use rng::Rng;
 pub use rules::{Mechanic, Rules};
 pub use terrain::Terrain;
@@ -38,5 +40,5 @@ pub use world::{
     crescendo_spread, min_archer_gap, Archer, Arrow, ArrowKind, ArrowState, Balloon, BowPose,
     Event, Material, Obstacle, ObstacleLook, Shot, Side, Target, TurnResult, Volley, World,
     BLACK_HOLE_PULL, BLACK_HOLE_REACH, BLACK_HOLE_SWALLOW, EXPLOSION_RADIUS, FIRE_RADIUS,
-    SHOTGUN_PELLETS,
+    SHOTGUN_PELLETS, WALL_BREAK_SPEED,
 };

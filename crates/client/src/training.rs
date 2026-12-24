@@ -2,6 +2,7 @@
 
 use crate::aim::Aim;
 use crate::animals;
+use crate::effects;
 use crate::flight::Flight;
 use crate::hills;
 use crate::i18n::tr;
@@ -147,6 +148,8 @@ impl Training {
         set_camera(&self.view.camera());
         let px = self.view.px();
         render::ground(world, self.view);
+        effects::pond(world, &self.flight.effects, self.view);
+        self.flight.effects.draw_stones(px);
         for (_, trail) in &self.flight.trails {
             render::trail(trail, px);
         }

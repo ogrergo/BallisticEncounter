@@ -5,8 +5,8 @@ use crate::offscreen::{self, Bubble};
 use crate::style::{self, Figure, Pen};
 use crate::view::View;
 use ballistic_core::{
-    Aabb, Archer, Arrow, ArrowKind, ArrowState, Character, Config, ObstacleLook, Shape, Shot, Side,
-    Vec2 as V, World, BLACK_HOLE_SWALLOW,
+    Aabb, Archer, Arrow, ArrowKind, ArrowState, Character, Config, Obstacle, ObstacleLook, Shape,
+    Shot, Side, Vec2 as V, World, BLACK_HOLE_SWALLOW,
 };
 use macroquad::prelude::*;
 
@@ -280,7 +280,7 @@ fn obstacles(world: &World, px: f32) {
                 let points = style::round_rect(lo, hi, h.min(w) * 0.45);
                 pen.shape(&points, tint(style::STONE), 0.3);
             }
-            ObstacleLook::Wall => stone_wall(pen, lo, hi, salt, tint),
+            ObstacleLook::Wall | ObstacleLook::BrokenWall => stone_wall(pen, o, tint),
             ObstacleLook::Trunk => {
                 // Un pied évasé, puis trois branches qui vont dans le feuillage.
                 let c = lo.x + w / 2.0;
@@ -328,27 +328,39 @@ fn obstacles(world: &World, px: f32) {
     }
 }
 
-/// Un vieux muret de pierres sèches, avec un peu de lierre en haut.
-fn stone_wall(pen: Pen, lo: Vec2, hi: Vec2, salt: i32, tint: impl Fn(Color) -> Color) {
-    let (w, h) = (hi.x - lo.x, hi.y - lo.y);
-    let rows = (h / 0.45).round().max(1.0) as i32;
-    let row_h = h / rows as f32;
+/// Les deux pierres du rang `j` d'un muret : bord gauche, bord droit, couleur.
+/// Un rang garde les mêmes quand le haut du muret tombe.
+pub fn wall_row(x0: f32, x1: f32, j: i32) -> [(f32, f32, Color); 2] {
+    let salt = (x0 * 97.0) as i32;
+    // Coupées à une place qui change.
+    let cut = x0 + (x1 - x0) * (0.3 + 0.4 * hills::hash(salt + j, 2));
+    [(x0, cut), (cut, x1)].map(|(a, b)| {
+        let k = 0.06 * hills::hash(salt + j * 7 + (a * 10.0) as i32, 3);
+        (a, b, style::mix(style::STONE, INK, k))
+    })
+}
+
+/// Un vieux muret de pierres sèches, avec un peu de lierre en haut s'il est
+/// entier.
+fn stone_wall(pen: Pen, o: &Obstacle, tint: impl Fn(Color) -> Color) {
+    let (lo, hi) = (v(o.aabb.min), v(o.aabb.max));
+    let rows = o.rows() as i32;
+    let row_h = (hi.y - lo.y) / rows as f32;
     // Un fond de la couleur du trait : les joints entre les pierres.
     pen.shape(&style::round_rect(lo, hi, 0.1), pen.ink, 0.0);
     let thin = pen.thin(0.5);
     for j in 0..rows {
         let y = lo.y + j as f32 * row_h;
-        // Deux pierres par rang, coupées à une place qui change.
-        let cut = lo.x + w * (0.3 + 0.4 * hills::hash(salt + j, 2));
-        for (x0, x1) in [(lo.x, cut), (cut, hi.x)] {
-            let k = 0.06 * hills::hash(salt + j * 7 + (x0 * 10.0) as i32, 3);
-            let color = tint(style::mix(style::STONE, INK, k));
+        for (x0, x1, color) in wall_row(lo.x, hi.x, j) {
             let points = style::round_rect(vec2(x0, y), vec2(x1, y + row_h), 0.13);
-            thin.shape(&points, color, 0.07);
+            thin.shape(&points, tint(color), 0.07);
         }
     }
+    if o.look == ObstacleLook::BrokenWall {
+        return;
+    }
     let ivy = [(0.75, -0.05, 0.26), (1.0, -0.3, 0.24), (0.98, -0.68, 0.19)]
-        .map(|(x, y, r)| (vec2(lo.x + x * w, hi.y + y), r));
+        .map(|(x, y, r)| (vec2(lo.x + x * (hi.x - lo.x), hi.y + y), r));
     pen.blob(&ivy, tint(style::LEAVES[0]), 0.1);
 }
 

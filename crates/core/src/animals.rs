@@ -172,6 +172,7 @@ impl World {
         let top = self.terrain.height_at(x) + 2.0 * RABBIT_BODY;
         x > EDGE_GAP
             && x < cfg.map_width - EDGE_GAP
+            && !self.pond.is_some_and(|p| p.near(x, OBSTACLE_GAP))
             && !self.obstacles.iter().any(|o| {
                 o.aabb.min.y < top
                     && x > o.aabb.min.x - OBSTACLE_GAP
@@ -266,7 +267,12 @@ impl World {
             }
         }
         to.x = to.x.clamp(self.terrain.min_x(), self.terrain.max_x());
-        let floor = self.terrain.height_at(to.x) + LYING;
+        // Dans la mare, il flotte.
+        let ground = self.terrain.height_at(to.x);
+        let floor = match self.pond {
+            Some(p) if p.near(to.x, 0.0) => p.level.max(ground),
+            _ => ground + LYING,
+        };
         if to.y <= floor {
             to.y = floor;
             a.state = AnimalState::Down;
@@ -345,6 +351,8 @@ impl World {
                 | Event::HitArrow { at, .. }
                 | Event::HitObstacle { at, .. }
                 | Event::HitAnimal { at, .. }
+                | Event::Splash { at, .. }
+                | Event::WallBroken { at, .. }
                 | Event::Knock { at, .. }
                 | Event::Bounce { at, .. }
                 | Event::Explosion { at, .. } => at,

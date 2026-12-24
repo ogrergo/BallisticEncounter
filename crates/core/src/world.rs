@@ -3,8 +3,10 @@ use crate::geom::{
     closest_on_segment, closest_points, segment_aabb, segment_aabb_hit, segment_circle,
     segment_distance, segment_segment,
 };
+use crate::pond::{SPLASH_KEEP, WATER_DRAG};
 use crate::{
-    Aabb, Animal, AnimalState, Config, MapKind, Obb, Rng, Terrain, Vec2, CUBE_HEIGHT, CUBE_WALL,
+    Aabb, Animal, AnimalState, Config, MapKind, Obb, Pond, Rng, Terrain, Vec2, CUBE_HEIGHT,
+    CUBE_WALL,
 };
 
 /// Distance épaule-poignée quand le bras est tendu (m).
@@ -110,6 +112,17 @@ const STONE_FRICTION: f32 = 0.4;
 const STONE_REST_SPEED: f32 = 1.5;
 /// Chocs au plus contre la pierre avant de s'y poser.
 const STONE_MAX_KNOCKS: u8 = 6;
+/// Hauteur d'un rang de pierres d'un muret (m), à peu près.
+const WALL_ROW: f32 = 0.45;
+/// Un muret cassé garde au moins ce nombre de rangs (le plus bas est en
+/// partie dans le sol).
+const WALL_MIN_ROWS: u32 = 2;
+/// Vitesse (m/s) à partir de laquelle une flèche casse un muret.
+pub const WALL_BREAK_SPEED: f32 = 22.0;
+/// Une explosion plus près que ça d'un muret le casse (m).
+const WALL_BLAST: f32 = 2.5;
+/// Part de la vitesse gardée par la flèche qui traverse les pierres.
+const WALL_KEEP: f32 = 0.3;
 /// Une flèche qui tombe se plante si sa pointe arrive dans l'axe (à moins
 /// de 45° environ) et assez vite ; sinon elle se couche sur le sol.
 const PLANT_ALIGNMENT: f32 = 0.7;
@@ -299,6 +312,8 @@ impl Target {
 pub enum ObstacleLook {
     Rock,
     Wall,
+    /// Un muret dont le haut est tombé.
+    BrokenWall,
     Trunk,
     Foliage,
     /// Mur ou plafond du cube : les flèches y rebondissent comme sur la roche.
@@ -309,7 +324,7 @@ impl ObstacleLook {
     /// Matière de l'obstacle.
     pub fn material(self) -> Material {
         match self {
-            ObstacleLook::Rock | ObstacleLook::Wall => Material::Stone,
+            ObstacleLook::Rock | ObstacleLook::Wall | ObstacleLook::BrokenWall => Material::Stone,
             ObstacleLook::Trunk | ObstacleLook::Foliage => Material::Wood,
             ObstacleLook::CubeWall => Material::Elastic,
         }
@@ -336,6 +351,17 @@ pub enum Material {
 pub struct Obstacle {
     pub aabb: Aabb,
     pub look: ObstacleLook,
+}
+
+impl Obstacle {
+    pub fn is_wall(&self) -> bool {
+        matches!(self.look, ObstacleLook::Wall | ObstacleLook::BrokenWall)
+    }
+
+    /// Nombre de rangs de pierres d'un muret.
+    pub fn rows(&self) -> u32 {
+        libm::roundf((self.aabb.max.y - self.aabb.min.y) / WALL_ROW).max(1.0) as u32
+    }
 }
 
 /// Ballon en l'air : le percer donne une flèche spéciale à son tireur.
@@ -391,6 +417,8 @@ pub struct Arrow {
     /// Fait partie d'une gerbe (shotgun, crescendo) : les flèches d'une
     /// même gerbe partent du même point et ne se percutent pas entre elles.
     pub pellet: bool,
+    /// Sous l'eau de la mare : elle coule, sans son pouvoir.
+    pub wet: bool,
     /// Trou noir qui attire encore les flèches qui bougent (voir
     /// [`BLACK_HOLE_PULL`]) ; faux pour les autres flèches.
     pub well: bool,
@@ -516,6 +544,18 @@ pub enum Event {
     OutOfBounds {
         arrow: usize,
     },
+    /// La flèche tombe dans la mare.
+    Splash {
+        arrow: usize,
+        at: Vec2,
+    },
+    /// Le muret `wall` (indice dans `World::obstacles`) casse en `at` : ses
+    /// pierres tombent, de la nouvelle hauteur jusqu'à l'ancienne, `top`.
+    WallBroken {
+        wall: usize,
+        at: Vec2,
+        top: f32,
+    },
     /// Un archer aspiré jusqu'au bord d'un trou noir qui vient de se
     /// planter en `at` : un PV en moins.
     Sucked {
@@ -575,6 +615,8 @@ pub struct World {
     /// Zones de roche (abscisses de début et de fin) : les flèches y rebondissent.
     pub rock_zones: Vec<(f32, f32)>,
     pub obstacles: Vec<Obstacle>,
+    /// La mare (carte Collines).
+    pub pond: Option<Pond>,
     pub balloons: Vec<Balloon>,
     /// Lapins et oiseaux (carte Collines) ; jamais retirés de la liste.
     pub animals: Vec<Animal>,
@@ -613,9 +655,13 @@ impl World {
     /// Mode Entraînement : un archer à gauche, une cible à droite.
     pub fn training(seed: u64, cfg: &Config) -> Self {
         let mut rng = Rng::new(seed);
-        let terrain = Terrain::generate(&mut rng, cfg);
+        let mut terrain = Terrain::generate(&mut rng, cfg);
         let (left_x, right_x) = place_pair(&mut rng, cfg);
+        let pond = (cfg.pond)
+            .then(|| Pond::dig(&mut terrain, seed, &[left_x, right_x]))
+            .flatten();
         let mut world = Self::training_on(seed, terrain, left_x, right_x, cfg);
+        world.pond = pond;
         world.place_animals(cfg);
         world
     }
@@ -681,6 +727,9 @@ impl World {
         if cfg.map == MapKind::Mountain {
             raise_mountains(&mut terrain, &xs, map_seed);
         }
+        let pond = (cfg.pond && cfg.map == MapKind::Hills)
+            .then(|| Pond::dig(&mut terrain, map_seed, &xs))
+            .flatten();
         let mut world = if cfg.players <= 2 {
             Self::duel_on(seed, terrain, xs[0], xs[1], cfg)
         } else {
@@ -705,6 +754,7 @@ impl World {
             world.ceiling = Some(Terrain::cave_ceiling(&mut rng, cfg, &world.terrain, &xs));
         }
         world.map = cfg.map;
+        world.pond = pond;
         world.decorate(map_seed, cfg);
         world
     }
@@ -791,6 +841,7 @@ impl World {
             wind_max: 0.0,
             rock_zones: Vec::new(),
             obstacles: Vec::new(),
+            pond: None,
             balloons: Vec::new(),
             animals: Vec::new(),
             arrow_kind: None,
@@ -823,7 +874,14 @@ impl World {
         let mut rng = Rng::new(map_seed ^ 0x0B57_AC1E);
         for _ in 0..if ground { cfg.rock_zones } else { 0 } {
             let width = rng.range(6.0, 12.0);
-            let x = rng.range(0.0, cfg.map_width - width);
+            let mut x = rng.range(0.0, cfg.map_width - width);
+            for _ in 0..20 {
+                let wet = |p: Pond| x < p.max_x + 1.0 && x + width > p.min_x - 1.0;
+                if !self.pond.is_some_and(wet) {
+                    break;
+                }
+                x = rng.range(0.0, cfg.map_width - width);
+            }
             self.rock_zones.push((x, x + width));
         }
         if ground {
@@ -888,10 +946,14 @@ impl World {
                     .iter()
                     .filter(|o| o.look != ObstacleLook::CubeWall)
                     .any(|o| x > o.aabb.min.x - 3.0 && x < o.aabb.max.x + 3.0);
-                if !near_archer && !near_obstacle {
+                let near_pond = self.pond.is_some_and(|p| p.near(x, 2.5));
+                if !near_archer && !near_obstacle && !near_pond {
                     break;
                 }
                 x = rng.range(lo, hi);
+            }
+            if self.pond.is_some_and(|p| p.near(x, 2.0)) {
+                continue;
             }
             let look = match rng.next_u64() % 3 {
                 0 => ObstacleLook::Rock,
@@ -1022,6 +1084,7 @@ impl World {
             armed: false,
             in_archer: None,
             in_animal: None,
+            wet: false,
             kind,
             bounces: 0,
             spin: 0.0,
@@ -1091,6 +1154,7 @@ impl World {
                         .iter()
                         .filter(|o| o.look != ObstacleLook::CubeWall)
                         .all(|o| x <= o.aabb.min.x - half - 0.1 || x >= o.aabb.max.x + half + 0.1)
+                    && !self.pond.is_some_and(|p| p.near(x, half))
                     && self.archers.iter().enumerate().all(|(j, a)| {
                         j == k || !a.is_alive() || (x - a.pos.x).abs() >= gap
                     })
@@ -1291,7 +1355,10 @@ impl World {
                             acc += black_hole_pull(c, a.center(cfg));
                         }
                     }
-                    let vel = a.vel + (acc + drag) * cfg.dt;
+                    let mut vel = a.vel + (acc + drag) * cfg.dt;
+                    if a.wet {
+                        vel = vel * WATER_DRAG;
+                    }
                     if a.spin == 0.0 {
                         (vel, a.pos + vel * cfg.dt)
                     } else {
@@ -1430,6 +1497,19 @@ impl World {
             let old = self.arrows[i];
             let falling = old.state == ArrowState::Falling;
             let impact = self.first_impact(i, old.pos, new_pos, cfg);
+            if let Some((t, at)) = self.splash(&old, new_pos) {
+                if impact.is_none_or(|(hit, _)| t < hit) {
+                    self.pop_balloons(i, old.pos, at, cfg, &mut events);
+                    let arrow = &mut self.arrows[i];
+                    arrow.pos = at;
+                    arrow.vel = vel * SPLASH_KEEP;
+                    arrow.spin *= SPLASH_KEEP;
+                    arrow.wet = true;
+                    arrow.armed = true;
+                    events.push(Event::Splash { arrow: i, at });
+                    continue;
+                }
+            }
 
             if falling {
                 // Une flèche qui tombe est une tige entière, pas seulement une
@@ -1486,6 +1566,21 @@ impl World {
                     }
                     if let Hit::Obstacle(n, look) = hit {
                         if look.material() == Material::Stone {
+                            if vel.length() >= WALL_BREAK_SPEED {
+                                if let Some(top) = self.break_wall_at(at, &mut events) {
+                                    if at.y > top && old.kind != ArrowKind::Explosive {
+                                        // Elle traverse les pierres qui
+                                        // tombent et retombe en tournoyant.
+                                        let arrow = &mut self.arrows[i];
+                                        arrow.pos = at;
+                                        arrow.vel = vel * WALL_KEEP;
+                                        arrow.spin = if vel.x > 0.0 { -9.0 } else { 9.0 };
+                                        arrow.state = ArrowState::Falling;
+                                        arrow.armed = true;
+                                        continue;
+                                    }
+                                }
+                            }
                             let angle = if falling {
                                 old.angle + old.spin * cfg.dt * t
                             } else {
@@ -1581,7 +1676,7 @@ impl World {
                     });
                     // Après un choc, la flèche garde son pouvoir.
                     match old.kind {
-                        ArrowKind::Explosive => {
+                        ArrowKind::Explosive if !old.wet => {
                             self.explode(i, at, vel, direct, cfg, &mut events, &mut kicks)
                         }
                         ArrowKind::Teleport
@@ -1612,6 +1707,9 @@ impl World {
                     }
                     if !owner_box.contains(new_pos) {
                         arrow.armed = true;
+                    }
+                    if self.pond.is_none_or(|p| new_pos.y > p.level + 0.2) {
+                        arrow.wet = false;
                     }
                     arrow.age += 1;
                     let outside = match bounds {
@@ -1839,6 +1937,82 @@ impl World {
         true
     }
 
+    /// La flèche entre-t-elle dans l'eau de la mare pendant ce pas ? Instant
+    /// (entre 0 et 1) et endroit.
+    fn splash(&self, arrow: &Arrow, to: Vec2) -> Option<(f32, Vec2)> {
+        let pond = self.pond?;
+        let from = arrow.pos;
+        if arrow.wet || from.y < pond.level || to.y >= pond.level {
+            return None;
+        }
+        let t = (from.y - pond.level) / (from.y - to.y);
+        let at = from.lerp(to, t);
+        pond.near(at.x, 0.0).then_some((t, at))
+    }
+
+    /// Casse le muret touché en `at` : le rang touché tombe, avec tout ce qui
+    /// est au-dessus. Renvoie la nouvelle hauteur du muret, ou `None` s'il n'y
+    /// avait pas de muret à casser.
+    fn break_wall_at(&mut self, at: Vec2, events: &mut Vec<Event>) -> Option<f32> {
+        let wall = self
+            .obstacles
+            .iter()
+            .position(|o| o.is_wall() && o.aabb.distance(at) < 0.01)?;
+        self.break_wall(wall, at, events)
+    }
+
+    fn break_wall(&mut self, wall: usize, at: Vec2, events: &mut Vec<Event>) -> Option<f32> {
+        let o = self.obstacles[wall];
+        let (rows, base, old) = (o.rows(), o.aabb.min.y, o.aabb.max.y);
+        let row = (old - base) / rows as f32;
+        let hit = libm::floorf((at.y - base) / row).max(0.0) as u32;
+        // Touché sur le dessus : le rang du haut.
+        let keep = hit.min(rows - 1).max(WALL_MIN_ROWS);
+        if keep >= rows {
+            return None;
+        }
+        let top = base + keep as f32 * row;
+        self.obstacles[wall].aabb.max.y = top;
+        self.obstacles[wall].look = ObstacleLook::BrokenWall;
+        events.push(Event::WallBroken { wall, at, top: old });
+        // Ce qui était posé dessus ou appuyé contre tombe aussi.
+        let was = Aabb {
+            min: Vec2::new(o.aabb.min.x, top),
+            max: o.aabb.max,
+        };
+        for a in &mut self.arrows {
+            let free = a.in_archer.is_none() && a.in_animal.is_none();
+            if a.state == ArrowState::Stuck && free && was.distance(a.pos) < 0.7 {
+                if a.kind == ArrowKind::Explosive {
+                    // Elle a déjà explosé.
+                    a.kind = ArrowKind::Normal;
+                }
+                let away = if a.pos.x < was.center().x { -1.0 } else { 1.0 };
+                a.vel = Vec2::new(away, 1.0);
+                a.spin = -4.0 * away;
+                a.state = ArrowState::Falling;
+                a.armed = true;
+            }
+        }
+        for a in &mut self.animals {
+            if a.state == AnimalState::Down && was.distance(a.pos) < 0.4 {
+                a.state = AnimalState::Falling;
+            }
+        }
+        Some(top)
+    }
+
+    /// Le souffle d'une explosion casse les murets proches.
+    fn blow_walls(&mut self, at: Vec2, events: &mut Vec<Event>) {
+        for k in 0..self.obstacles.len() {
+            let o = self.obstacles[k];
+            if o.is_wall() && o.aabb.distance(at) < WALL_BLAST {
+                let low = Vec2::new(at.x, at.y - WALL_BLAST / 2.0);
+                self.break_wall(k, low, events);
+            }
+        }
+    }
+
     /// Pose la flèche `i`, à bout de course, contre une pierre de normale `n`
     /// touchée en `contact` (sa pointe étant en `tip`) : couchée dessus si
     /// c'est le dessus, sinon appuyée contre la paroi.
@@ -2031,7 +2205,7 @@ impl World {
         } else {
             (RESTITUTION, MAX_BOUNCES)
         };
-        if arrow.bounces >= max_bounces {
+        if arrow.wet || arrow.bounces >= max_bounces {
             return false;
         }
         // La normale doit faire face à la flèche.
@@ -2086,6 +2260,7 @@ impl World {
             }
         }
         self.blow_animals(at);
+        self.blow_walls(at, events);
         // Second temps : le souffle.
         for k in 0..self.archers.len() {
             let archer = self.archers[k];
@@ -2628,6 +2803,7 @@ mod tests {
             armed: true,
             in_archer: None,
             in_animal: None,
+            wet: false,
             kind: ArrowKind::Normal,
             bounces: 0,
             spin: 0.0,
@@ -2775,8 +2951,11 @@ mod tests {
 
     #[test]
     fn prediction_matches_the_real_shot() {
+        // Sans oiseaux : l'aperçu s'arrête à l'oiseau touché, la vraie flèche
+        // tombe ensuite avec lui.
         let cfg = Config {
             wind_max: 2.5,
+            birds: 0,
             ..Config::default()
         };
         let mut w = World::duel(5, &cfg);
