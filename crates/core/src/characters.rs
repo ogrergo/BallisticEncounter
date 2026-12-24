@@ -43,11 +43,11 @@ impl Character {
         Self::ALL.into_iter().find(|c| c.id() == id)
     }
 
-    /// Nom affiché dans le salon (sans accents).
+    /// Nom affiché dans le salon.
     pub fn name(self) -> &'static str {
         match self {
             Character::Archer => "Archer",
-            Character::Ranger => "Rodeur",
+            Character::Ranger => "Rôdeur",
             Character::Knight => "Chevalier",
             Character::Viking => "Viking",
             Character::Wizard => "Sorcier",

@@ -82,25 +82,25 @@ impl MapKind {
             MapKind::Hills => "Collines",
             MapKind::Mountain => "Montagne",
             MapKind::Cube => "Cube",
-            MapKind::Planets => "Planetes",
-            MapKind::Islands => "Iles flottantes",
+            MapKind::Planets => "Planètes",
+            MapKind::Islands => "Îles flottantes",
             MapKind::Loop => "Boucle",
             MapKind::Cave => "Grotte",
-            MapKind::Random => "Aleatoire",
+            MapKind::Random => "Aléatoire",
         }
     }
 
     /// Une ligne d'explication, sous le nom.
     pub fn description(self) -> &'static str {
         match self {
-            MapKind::Hills => "Des collines douces, comme a l'origine",
+            MapKind::Hills => "Des collines douces, comme à l'origine",
             MapKind::Mountain => "Une montagne entre les archers : tire en cloche",
-            MapKind::Cube => "Murs et plafond : les fleches y rebondissent",
-            MapKind::Planets => "Chaque planete attire les fleches, parfois en orbite",
-            MapKind::Islands => "Des ilots en l'air : rien dessous, gare au vide",
-            MapKind::Loop => "Pas de bord : sors a gauche, reviens par la droite",
-            MapKind::Cave => "Un plafond a stalactites : les fleches s'y plantent",
-            MapKind::Random => "Une autre carte au hasard a chaque manche",
+            MapKind::Cube => "Murs et plafond : les flèches y rebondissent",
+            MapKind::Planets => "Chaque planète attire les flèches, parfois en orbite",
+            MapKind::Islands => "Des îlots en l'air : rien dessous, gare au vide",
+            MapKind::Loop => "Pas de bord : sors à gauche, reviens par la droite",
+            MapKind::Cave => "Un plafond à stalactites : les flèches s'y plantent",
+            MapKind::Random => "Une autre carte au hasard à chaque manche",
         }
     }
 

@@ -58,6 +58,11 @@ pub fn visible_height() -> f32 {
     screen_height() * imp::visible()
 }
 
+/// Le joueur a demandé à son système de réduire les animations.
+pub fn reduced_motion() -> bool {
+    imp::reduced_motion()
+}
+
 /// Aide au doigt ou au clavier, selon comment on joue.
 pub fn pick<'a>(touch_text: &'a str, keys: &'a str) -> &'a str {
     if touch() {
@@ -106,6 +111,7 @@ mod imp {
     extern "C" {
         fn mobile_text_field(x: f32, y: f32, w: f32, h: f32);
         fn mobile_visible() -> f32;
+        fn mobile_reduced_motion() -> i32;
     }
 
     /// Largeur nulle : pas de champ.
@@ -118,10 +124,14 @@ mod imp {
         unsafe { mobile_visible() }
     }
 
+    pub fn reduced_motion() -> bool {
+        unsafe { mobile_reduced_motion() != 0 }
+    }
+
     /// Version attendue par `web/mobile.js` (vérifiée au chargement par gl.js).
     #[no_mangle]
     pub extern "C" fn ballistic_mobile_crate_version() -> u32 {
-        1
+        2
     }
 }
 
@@ -131,5 +141,9 @@ mod imp {
 
     pub fn visible() -> f32 {
         1.0
+    }
+
+    pub fn reduced_motion() -> bool {
+        false
     }
 }

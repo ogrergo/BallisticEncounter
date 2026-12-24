@@ -1,20 +1,23 @@
-//! Réglages du salon sur une seule page : d'abord son chapeau (petite grille
-//! à gauche), puis la carte (avec « Autre tirage » pour la régénérer) et
-//! ses options (vent…), le mode de jeu et ses modificateurs. Les modes sont
-//! des lots de modificateurs : cocher ou décocher un modificateur passe en
-//! mode « Perso ». Les options se cochent en plus, quel que soit le mode.
+//! L'interface du salon, par-dessus le feu de camp : le panneau de la carte
+//! et celui du mode (accrochés aux arbres) s'ouvrent en grand, et notre
+//! archer ouvre les chapeaux. Les modes sont des lots de modificateurs :
+//! cocher ou décocher un modificateur passe en mode « Perso ». Les options
+//! (vent) se cochent en plus, avec la carte.
 //!
 //! On s'y déplace à la souris ou aux flèches du clavier (vers la case la
 //! plus proche dans la direction) ; Entrée ou Espace choisit la case en
-//! surbrillance.
+//! surbrillance, Échap referme.
 //!
 //! Partagé par le salon en ligne et le salon local contre l'IA : l'écran
 //! reçoit une [`Action`] et l'applique à sa façon (message au serveur, ou
 //! réglage local).
 
 use crate::i18n::{tr, tr_fr};
-use crate::render;
-use crate::style::{self, mix, Pen};
+use crate::preview::Preview;
+use crate::scene::paint::{Align, TEXT};
+use crate::scene::shapes::{CREAM, PLANK, WALL, YELLOW};
+use crate::scene::{self, has_icon, mechanic_icon, vignette, Scene};
+use crate::style::{self, mix, Pen, OUTLINE};
 use ballistic_core::{Character, GameMode, MapKind, Mechanic, Settings};
 use macroquad::prelude::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -32,8 +35,10 @@ pub enum Action {
     Modifier(Mechanic, bool),
     /// Prendre ce chapeau.
     Character(Character),
-    /// Un des boutons du bas (« Prêt », « Jouer »…), par son rang.
-    Button(usize),
+    /// Le grand bouton (« Prêt », « Jouer »).
+    Main,
+    /// Quitter le salon.
+    Back,
 }
 
 /// Chapeau choisi en dernier (salon en ligne ou contre l'IA), repris
@@ -49,214 +54,413 @@ pub fn remember_character(c: Character) {
     CHARACTER.store(c.index(), Ordering::Relaxed);
 }
 
+/// Un panneau ouvert en grand.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Panel {
+    Map,
+    Mode,
+    Hat,
+}
+
 /// Une case qu'on peut viser au clavier ou cliquer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Item {
+    Open(Panel),
+    Close,
     Character(Character),
     Map(MapKind),
     NewMap,
     Mode(GameMode),
-    Modifier(Mechanic),
-    /// Une option (vent…), cochée en plus du mode.
-    Option(Mechanic),
-    Button(usize),
+    /// Un modificateur (mort subite, flèche spéciale…) ou une option (vent).
+    Check(Mechanic),
+    Main,
+    Back,
 }
 
-/// Une case et sa place à l'écran.
+/// Une case et sa place dans la scène.
 #[derive(Clone, Copy)]
 struct Placed {
     item: Item,
     rect: Rect,
 }
 
-/// Un titre de partie (« Mode de jeu »…), centré sur `x`, à hauteur `y`.
-struct Title {
-    text: &'static str,
-    x: f32,
-    y: f32,
+/// Le grand panneau de la carte et du mode.
+const SHEET: Rect = Rect::new(140.0, 74.0, 1000.0, 556.0);
+/// Celui des chapeaux.
+const HATS: Rect = Rect::new(210.0, 190.0, 860.0, 340.0);
+/// L'aperçu de la carte de la première manche.
+const PREVIEW: Rect = Rect::new(696.0, 150.0, 408.0, 230.0);
+
+/// Ce que l'interface montre du salon.
+pub struct Shown<'a> {
+    pub settings: &'a Settings,
+    pub me: Character,
+    pub color: Color,
+    /// Texte du grand bouton, et s'il est enfoncé ; `None` : pas de bouton.
+    pub main: Option<(&'a str, bool)>,
+    pub back: &'a str,
+    /// Changer un réglage annule les « prêt » des autres.
+    pub online: bool,
 }
 
-/// Écart entre deux cases (px).
-const GAP: f32 = 10.0;
-/// Hauteur réservée à un titre de partie (px).
-const TITLE_H: f32 = 24.0;
-/// Cases de chapeau (carrées), sur deux colonnes à gauche.
-const HAT: f32 = 62.0;
-const HAT_COLS: usize = 2;
-/// Marge à gauche de la grille des chapeaux.
-const HAT_LEFT: f32 = 24.0;
-/// Cases de carte : dessin au-dessus, nom dessous.
-const MAP_W: f32 = 96.0;
-const MAP_H: f32 = 72.0;
-/// Bouton « Autre tirage ».
-const REROLL_W: f32 = 150.0;
-const REROLL_H: f32 = 30.0;
-/// Cases de mode de jeu.
-const MODE_W: f32 = 210.0;
-const MODE_H: f32 = 40.0;
-/// Cases à cocher des règles (mort subite…) et des options, sur une ligne.
-const MOD_W: f32 = 200.0;
-const MOD_H: f32 = 32.0;
-/// Cases des flèches spéciales et des ballons : dessin, nom, case à cocher.
-const ICON_W: f32 = 140.0;
-const ICON_H: f32 = 66.0;
-/// Boutons du bas.
-const BUTTON_W: f32 = 300.0;
-const BUTTON_H: f32 = 56.0;
-
-/// Les réglages du salon, avec la case en surbrillance.
+#[derive(Default)]
 pub struct Picker {
-    /// Case en surbrillance (le premier chapeau au départ).
+    open: Option<Panel>,
     focus: Option<Item>,
-}
-
-/// Les cases placées, les titres, et où écrire les lignes d'explication.
-struct Layout {
-    items: Vec<Placed>,
-    titles: Vec<Title>,
-    /// Centre de la colonne principale (cartes, modes…).
-    cx: f32,
-    /// Ligne sous les cartes (description) : centre, hauteur, largeur max.
-    map_line_x: f32,
-    map_line_y: f32,
-    map_line_w: f32,
-    /// Ligne sous les modificateurs (explication de la case visée).
-    mod_line_y: f32,
-    /// Bas des boutons (ou des modificateurs sans bouton).
-    bottom: f32,
+    /// On joue au clavier : la case visée est entourée.
+    keys: bool,
 }
 
 impl Picker {
     pub fn new() -> Self {
-        Self { focus: None }
+        Self::default()
     }
 
-    /// Dessine les réglages communs `settings` et notre chapeau `me` (dans
-    /// notre couleur `color`) à partir de `top`, puis les `buttons` côte à
-    /// côte en dessous. Renvoie ce qui a été choisi, et le bas des boutons.
+    /// Referme le panneau ouvert. Faux s'il n'y en avait pas.
+    pub fn close(&mut self) -> bool {
+        self.focus = self.open.map(Item::Open);
+        self.open.take().is_some()
+    }
+
+    /// Dessine l'interface par-dessus la scène et renvoie ce qui a été
+    /// choisi. `preview` : la carte de la première manche.
     pub fn draw(
         &mut self,
-        settings: &Settings,
-        me: Character,
-        color: Color,
-        top: f32,
-        buttons: &[&str],
-    ) -> (Option<Action>, f32) {
-        let mut action = None;
-        let lay = layout(settings, top, buttons);
-        let items = &lay.items;
-        let mut focus = self.focused(items);
-
-        // Clavier : flèches pour aller à la case voisine, Entrée ou Espace
-        // pour choisir.
-        let dir = if is_key_pressed(KeyCode::Left) {
-            Some(vec2(-1.0, 0.0))
-        } else if is_key_pressed(KeyCode::Right) {
-            Some(vec2(1.0, 0.0))
-        } else if is_key_pressed(KeyCode::Up) {
-            Some(vec2(0.0, -1.0))
-        } else if is_key_pressed(KeyCode::Down) {
-            Some(vec2(0.0, 1.0))
-        } else {
-            None
-        };
-        if let (Some(d), Some(i)) = (dir, focus) {
-            focus = Some(neighbour(items, i, d).unwrap_or(i));
+        scene: &mut Scene,
+        preview: &mut Preview,
+        shown: &Shown,
+    ) -> Option<Action> {
+        if !scene.at_camp() {
+            scene.hot = None;
+            return None;
         }
-        let activate = is_key_pressed(KeyCode::Enter)
-            || is_key_pressed(KeyCode::KpEnter)
-            || is_key_pressed(KeyCode::Space);
-        if activate {
-            if let Some(i) = focus {
-                action = Some(items[i].item.action(settings));
-            }
-        }
-
-        // Souris : un clic choisit la case et la met en surbrillance.
-        let mouse = Vec2::from(mouse_position());
+        let items = self.items(shown);
+        let mouse = scene.mouse();
         let hovered = items.iter().position(|p| p.rect.contains(mouse));
-        if is_mouse_button_pressed(MouseButton::Left) {
-            if let Some(i) = hovered {
-                focus = Some(i);
-                action = Some(items[i].item.action(settings));
-            }
+        if mouse_delta_position() != Vec2::ZERO || is_mouse_button_pressed(MouseButton::Left) {
+            self.keys = false;
         }
-        self.focus = focus.map(|i| items[i].item);
-        if let Some(Action::Character(c)) = action {
-            remember_character(c);
+        let mut chosen = None;
+        let visible = self.keys;
+        self.navigate(&items);
+        let activate = [KeyCode::Enter, KeyCode::KpEnter, KeyCode::Space]
+            .into_iter()
+            .any(is_key_pressed);
+        if activate && visible {
+            chosen = self.focus;
+        }
+        if is_mouse_button_pressed(MouseButton::Left) {
+            let sheet = self.open.map(sheet_of);
+            match hovered {
+                Some(i) => {
+                    self.focus = Some(items[i].item);
+                    chosen = self.focus;
+                }
+                // Un clic à côté du panneau le referme.
+                None if sheet.is_some_and(|s| !s.contains(mouse)) => chosen = Some(Item::Close),
+                None => {}
+            }
         }
 
-        for t in &lay.titles {
-            let m = render::measure(t.text, 20.0);
-            render::text(t.text, t.x - m.width / 2.0, t.y, 20.0, render::QUIET);
-        }
-        // Fond sous les modificateurs et les options, pour les lire
-        // par-dessus la carte.
-        let backed = |keep: fn(&Item) -> bool| {
-            items
-                .iter()
-                .filter(|p| keep(&p.item))
-                .map(|p| p.rect)
-                .reduce(|a, b| a.combine_with(b))
+        let pointed = if self.keys {
+            items.iter().find(|p| Some(p.item) == self.focus)
+        } else {
+            hovered.map(|i| &items[i])
         };
-        let mods = backed(|i| matches!(i, Item::Modifier(_)));
-        let opts = backed(|i| matches!(i, Item::Option(_)));
-        for r in [mods, opts].into_iter().flatten() {
-            draw_rectangle(
-                r.x - 8.0,
-                r.y - 4.0,
-                r.w + 16.0,
-                r.h + 8.0,
-                card_fill(false),
-            );
+        scene.hot = pointed.map(|p| p.rect);
+        self.draw_items(scene, preview, shown, &items, pointed.map(|p| p.item));
+        if let (true, Some(p)) = (self.keys, pointed) {
+            scene.paint.ring(p.rect, 14.0, CREAM);
         }
-        for (i, p) in items.iter().enumerate() {
-            draw_item(p, settings, me, color, buttons, hovered == Some(i));
-            if Some(i) == focus {
-                let r = p.rect;
-                draw_rectangle_lines(
-                    r.x - 4.0,
-                    r.y - 4.0,
-                    r.w + 8.0,
-                    r.h + 8.0,
-                    3.0,
-                    render::ACCENT,
-                );
+
+        match chosen? {
+            Item::Open(panel) => {
+                self.open = Some(panel);
+                self.focus = Some(match panel {
+                    Panel::Map => Item::Map(shown.settings.map),
+                    Panel::Mode => Item::Mode(shown.settings.mode()),
+                    Panel::Hat => Item::Character(shown.me),
+                });
+                None
             }
+            Item::Close => {
+                self.close();
+                None
+            }
+            Item::Character(c) => {
+                remember_character(c);
+                // On voit tout de suite son archer avec.
+                self.close();
+                Some(Action::Character(c))
+            }
+            Item::Map(m) => Some(Action::Map(m)),
+            Item::NewMap => Some(Action::NewMap),
+            Item::Mode(m) => Some(Action::Mode(m)),
+            Item::Check(m) => Some(Action::Modifier(m, !shown.settings.mods.is_on(m))),
+            Item::Main => Some(Action::Main),
+            Item::Back => Some(Action::Back),
         }
-        // Sous les cartes : ce que fait la carte choisie, ce qu'elle apporte.
-        let line = map_line(settings);
-        let size = fit(&line, 18.0, lay.map_line_w);
-        let lw = render::measure(&line, size).width;
-        draw_rectangle(
-            lay.map_line_x - lw / 2.0 - 6.0,
-            lay.map_line_y - 17.0,
-            lw + 12.0,
-            24.0,
-            Color::new(0.92, 0.92, 0.89, 0.85),
-        );
-        centered_at(&line, lay.map_line_x, lay.map_line_y, size, render::QUIET);
-        // Sous les modificateurs : l'explication de la case visée.
-        let pointed = hovered.or(focus).map(|i| items[i].item);
-        if let Some(Item::Modifier(m) | Item::Option(m)) = pointed {
-            let text = format!(
-                "{}{} {}",
-                tr_fr(m.name()),
-                tr(" :", ":"),
-                tr_fr(m.description())
-            );
-            centered_at(&text, lay.cx, lay.mod_line_y, 18.0, render::QUIET);
-        }
-        (action, lay.bottom)
     }
 
-    /// Rang de la case en surbrillance (le premier chapeau par défaut).
-    fn focused(&self, items: &[Placed]) -> Option<usize> {
-        let wanted = self.focus.unwrap_or(Item::Character(Character::ALL[0]));
+    /// Flèches du clavier : la case voisine dans la direction.
+    fn navigate(&mut self, items: &[Placed]) {
+        let dir = [
+            (KeyCode::Left, vec2(-1.0, 0.0)),
+            (KeyCode::Right, vec2(1.0, 0.0)),
+            (KeyCode::Up, vec2(0.0, -1.0)),
+            (KeyCode::Down, vec2(0.0, 1.0)),
+        ]
+        .into_iter()
+        .find(|&(key, _)| is_key_pressed(key));
+        let at = items.iter().position(|p| Some(p.item) == self.focus);
+        let enter = is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter);
+        if !self.keys && (dir.is_some() || enter) {
+            // Première touche : on montre d'abord où l'on est.
+            self.keys = true;
+            if at.is_none() {
+                self.focus = items
+                    .iter()
+                    .find(|p| p.item == Item::Main)
+                    .or(items.first())
+                    .map(|p| p.item);
+            }
+        } else if let Some((_, d)) = dir {
+            let i = at.unwrap_or(0);
+            self.focus = Some(items[neighbour(items, i, d).unwrap_or(i)].item);
+        }
+    }
+
+    /// Les cases actives, et leur place.
+    fn items(&self, shown: &Shown) -> Vec<Placed> {
+        let mut items = Vec::new();
+        let mut put = |item, rect| items.push(Placed { item, rect });
+        let done = |sheet: Rect| Rect::new(640.0 - 100.0, sheet.bottom() - 74.0, 200.0, 54.0);
+        match self.open {
+            None => {
+                put(Item::Open(Panel::Map), scene::MAP_BOARD);
+                put(Item::Open(Panel::Hat), scene::MY_SEAT);
+                put(Item::Open(Panel::Hat), hat_button());
+                put(Item::Open(Panel::Mode), scene::MODE_BOARD);
+                if shown.main.is_some() {
+                    put(Item::Main, Rect::new(1080.0, 20.0, 180.0, 66.0));
+                }
+                put(Item::Back, Rect::new(20.0, 20.0, 128.0, 48.0));
+            }
+            Some(Panel::Map) => {
+                for (i, m) in MapKind::ALL.into_iter().enumerate() {
+                    let (col, row) = ((i % 4) as f32, (i / 4) as f32);
+                    let rect = Rect::new(176.0 + col * 126.0, 146.0 + row * 122.0, 114.0, 110.0);
+                    put(Item::Map(m), rect);
+                }
+                for m in Mechanic::OPTIONS {
+                    put(Item::Check(m), Rect::new(176.0, 400.0, 492.0, 52.0));
+                }
+                put(Item::NewMap, Rect::new(PREVIEW.x, 400.0, PREVIEW.w, 52.0));
+                put(Item::Close, done(SHEET));
+            }
+            Some(Panel::Mode) => {
+                let (icons, plain): (Vec<Mechanic>, Vec<Mechanic>) =
+                    Mechanic::MODIFIERS.into_iter().partition(|&m| has_icon(m));
+                let row = |n: usize, i: usize| {
+                    let w = (928.0 - 14.0 * (n - 1) as f32) / n as f32;
+                    (176.0 + i as f32 * (w + 14.0), w)
+                };
+                for (i, m) in GameMode::ALL.into_iter().enumerate() {
+                    let (x, w) = row(GameMode::ALL.len(), i);
+                    put(Item::Mode(m), Rect::new(x, 146.0, w, 62.0));
+                }
+                for (i, &m) in plain.iter().enumerate() {
+                    let (x, w) = row(plain.len(), i);
+                    put(Item::Check(m), Rect::new(x, 232.0, w, 52.0));
+                }
+                for (i, &m) in icons.iter().enumerate() {
+                    let (x, w) = row(icons.len(), i);
+                    put(Item::Check(m), Rect::new(x, 298.0, w, 132.0));
+                }
+                put(Item::Close, done(SHEET));
+            }
+            Some(Panel::Hat) => {
+                for (i, c) in Character::ALL.into_iter().enumerate() {
+                    let rect = Rect::new(246.0 + i as f32 * 160.0, 272.0, 148.0, 160.0);
+                    put(Item::Character(c), rect);
+                }
+                put(Item::Close, done(HATS));
+            }
+        }
         items
-            .iter()
-            .position(|p| p.item == wanted)
-            .or((!items.is_empty()).then_some(0))
+    }
+
+    fn draw_items(
+        &self,
+        scene: &Scene,
+        preview: &mut Preview,
+        shown: &Shown,
+        items: &[Placed],
+        pointed: Option<Item>,
+    ) {
+        let paint = &scene.paint;
+        paint.raw();
+        if let Some(panel) = self.open {
+            // La nuit tombe un peu plus autour du panneau.
+            let all = paint.frame.get().visible();
+            let dark = Color::new(0.09, 0.11, 0.2, 0.5);
+            draw_rectangle(all.x, all.y, all.w, all.h, dark);
+            let sheet = sheet_of(panel);
+            paint.slab(sheet, 26.0, WALL);
+            let title = match panel {
+                Panel::Map => tr("Carte", "Map"),
+                Panel::Mode => tr("Mode de jeu", "Game mode"),
+                Panel::Hat => tr("Chapeau", "Hat"),
+            };
+            let at = vec2(640.0, sheet.y + 42.0);
+            paint.write(title, at, 36.0, TEXT, Align::Center, true, 0.0);
+        }
+        let settings = shown.settings;
+        for p in items {
+            let (r, hot) = (p.rect, pointed == Some(p.item));
+            let tile = |on: bool, base: Color| {
+                let c = if on { YELLOW } else { base };
+                paint.slab(r, 14.0, if hot && !on { mix(c, YELLOW, 0.35) } else { c });
+            };
+            let label = |text: &str, y: f32, size: f32| {
+                let size = paint.fit(text, size, r.w - 14.0);
+                paint.text(text, vec2(r.center().x, y), size, TEXT, Align::Center);
+            };
+            match p.item {
+                Item::Open(Panel::Hat) if r == hat_button() => {
+                    let text = tr("Chapeau", "Hat");
+                    scene.pill_look(text, r, CREAM, 21.0, hot);
+                }
+                // Les panneaux et l'archer font partie de la scène.
+                Item::Open(_) => {}
+                Item::Close => scene.pill_look(tr("Fermer", "Close"), r, PLANK, 26.0, hot),
+                Item::Back => scene.pill_look(shown.back, r, CREAM, 21.0, hot),
+                Item::Main => {
+                    let (text, on) = shown.main.unwrap_or_default();
+                    let color = if on {
+                        scene::READY_ON
+                    } else {
+                        scene::READY_OFF
+                    };
+                    scene.pill_look(text, r, color, 32.0, hot);
+                }
+                Item::Character(c) => {
+                    tile(shown.me == c, CREAM);
+                    let color = if shown.me == c || hot {
+                        shown.color
+                    } else {
+                        mix(shown.color, WHITE, 0.45)
+                    };
+                    bust(vec2(r.center().x - 2.0, r.y + 76.0), 26.0, color, c);
+                    label(&tr_fr(c.name()), r.bottom() - 20.0, 19.0);
+                }
+                Item::Map(m) => {
+                    tile(settings.map == m, CREAM);
+                    let picture = Rect::new(r.x + 8.0, r.y + 8.0, r.w - 16.0, 66.0);
+                    vignette::draw(paint, m, picture, scene.time());
+                    label(&tr_fr(m.name()), r.bottom() - 17.0, 18.0);
+                }
+                Item::NewMap => {
+                    tile(false, CREAM);
+                    let text = tr("Autre tirage", "Reroll map");
+                    let w = paint.width(text, 23.0);
+                    let x = r.center().x - (w + 44.0) / 2.0;
+                    vignette::dice(vec2(x + 15.0, r.center().y), 14.0, OUTLINE);
+                    let at = vec2(x + 44.0, r.center().y);
+                    paint.text(text, at, 23.0, TEXT, Align::Left);
+                }
+                Item::Mode(m) => {
+                    tile(settings.mode() == m, CREAM);
+                    label(&tr_fr(m.name()), r.center().y - 1.0, 27.0);
+                }
+                Item::Check(m) if has_icon(m) => {
+                    let on = settings.mods.is_on(m);
+                    tile(on, CREAM);
+                    mechanic_icon(m, vec2(r.center().x, r.y + 56.0), 70.0);
+                    checkbox(vec2(r.right() - 34.0, r.y + 8.0), 26.0, on);
+                    let name = tr_fr(m.name());
+                    label(&name, r.bottom() - 20.0, 18.0);
+                }
+                Item::Check(m) => {
+                    let on = settings.mods.is_on(m);
+                    tile(on, CREAM);
+                    checkbox(vec2(r.x + 13.0, r.center().y - 14.0), 28.0, on);
+                    let mut text = tr_fr(m.name());
+                    if Mechanic::OPTIONS.contains(&m) {
+                        let more = tr_fr(m.description()).to_lowercase();
+                        text = format!("{text}{} {more}", tr(" :", ":"));
+                    }
+                    let size = paint.fit(&text, 21.0, r.w - 66.0);
+                    let at = vec2(r.x + 54.0, r.center().y);
+                    paint.text(&text, at, size, TEXT, Align::Left);
+                }
+            }
+        }
+        match self.open {
+            Some(Panel::Map) => {
+                preview.draw(paint, PREVIEW);
+                let line = map_line(settings);
+                paint.paragraph(&line, vec2(640.0, 484.0), 20.0, 920.0, TEXT);
+            }
+            Some(Panel::Mode) => {
+                let text = match pointed {
+                    Some(Item::Check(m)) => format!(
+                        "{}{} {}",
+                        tr_fr(m.name()),
+                        tr(" :", ":"),
+                        tr_fr(m.description())
+                    ),
+                    _ => tr(
+                        "Un mode coche ses règles et ses flèches. Change une case : tu passes en Perso.",
+                        "A mode checks its rules and arrows. Change any box to switch to Custom.",
+                    )
+                    .to_string(),
+                };
+                paint.paragraph(&text, vec2(640.0, 466.0), 21.0, 900.0, TEXT);
+            }
+            _ => {}
+        }
+        if shown.online && matches!(self.open, Some(Panel::Map | Panel::Mode)) {
+            let text = tr(
+                "Changer la carte ou le mode annule les « prêt »",
+                "Changing the map or mode cancels everyone's \"ready\"",
+            );
+            let soft = mix(TEXT, WALL, 0.25);
+            paint.text(text, vec2(640.0, 526.0), 18.0, soft, Align::Center);
+        }
+    }
+}
+
+fn sheet_of(panel: Panel) -> Rect {
+    match panel {
+        Panel::Map | Panel::Mode => SHEET,
+        Panel::Hat => HATS,
+    }
+}
+
+fn hat_button() -> Rect {
+    Rect::new(20.0, 652.0, 128.0, 48.0)
+}
+
+/// Tête et épaules d'un archer, le centre de la tête en `c`.
+fn bust(c: Vec2, r: f32, color: Color, character: Character) {
+    let pen = Pen::screen(2.4);
+    let cloth = mix(color, WHITE, 0.24);
+    let at = |x: f32, y: f32| c + vec2(x, y) * r;
+    let body = [at(-0.95, 1.6), at(-0.6, 0.85), at(0.6, 0.85), at(0.95, 1.6)];
+    pen.shape(&body, cloth, 4.0);
+    let (up, front) = (vec2(0.0, -1.0), vec2(1.0, 0.0));
+    style::head(pen, c, up, front, r, style::SKIN, cloth, character);
+}
+
+/// Case à cocher de côté `b`, coin haut-gauche en `at`.
+fn checkbox(at: Vec2, b: f32, on: bool) {
+    let points = style::round_rect(at, at + Vec2::splat(b), b * 0.28);
+    let fill = if on { scene::READY_ON } else { WHITE };
+    Pen::screen(2.0).shape(&points, fill, 0.0);
+    if on {
+        let check = [(0.22, 0.54), (0.42, 0.74), (0.8, 0.28)].map(|(x, y)| at + vec2(x, y) * b);
+        Pen::screen(0.0).stroke(&check, b * 0.15, OUTLINE);
     }
 }
 
@@ -309,438 +513,57 @@ fn map_line(settings: &Settings) -> String {
             tr("1re manche :", "round 1:"),
             tr_fr(MapKind::Random.pick(seed, None).name())
         ),
-        _ => tr("nouvelle carte a chaque manche", "new map every round").to_string(),
+        _ => tr("nouvelle carte à chaque manche", "new map every round").to_string(),
     });
     parts.join("  -  ")
 }
 
-impl Item {
-    fn action(self, settings: &Settings) -> Action {
-        match self {
-            Item::Character(c) => Action::Character(c),
-            Item::Map(m) => Action::Map(m),
-            Item::NewMap => Action::NewMap,
-            Item::Mode(m) => Action::Mode(m),
-            Item::Modifier(m) | Item::Option(m) => Action::Modifier(m, !settings.mods.is_on(m)),
-            Item::Button(i) => Action::Button(i),
-        }
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// Place les cases : les chapeaux en grille à gauche, puis au centre de ce
-/// qui reste les cartes, « Autre tirage », les modes, les modificateurs et
-/// les boutons.
-fn layout(settings: &Settings, top: f32, buttons: &[&str]) -> Layout {
-    let sw = screen_width();
-    let mut items = Vec::new();
-    let mut titles = Vec::new();
-
-    // Chapeaux : petite grille à gauche, sans nom.
-    let hats_w = HAT_COLS as f32 * (HAT + GAP) - GAP;
-    titles.push(Title {
-        text: tr("Chapeau", "Hat"),
-        x: HAT_LEFT + hats_w / 2.0,
-        y: top + 16.0,
-    });
-    for (i, c) in Character::ALL.into_iter().enumerate() {
-        let (col, row) = (i % HAT_COLS, i / HAT_COLS);
-        items.push(Placed {
-            item: Item::Character(c),
-            rect: Rect::new(
-                HAT_LEFT + col as f32 * (HAT + GAP),
-                top + TITLE_H + row as f32 * (HAT + GAP),
-                HAT,
-                HAT,
-            ),
-        });
-    }
-
-    // Colonne principale, à droite des chapeaux.
-    let left = HAT_LEFT + hats_w + 2.0 * GAP;
-    let right = sw - 16.0;
-    let cx = (left + right) / 2.0;
-    let width = right - left;
-    let mut y = top;
-    let title = |titles: &mut Vec<Title>, text, y: &mut f32| {
-        titles.push(Title {
-            text,
-            x: cx,
-            y: *y + 16.0,
-        });
-        *y += TITLE_H;
-    };
-
-    // Cartes : un dessin et un nom par type.
-    title(&mut titles, tr("Carte", "Map"), &mut y);
-    let maps: Vec<Item> = MapKind::ALL.into_iter().map(Item::Map).collect();
-    let w = MAP_W.min(width / maps.len() as f32 - GAP);
-    items.extend(row(maps, cx, w, MAP_H, y));
-    y += MAP_H + 8.0;
-
-    // Sous les cartes : la description, puis « Autre tirage » au bout.
-    let line = map_line(settings);
-    let lw = render::measure(&line, 18.0)
-        .width
-        .min(width - REROLL_W - 40.0);
-    let total = lw + 16.0 + REROLL_W;
-    let map_line_x = cx - total / 2.0 + lw / 2.0;
-    items.push(Placed {
-        item: Item::NewMap,
-        rect: Rect::new(cx + total / 2.0 - REROLL_W, y, REROLL_W, REROLL_H),
-    });
-    let map_line_y = y + REROLL_H / 2.0 + 6.0;
-    y += REROLL_H + GAP;
-
-    // Options, cochées en plus du mode : « Options » puis les cases.
-    let label = tr("Options :", "Options:");
-    let label_w = render::measure(label, 20.0).width + GAP;
-    let n = Mechanic::OPTIONS.len() as f32;
-    let w = MOD_W.min((width - label_w) / n - GAP);
-    let opts_w = label_w + n * (w + GAP) - GAP;
-    titles.push(Title {
-        text: label,
-        x: cx - opts_w / 2.0 + (label_w - GAP) / 2.0,
-        y: y + MOD_H / 2.0 + 6.0,
-    });
-    items.extend(row(
-        Mechanic::OPTIONS.into_iter().map(Item::Option).collect(),
-        cx + label_w / 2.0,
-        w,
-        MOD_H,
-        y,
-    ));
-    y += MOD_H + GAP;
-
-    // Mode de jeu, puis ses modificateurs.
-    title(&mut titles, tr("Mode de jeu", "Game mode"), &mut y);
-    let modes: Vec<Item> = GameMode::ALL.into_iter().map(Item::Mode).collect();
-    let w = MODE_W.min(width / modes.len() as f32 - GAP);
-    items.extend(row(modes, cx, w, MODE_H, y));
-    y += MODE_H + GAP;
-    // Règles en cases à cocher sur une ligne, puis les flèches spéciales et
-    // les ballons en petites cases avec leur dessin.
-    let (icons, plain): (Vec<Mechanic>, Vec<Mechanic>) =
-        Mechanic::MODIFIERS.into_iter().partition(|&m| has_icon(m));
-    let w = MOD_W.min(width / plain.len().max(1) as f32 - GAP);
-    items.extend(row(
-        plain.into_iter().map(Item::Modifier).collect(),
-        cx,
-        w,
-        MOD_H,
-        y,
-    ));
-    y += MOD_H + GAP;
-    let w = ICON_W.min(width / icons.len().max(1) as f32 - GAP);
-    items.extend(row(
-        icons.into_iter().map(Item::Modifier).collect(),
-        cx,
-        w,
-        ICON_H,
-        y,
-    ));
-    y += ICON_H;
-    let mod_line_y = y + 14.0;
-    y += 26.0;
-
-    let mut bottom = y;
-    if !buttons.is_empty() {
-        let buttons: Vec<Item> = (0..buttons.len()).map(Item::Button).collect();
-        items.extend(row(buttons, cx, BUTTON_W, BUTTON_H, y));
-        bottom = y + BUTTON_H;
-    }
-    Layout {
-        items,
-        titles,
-        cx,
-        map_line_x,
-        map_line_y,
-        map_line_w: lw,
-        mod_line_y,
-        bottom,
-    }
-}
-
-fn draw_item(
-    p: &Placed,
-    settings: &Settings,
-    me: Character,
-    color: Color,
-    buttons: &[&str],
-    hover: bool,
-) {
-    let r = p.rect;
-    let ink = |on: bool| if on { render::ACCENT } else { render::INK };
-    match p.item {
-        Item::Character(c) => {
-            let on = me == c;
-            card(r, on, hover);
-            // Le buste : la tunique dépasse sous la tête.
-            let pen = Pen::screen(2.0);
-            let head_r = r.h * 0.21;
-            let head = vec2(r.center().x - r.w * 0.02, r.y + r.h * 0.58);
-            let shown = if on { color } else { render::GHOST };
-            let cloth = mix(shown, WHITE, 0.24);
-            let base = r.bottom() - 6.0;
-            let bust: Vec<Vec2> = [(-1.05, 0.0), (-0.75, 0.75), (0.75, 0.75), (1.05, 0.0)]
-                .map(|(x, y)| {
-                    vec2(
-                        head.x + x * head_r,
-                        base - y * (base - head.y - head_r * 0.5),
-                    )
-                })
-                .to_vec();
-            pen.shape(&bust, cloth, 4.0);
-            let (up, front) = (vec2(0.0, -1.0), vec2(1.0, 0.0));
-            style::head(pen, head, up, front, head_r, style::SKIN, cloth, c);
-        }
-        Item::Map(m) => {
-            let on = settings.map == m;
-            card(r, on, hover);
-            let icon = Rect::new(r.x + 10.0, r.y + 6.0, r.w - 20.0, r.h - 30.0);
-            map_icon(m, icon, ink(on));
-            let name = tr_fr(m.name());
-            let size = fit(&name, 16.0, r.w - 8.0);
-            centered_at(&name, r.center().x, r.bottom() - 8.0, size, ink(on));
-        }
-        Item::NewMap => {
-            card(r, false, hover);
-            let d = r.h - 10.0;
-            dice(vec2(r.x + 8.0 + d / 2.0, r.center().y), d, render::INK);
-            let label = tr("Autre tirage", "Reroll map");
-            let size = fit(label, 17.0, r.w - d - 20.0);
-            let m = render::measure(label, size);
-            render::text(
-                label,
-                r.x + 14.0 + d + (r.w - d - 18.0 - m.width) / 2.0,
-                r.center().y + m.offset_y / 2.0 - 2.0,
-                size,
-                render::INK,
-            );
-        }
-        Item::Mode(m) => {
-            let on = settings.mode() == m;
-            card(r, on, hover);
-            centered_label(&tr_fr(m.name()), r, 22.0, ink(on));
-        }
-        Item::Modifier(m) if has_icon(m) => {
-            let on = settings.mods.is_on(m);
-            card(r, on, hover);
-            let icon = (r.h - 28.0).min(r.w * 0.45);
-            let ic = vec2(r.center().x, r.y + 5.0 + icon / 2.0);
-            match m.arrow_kind() {
-                Some(kind) => render::arrow_icon(kind, ic, icon),
-                None => render::balloon_icon(ic, icon),
-            }
-            checkbox(vec2(r.right() - 20.0, r.y + 4.0), 16.0, on);
-            let name = tr_fr(m.name());
-            let size = fit(&name, 16.0, r.w - 8.0);
-            centered_at(&name, r.center().x, r.bottom() - 7.0, size, ink(on));
-        }
-        Item::Modifier(m) | Item::Option(m) => {
-            let on = settings.mods.is_on(m);
-            if hover {
-                draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.0, 0.0, 0.0, 0.06));
-            }
-            let b = 20.0;
-            let bx = r.x + 6.0;
-            checkbox(vec2(bx, r.center().y - b / 2.0), b, on);
-            let name = tr_fr(m.name());
-            let size = fit(&name, 18.0, r.w - b - 18.0);
-            let mm = render::measure(&name, size);
-            render::text(
-                &name,
-                bx + b + 8.0,
-                r.center().y + mm.offset_y / 2.0 - 2.0,
-                size,
-                ink(on),
-            );
-        }
-        Item::Button(i) => {
-            card(r, false, hover);
-            centered_label(buttons.get(i).copied().unwrap_or(""), r, 30.0, render::INK);
-        }
-    }
-}
-
-/// Le modificateur a-t-il un dessin (flèche spéciale ou ballons) ?
-fn has_icon(m: Mechanic) -> bool {
-    m.arrow_kind().is_some() || m == Mechanic::Balloons
-}
-
-/// Case à cocher de côté `b`, coin haut-gauche en `at`.
-fn checkbox(at: Vec2, b: f32, on: bool) {
-    let color = if on { render::ACCENT } else { render::INK };
-    draw_rectangle(at.x, at.y, b, b, WHITE);
-    draw_rectangle_lines(at.x, at.y, b, b, 2.0, color);
-    if on {
-        let p = |u: f32, v: f32| vec2(at.x + b * u, at.y + b * v);
-        let (a, c, e) = (p(0.2, 0.55), p(0.42, 0.78), p(0.82, 0.22));
-        draw_line(a.x, a.y, c.x, c.y, 3.0, render::ACCENT);
-        draw_line(c.x, c.y, e.x, e.y, 3.0, render::ACCENT);
-    }
-}
-
-/// Petit dessin d'un type de carte dans `r`.
-fn map_icon(m: MapKind, r: Rect, color: Color) {
-    let c = r.center();
-    let line = 2.0;
-    let at = |u: f32, v: f32| vec2(r.x + r.w * u, r.y + r.h * v);
-    // Sol ondulé de `v0` (hauteur moyenne) et d'amplitude `amp`, rempli.
-    let ground = |v0: f32, amp: f32, waves: f32| {
-        let n = 16;
-        for i in 0..n {
-            let u0 = i as f32 / n as f32;
-            let u1 = (i + 1) as f32 / n as f32;
-            let h = |u: f32| v0 + amp * (u * waves * std::f32::consts::TAU).sin();
-            let (a, b) = (at(u0, h(u0)), at(u1, h(u1)));
-            draw_triangle(a, b, at(u0, 1.0), color);
-            draw_triangle(b, at(u1, 1.0), at(u0, 1.0), color);
-        }
-    };
-    match m {
-        MapKind::Hills => ground(0.65, 0.12, 1.2),
-        MapKind::Mountain => {
-            ground(0.85, 0.03, 1.0);
-            draw_triangle(at(0.2, 0.9), at(0.8, 0.9), at(0.5, 0.05), color);
-        }
-        MapKind::Cube => {
-            draw_rectangle_lines(r.x + r.w * 0.15, r.y, r.w * 0.7, r.h, line * 1.5, color);
-            draw_circle(at(0.3, 0.85).x, at(0.3, 0.85).y, 2.5, color);
-            draw_circle(at(0.7, 0.85).x, at(0.7, 0.85).y, 2.5, color);
-        }
-        MapKind::Planets => {
-            for (u, v, k) in [(0.22, 0.6, 0.28), (0.62, 0.35, 0.4), (0.85, 0.82, 0.18)] {
-                let p = at(u, v);
-                draw_circle(p.x, p.y, r.h * k * 0.5 + 2.0, color);
-            }
-        }
-        MapKind::Islands => {
-            for (u, v, w) in [(0.05, 0.75, 0.35), (0.38, 0.35, 0.28), (0.66, 0.65, 0.3)] {
-                let p = at(u, v);
-                draw_rectangle(p.x, p.y, r.w * w, r.h * 0.14, color);
-                draw_triangle(
-                    p + vec2(0.0, r.h * 0.14),
-                    p + vec2(r.w * w, r.h * 0.14),
-                    p + vec2(r.w * w * 0.5, r.h * 0.34),
-                    color,
-                );
-            }
-        }
-        MapKind::Loop => {
-            ground(0.85, 0.03, 1.0);
-            // Une flèche qui sort à droite et revient par la gauche.
-            let n = 14;
-            let pt = |i: usize| {
-                let t = std::f32::consts::PI * i as f32 / n as f32;
-                vec2(
-                    c.x + r.w * 0.42 * t.cos(),
-                    r.y + r.h * 0.7 - r.h * 0.55 * t.sin(),
-                )
+    /// Toutes les cases de chaque panneau tiennent dedans, sans se toucher,
+    /// et le clavier peut toutes les atteindre.
+    #[test]
+    fn every_box_fits_and_is_reachable() {
+        let settings = Settings::default();
+        let shown = Shown {
+            settings: &settings,
+            me: Character::Archer,
+            color: WHITE,
+            main: Some(("Prêt", false)),
+            back: "Retour",
+            online: true,
+        };
+        for open in [None, Some(Panel::Map), Some(Panel::Mode), Some(Panel::Hat)] {
+            let picker = Picker {
+                open,
+                ..Picker::new()
             };
-            for i in 0..n {
-                let (a, b) = (pt(i), pt(i + 1));
-                draw_line(a.x, a.y, b.x, b.y, line, color);
+            let items = picker.items(&shown);
+            for (i, a) in items.iter().enumerate() {
+                if let Some(panel) = open {
+                    let sheet = sheet_of(panel);
+                    assert!(sheet.contains(a.rect.point()), "{:?}", a.item);
+                    assert!(sheet.contains(a.rect.point() + a.rect.size()));
+                }
+                for b in &items[i + 1..] {
+                    assert!(!a.rect.overlaps(&b.rect), "{:?} {:?}", a.item, b.item);
+                }
             }
-            let end = pt(0);
-            draw_triangle(
-                end + vec2(-6.0, -2.0),
-                end + vec2(6.0, -2.0),
-                end + vec2(0.0, 6.0),
-                color,
-            );
-        }
-        MapKind::Cave => {
-            draw_rectangle(r.x, r.y, r.w, r.h * 0.18, color);
-            for k in 0..5 {
-                let u = 0.1 + k as f32 * 0.2;
-                let depth = if k % 2 == 0 { 0.5 } else { 0.35 };
-                draw_triangle(at(u - 0.07, 0.17), at(u + 0.07, 0.17), at(u, depth), color);
+            let mut seen = vec![0];
+            let mut next = 0;
+            while next < seen.len() {
+                for d in [Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y] {
+                    if let Some(j) = neighbour(&items, seen[next], d) {
+                        if !seen.contains(&j) {
+                            seen.push(j);
+                        }
+                    }
+                }
+                next += 1;
             }
-            ground(0.85, 0.04, 1.5);
-        }
-        MapKind::Random => {
-            let m = render::measure("?", r.h * 1.1);
-            render::text(
-                "?",
-                c.x - m.width / 2.0,
-                c.y + m.offset_y / 2.0,
-                r.h * 1.1,
-                color,
-            );
+            assert_eq!(seen.len(), items.len(), "{open:?}");
         }
     }
-}
-
-/// Un dé (« autre tirage ») de côté `d`, centré sur `c`.
-fn dice(c: Vec2, d: f32, color: Color) {
-    let s = d * 0.8;
-    draw_rectangle(c.x - s / 2.0, c.y - s / 2.0, s, s, WHITE);
-    draw_rectangle_lines(c.x - s / 2.0, c.y - s / 2.0, s, s, 2.0, color);
-    let dot = s * 0.1;
-    for (u, v) in [
-        (-0.25, -0.25),
-        (0.0, 0.0),
-        (0.25, 0.25),
-        (0.25, -0.25),
-        (-0.25, 0.25),
-    ] {
-        draw_circle(c.x + s * u, c.y + s * v, dot, color);
-    }
-}
-
-/// Une ligne de cases de même taille, centrée sur `cx`, en haut à `y`.
-fn row(items: Vec<Item>, cx: f32, w: f32, h: f32, y: f32) -> Vec<Placed> {
-    let n = items.len();
-    let total = n as f32 * (w + GAP) - GAP;
-    items
-        .into_iter()
-        .enumerate()
-        .map(|(i, item)| Placed {
-            item,
-            rect: Rect::new(cx - total / 2.0 + i as f32 * (w + GAP), y, w, h),
-        })
-        .collect()
-}
-
-fn card_fill(hover: bool) -> Color {
-    Color::new(1.0, 1.0, 1.0, if hover { 1.0 } else { 0.8 })
-}
-
-/// Fond d'une case : blanc, bord rouge quand elle est choisie.
-fn card(r: Rect, on: bool, hover: bool) {
-    draw_rectangle(r.x, r.y, r.w, r.h, card_fill(hover));
-    let (w, c) = if on {
-        (3.0, render::ACCENT)
-    } else {
-        (2.0, render::INK)
-    };
-    draw_rectangle_lines(r.x, r.y, r.w, r.h, w, c);
-}
-
-/// Texte centré sur l'abscisse `x`, ligne de base à `y`.
-fn centered_at(label: &str, x: f32, y: f32, size: f32, color: Color) {
-    let m = render::measure(label, size);
-    render::text(label, x - m.width / 2.0, y, size, color);
-}
-
-/// Texte centré dans la case, en plus petit s'il ne tient pas en largeur.
-fn centered_label(label: &str, r: Rect, size: f32, color: Color) {
-    let size = fit(label, size, r.w - 12.0);
-    let m = render::measure(label, size);
-    render::text(
-        label,
-        r.center().x - m.width / 2.0,
-        r.center().y + m.offset_y / 2.0 - 2.0,
-        size,
-        color,
-    );
-}
-
-/// Taille de texte, à partir de `size`, pour que `label` tienne dans
-/// `width` (pas moins de 13).
-fn fit(label: &str, mut size: f32, width: f32) -> f32 {
-    while size > 13.0 && render::measure(label, size).width > width {
-        size -= 1.0;
-    }
-    size
 }
