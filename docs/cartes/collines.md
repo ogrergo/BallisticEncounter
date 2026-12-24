@@ -10,29 +10,21 @@ Collines douces tirées au sort à chaque manche. Preset : vent, obstacles (roch
 ## Identité en une phrase
 👍 Un monde paisible et vivant, où tout bouge un peu avec le vent (Louis, 2026-12-24).
 
-Maquette animée : https://claude.ai/artifact/CxrrWakSsj2pocyGHdHELQ (direction à valider par Louis).
+Maquette animée : https://claude.ai/artifact/CxrrWakSsj2pocyGHdHELQ (refaite en Carnet rond).
 
 ## Palette et ambiance
 - 👍 Palette douce (Louis).
-- 👍 On garde le style stickman : traits simples, formes rondes, dessin procédural (Louis).
+- 👍 Traits simples, formes rondes, dessin procédural, archer simple (Louis).
 - 👍 Tout bouge un petit peu : herbe, arbres, décor (Louis).
-- 👍 Nuages volumétriques dans le ciel, en petites boules, avec une brume volumétrique légère autour (Louis).
+- 👍 Nuages en boules (Louis). En Carnet rond : une seule forme à contour, avec une ombre nette. La brume reste pour le matin brumeux, et un peu sous la pluie (proposition Claude).
 - 👍 La vue ne bouge pas pendant le vol, même quand une flèche monte très haut : on voit toutes les flèches en même temps (Louis). Un repère en haut de l'écran montre une flèche sortie de la vue (proposition Claude).
 - 👍 L'écharpe de l'archer flotte dans le vent (Louis).
 - 👍 Flèches redessinées comme dans la maquette, qui vibrent un peu en se plantant (Louis).
-- 💡 Teintes de la maquette : ciel `#b4d1d6` vers crème `#f8ead2`, sol `#b3bd8c`, feuillages `#7f9c70` / `#9db783` / `#bccb97`, trait `#4a4f45` (proposition Claude).
+- 💡 Teintes de la maquette : ciel `#bfdadb` vers crème `#faeed6`, sol `#b2c088`, feuillages `#a3bd80` / `#b9c98a` / `#94b48c`, trait `#4a4f45` (proposition Claude).
 - 💡 Une flèche qui traverse un nuage écarte ses volumes, qui reviennent ensuite (proposition Claude).
 
 ## Univers graphique
-Retour de Louis sur la première maquette (2026-12-24) : les archers ne sont pas dans le style du reste, et l'écran est trop chargé. L'archer doit rester simple, le stickman lui plaît, et il aime beaucoup les lapins.
-
-Six univers à comparer, avec la même scène allégée : https://claude.ai/artifact/93fkJuh3wF4yCnydzVzxvD (choix de Louis en attente).
-- 💡 Carnet rond : tout en formes rondes, avec un seul trait et une seule ombre, archer compris (recommandé par Claude).
-- 💡 Trait d'encre : tout le décor devient stickman.
-- 💡 Papier découpé : aplats sans contour, avec une ombre portée.
-- 💡 Contre-jour : silhouettes d'une seule couleur sur un grand ciel, écharpes vives.
-- 💡 Aquarelle : taches de couleur, presque sans trait.
-- 💡 Sérigraphie : trois encres et des points d'imprimeur.
+👍 Carnet rond, le style commun à toutes les cartes (Louis, 2026-12-24) : voir [README.md](README.md#style-commun--carnet-rond). La maquette de Collines sert de modèle.
 
 ## Fond en parallaxe
 - 💡 Collines lointaines plus pâles derrière le terrain, sur 2 ou 3 couches (idée Louis : parallaxe sur les collines). La maquette en montre 3, avec de petits arbres et une couche de nuages.

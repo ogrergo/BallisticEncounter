@@ -38,6 +38,19 @@ Statuts du design d'une carte : 💡 En réflexion → ✏️ Design validé →
 - Une idée qui sert à plusieurs cartes va dans « Briques communes » ci-dessous,
   et chaque carte y renvoie au lieu de la recopier.
 
+## Style commun : Carnet rond
+
+👍 Choisi par Louis le 2026-12-24 pour tout le jeu et toutes les cartes.
+
+- Des formes rondes, avec un seul trait de contour et une seule ombre nette par
+  forme. Peu de détails.
+- Les archers sont les mêmes sur toutes les cartes : tête ronde, tunique,
+  capuche, membres épais, écharpe au vent. Ils sont dessinés comme le décor.
+- D'une carte à l'autre, seuls changent les couleurs, le décor et la lumière.
+- Modèle à suivre : la maquette de Collines,
+  https://claude.ai/artifact/CxrrWakSsj2pocyGHdHELQ
+- Les six styles comparés : https://claude.ai/artifact/93fkJuh3wF4yCnydzVzxvD
+
 ## Briques communes
 
 Ce qu'on devra construire une fois pour toutes les cartes.
