@@ -85,6 +85,7 @@ fichier à jour.
 | Positions et collines aléatoires à chaque manche | Par défaut dans le jeu | ✅ Implémenté |  | Toujours une nouvelle carte à chaque manche. En ligne, la première manche se joue sur la carte choisie dans le salon (PR 46). |
 | Se déplacer / se baisser | Option du salon (tout le monde) | ❌ Écarté | M | Petit pas à gauche ou à droite pendant la préparation. |
 | Obstacles sur la carte (rochers, murs, arbres) | Option du salon (tout le monde) | ✅ Implémenté | M | 2 obstacles (rocher, mur ou arbre) entre les archers, sur chaque carte. Case « Obstacles » dans les options du salon (PR 72), cochée par défaut sur Collines et Grotte. Visibles dans l'aperçu du salon ; « Autre tirage » en tire d'autres. |
+| Lapins et oiseaux sur Collines | Par défaut dans le jeu | ✅ Implémenté | M | 3 lapins et 2 oiseaux par manche. Touché, l'animal meurt et arrête la flèche : ils tombent ensemble. Environ une flèche sur douze. |
 | Archers en hauteur (tours, falaises) | Option du salon (tout le monde) | 💡 Idée | M |  |
 | Terrain destructible | Option du salon (tout le monde) | 💡 Idée | L |  |
 | Portails de téléportation | Option du salon (tout le monde) | 💡 Idée | M | Une flèche qui traverse un portail ressort par le portail jumeau, avec le même angle et la même vitesse. |

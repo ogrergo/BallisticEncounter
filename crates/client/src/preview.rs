@@ -1,6 +1,7 @@
 //! Aperçu de la carte choisie dans un salon, avec ses archers, ses obstacles
 //! et sa roche : celle de la première manche.
 
+use crate::animals;
 use crate::render;
 use crate::scene::paint::{Paint, TEXT};
 use crate::scene::vignette;
@@ -73,6 +74,7 @@ impl Preview {
         set_camera(&view.camera());
         render::ground(&self.world, view);
         render::extras(&self.world, px);
+        animals::draw(&self.world, &animals::resting(&self.world), px);
         render::wrap_frame(&self.world, px);
         for (i, archer) in self.world.archers.iter().enumerate() {
             let color = if i < self.present {

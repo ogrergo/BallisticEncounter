@@ -1,6 +1,7 @@
 //! Mode Entraînement : un archer, une cible, des tirs à volonté.
 
 use crate::aim::Aim;
+use crate::animals;
 use crate::flight::Flight;
 use crate::hills;
 use crate::i18n::tr;
@@ -112,6 +113,7 @@ impl Training {
                 let events = self.flight.update(frame_dt, &self.cfg);
                 let hit = hit || events.iter().any(|e| matches!(e, Event::HitTarget { .. }));
                 self.phase = if self.flight.is_idle() {
+                    self.flight.settle();
                     Phase::Result {
                         remaining: RESULT_DELAY,
                         hit,
@@ -149,12 +151,10 @@ impl Training {
             render::trail(trail, px);
         }
         render::target(world, self.debug, px);
-        render::arrows(
-            &self.flight.displayed_arrows(&self.cfg),
-            &self.cfg,
-            None,
-            px,
-        );
+        let arrows = self.flight.displayed_arrows(&self.cfg);
+        render::arrows(&arrows, &self.cfg, None, px);
+        animals::draw(world, &self.flight.displayed_animals(), px);
+        render::arrows_in_animals(&arrows, &self.cfg, px);
         let shot = match self.phase {
             Phase::Aiming => self.aim.current(),
             _ => None,

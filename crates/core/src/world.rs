@@ -3,7 +3,9 @@ use crate::geom::{
     closest_on_segment, closest_points, segment_aabb, segment_aabb_hit, segment_circle,
     segment_distance, segment_segment,
 };
-use crate::{Aabb, Config, MapKind, Obb, Rng, Terrain, Vec2, CUBE_HEIGHT, CUBE_WALL};
+use crate::{
+    Aabb, Animal, AnimalState, Config, MapKind, Obb, Rng, Terrain, Vec2, CUBE_HEIGHT, CUBE_WALL,
+};
 
 /// Distance épaule-poignée quand le bras est tendu (m).
 const BOW_REACH: f32 = 0.55;
@@ -112,6 +114,8 @@ const STONE_MAX_KNOCKS: u8 = 6;
 /// de 45° environ) et assez vite ; sinon elle se couche sur le sol.
 const PLANT_ALIGNMENT: f32 = 0.7;
 const PLANT_MIN_SPEED: f32 = 4.0;
+/// Profondeur où une flèche s'enfonce dans un animal (m).
+const ANIMAL_DEPTH: f32 = 0.35;
 /// Jeu (m) laissé entre deux silhouettes quand un archer se téléporte contre
 /// un autre : ils peuvent être au corps à corps, mais pas superposés.
 const ARCHER_CONTACT_GAP: f32 = 0.05;
@@ -372,6 +376,9 @@ pub struct Arrow {
     /// affichée mais n'arrête plus rien : sinon, plantée en travers du corps,
     /// elle bloquerait les tirs de l'archer touché.
     pub in_archer: Option<usize>,
+    /// Animal dans lequel la flèche est plantée : elle tombe avec lui et
+    /// n'arrête plus rien non plus.
+    pub in_animal: Option<usize>,
     pub kind: ArrowKind,
     /// Rebonds déjà faits.
     pub bounces: u8,
@@ -448,6 +455,13 @@ pub enum Event {
     HitArcher {
         arrow: usize,
         archer: usize,
+        at: Vec2,
+    },
+    /// Une flèche touche un animal : elle y reste plantée et ils tombent
+    /// ensemble.
+    HitAnimal {
+        arrow: usize,
+        animal: usize,
         at: Vec2,
     },
     /// La flèche s'est plantée dans une flèche déjà plantée.
@@ -562,6 +576,8 @@ pub struct World {
     pub rock_zones: Vec<(f32, f32)>,
     pub obstacles: Vec<Obstacle>,
     pub balloons: Vec<Balloon>,
+    /// Lapins et oiseaux (carte Collines) ; jamais retirés de la liste.
+    pub animals: Vec<Animal>,
     /// Pouvoir de toutes les flèches de la manche (mode « flèche absolue »).
     pub arrow_kind: Option<ArrowKind>,
     /// Flèches de rafale pas encore parties.
@@ -599,7 +615,9 @@ impl World {
         let mut rng = Rng::new(seed);
         let terrain = Terrain::generate(&mut rng, cfg);
         let (left_x, right_x) = place_pair(&mut rng, cfg);
-        Self::training_on(seed, terrain, left_x, right_x, cfg)
+        let mut world = Self::training_on(seed, terrain, left_x, right_x, cfg);
+        world.place_animals(cfg);
+        world
     }
 
     /// Mode Entraînement sur un terrain donné (utile pour les tests).
@@ -774,6 +792,7 @@ impl World {
             rock_zones: Vec::new(),
             obstacles: Vec::new(),
             balloons: Vec::new(),
+            animals: Vec::new(),
             arrow_kind: None,
             volleys: Vec::new(),
             spread: 1,
@@ -816,6 +835,9 @@ impl World {
             rng = Rng::new(self.seed ^ 0xDEC0_8A7E);
         }
         self.spawn_balloons(&mut rng, cfg);
+        if cfg.map == MapKind::Hills {
+            self.place_animals(cfg);
+        }
         if cfg.balloons == 0 && !cfg.arsenal.is_empty() {
             let i = (rng.next_u64() % cfg.arsenal.len() as u64) as usize;
             self.arrow_kind = Some(cfg.arsenal[i]);
@@ -840,7 +862,7 @@ impl World {
     }
 
     /// Abscisses entre l'archer le plus à gauche et le plus à droite, avec une marge.
-    fn middle(&self, margin: f32) -> (f32, f32) {
+    pub(crate) fn middle(&self, margin: f32) -> (f32, f32) {
         let lo = self
             .archers
             .iter()
@@ -999,6 +1021,7 @@ impl World {
             owner,
             armed: false,
             in_archer: None,
+            in_animal: None,
             kind,
             bounces: 0,
             spin: 0.0,
@@ -1009,9 +1032,12 @@ impl World {
         self.arrows.len() - 1
     }
 
-    /// Vrai quand plus aucune flèche ne bouge ni n'attend de partir.
+    /// Vrai quand plus aucune flèche ne bouge ni n'attend de partir, et
+    /// qu'aucun animal touché ne tombe encore.
     pub fn is_idle(&self) -> bool {
-        self.volleys.is_empty() && self.arrows.iter().all(|a| !a.is_moving())
+        self.volleys.is_empty()
+            && self.arrows.iter().all(|a| !a.is_moving())
+            && self.animals.iter().all(|a| a.state != AnimalState::Falling)
     }
 
     /// Retire les flèches qui ne bougent plus.
@@ -1029,6 +1055,7 @@ impl World {
                 }
             }
         }
+        self.settle_animals();
         for (archer, dmg) in self.archers.iter_mut().zip(&mut self.pending_damage) {
             archer.hp = archer.hp.saturating_sub(*dmg);
             *dmg = 0;
@@ -1233,6 +1260,9 @@ impl World {
                 }
             }
         }
+
+        // 0 bis. Les animaux bougent.
+        self.step_animals(cfg);
 
         // 1. Déplacements prévus pendant ce pas. Les trous noirs attirent
         // les autres flèches qui bougent (pas les autres trous noirs).
@@ -1530,6 +1560,18 @@ impl World {
                                 at,
                             }
                         }
+                        Hit::Animal(animal) => {
+                            arrow.in_animal = Some(animal);
+                            // La pointe entre dans le corps.
+                            arrow.pos += Vec2::from_angle(arrow.angle) * ANIMAL_DEPTH;
+                            arrow.well = false;
+                            self.kill_animal(animal, vel);
+                            Event::HitAnimal {
+                                arrow: i,
+                                animal,
+                                at,
+                            }
+                        }
                         Hit::Arrow(other, _) => Event::HitArrow {
                             arrow: i,
                             other,
@@ -1542,7 +1584,9 @@ impl World {
                         ArrowKind::Explosive => {
                             self.explode(i, at, vel, direct, cfg, &mut events, &mut kicks)
                         }
-                        ArrowKind::Teleport if !matches!(hit, Hit::Archer(_) | Hit::Target) => {
+                        ArrowKind::Teleport
+                            if !matches!(hit, Hit::Archer(_) | Hit::Target | Hit::Animal(_)) =>
+                        {
                             self.pending_teleport[old.owner] = Some(at);
                         }
                         _ => {}
@@ -1596,6 +1640,7 @@ impl World {
                 self.pull_archers(j, cfg, &mut events);
             }
         }
+        self.scare_animals(&events);
         events
     }
 
@@ -1663,7 +1708,7 @@ impl World {
             let arrow = &mut self.arrows[j];
             match arrow.state {
                 ArrowState::Flying | ArrowState::Falling => arrow.vel += dv,
-                ArrowState::Stuck if arrow.in_archer.is_none() => {
+                ArrowState::Stuck if arrow.in_archer.is_none() && arrow.in_animal.is_none() => {
                     // Toujours un peu vers le haut, pour sortir du sol (vers
                     // le bas pour sortir du plafond).
                     let speed = dv.length();
@@ -2040,6 +2085,7 @@ impl World {
                 events.push(Event::Burned { archer: k, at });
             }
         }
+        self.blow_animals(at);
         // Second temps : le souffle.
         for k in 0..self.archers.len() {
             let archer = self.archers[k];
@@ -2170,7 +2216,11 @@ impl World {
             Vec2::new(p0.x.max(p1.x) + reach, p0.y.max(p1.y) + reach),
         );
         for (j, other) in self.arrows.iter().enumerate() {
-            if j == me || other.state != ArrowState::Stuck || other.in_archer.is_some() {
+            if j == me
+                || other.state != ArrowState::Stuck
+                || other.in_archer.is_some()
+                || other.in_animal.is_some()
+            {
                 continue;
             }
             let tip = other.pos;
@@ -2186,6 +2236,9 @@ impl World {
             if let Some((t, n)) = segment_aabb_hit(p0, p1, &o.aabb) {
                 consider(t, Hit::Obstacle(n, o.look));
             }
+        }
+        if let Some((t, k)) = self.animal_hit(p0, p1) {
+            consider(t, Hit::Animal(k));
         }
         let arrow = &self.arrows[me];
         if let Some(target) = &self.target {
@@ -2348,6 +2401,7 @@ enum Hit {
     Ground(Vec2),
     Target,
     Archer(usize),
+    Animal(usize),
     /// Une flèche plantée, avec la normale de son fût.
     Arrow(usize, Vec2),
     /// Un obstacle, avec la normale de la face touchée et son aspect.
@@ -2573,6 +2627,7 @@ mod tests {
             owner: 0,
             armed: true,
             in_archer: None,
+            in_animal: None,
             kind: ArrowKind::Normal,
             bounces: 0,
             spin: 0.0,

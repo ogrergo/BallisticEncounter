@@ -4,6 +4,7 @@
 //! `ballistic-core` et dessine l'état.
 
 mod aim;
+mod animals;
 mod duel;
 mod flight;
 mod hills;

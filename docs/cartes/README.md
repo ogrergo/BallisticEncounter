@@ -1,8 +1,8 @@
 # Identité visuelle des cartes
 
 Un fichier d'idées par carte, pour designer chaque carte avant de
-l'implémenter. Ce sont des fichiers de travail : seul le décor de Collines et
-le style commun (archers, flèches, obstacles) sont codés.
+l'implémenter. Ce sont des fichiers de travail : seuls le décor et les animaux de
+Collines, et le style commun (archers, flèches, obstacles), sont codés.
 
 | Carte | Fichier | Parallaxe | Statut du design |
 | --- | --- | --- | --- |

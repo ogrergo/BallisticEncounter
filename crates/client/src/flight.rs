@@ -1,11 +1,17 @@
 //! Animation d'un tour : fait avancer un `World` à pas fixe et interpole
 //! l'affichage des flèches entre deux pas.
 
-use ballistic_core::{Arrow, ArrowState, Config, Event, Shot, Vec2 as V, World};
+use crate::animals::Shown;
+use ballistic_core::{Animal, Arrow, ArrowState, Config, Event, Shot, Vec2 as V, World};
 use ballistic_proto::timing;
 
 /// Au-delà de ce déplacement (m) en un pas, c'est un saut d'un bord à l'autre.
 const WRAP_JUMP: f32 = 8.0;
+/// Un animal rejoint en douceur la place que lui donne la simulation : durée
+/// caractéristique (s).
+const CATCH_UP: f32 = 0.3;
+/// Pas de simulation par seconde.
+const TICK_RATE: f32 = 60.0;
 
 pub struct Flight {
     pub world: World,
@@ -22,6 +28,16 @@ pub struct Flight {
     /// Depuis combien de temps chaque flèche s'est plantée (s), pour la faire
     /// vibrer ; infini si elle vole, ou si elle est là depuis longtemps.
     planted: Vec<f32>,
+    /// Animaux au pas précédent, pour interpoler l'affichage.
+    prev_animals: Vec<Animal>,
+    /// Depuis combien de temps la simulation est arrêtée (s) : les oiseaux
+    /// continuent à voler.
+    resting: f32,
+    /// Écart entre la place montrée de chaque animal et sa vraie place (m),
+    /// qui s'efface : la simulation repart sans attendre où en est l'oiseau.
+    drift: Vec<V>,
+    /// Depuis combien de temps chaque animal est mort (s).
+    dead_for: Vec<f32>,
 }
 
 /// Vibration d'une flèche plantée depuis `age` secondes : angle à ajouter
@@ -36,6 +52,11 @@ fn quiver(age: f32) -> f32 {
 impl Flight {
     pub fn new(world: World) -> Self {
         let prev = world.arrows.clone();
+        let prev_animals = world.animals.clone();
+        let drift = vec![V::ZERO; world.animals.len()];
+        let dead_for = (world.animals.iter())
+            .map(|a| if a.is_alive() { 0.0 } else { f32::INFINITY })
+            .collect();
         Self {
             world,
             prev,
@@ -44,12 +65,28 @@ impl Flight {
             ticks: 0,
             accumulator: 0.0,
             planted: Vec::new(),
+            prev_animals,
+            resting: 0.0,
+            drift,
+            dead_for,
         }
     }
 
     /// À appeler à chaque image, même quand plus rien ne vole : fait vibrer
-    /// les flèches qui viennent de se planter.
+    /// les flèches qui viennent de se planter, et vivre les animaux.
     pub fn animate(&mut self, frame_dt: f32) {
+        if self.world.is_idle() {
+            self.resting += frame_dt;
+        }
+        let keep = (-frame_dt / CATCH_UP).exp();
+        for d in &mut self.drift {
+            *d = *d * keep;
+        }
+        for (age, a) in self.dead_for.iter_mut().zip(&self.world.animals) {
+            if !a.is_alive() {
+                *age += frame_dt;
+            }
+        }
         for age in &mut self.planted {
             *age += frame_dt;
         }
@@ -58,13 +95,16 @@ impl Flight {
     /// Tire (avec la rafale éventuelle) et commence la trace de la flèche.
     pub fn fire(&mut self, owner: usize, shot: Shot, cfg: &Config) {
         let known = self.world.arrows.len();
-        self.world.launch(owner, shot, cfg);
+        self.smoothly(|f| {
+            f.world.launch(owner, shot, cfg);
+            f.resting = 0.0;
+            f.restart_clock();
+        });
         self.prev = self.world.arrows.clone();
         // Une flèche shotgun en lance plusieurs : une trace pour chacune.
         for i in known..self.world.arrows.len() {
             self.trails.push((i, vec![self.world.arrows[i].pos]));
         }
-        self.restart_clock();
     }
 
     fn restart_clock(&mut self) {
@@ -96,6 +136,7 @@ impl Flight {
             self.accumulator -= cfg.dt;
             self.ticks += 1;
             self.prev.clone_from(&self.world.arrows);
+            self.prev_animals.clone_from(&self.world.animals);
             let known = self.world.arrows.len();
             events.extend(self.world.step(cfg));
             self.planted.resize(self.world.arrows.len(), f32::INFINITY);
@@ -118,6 +159,7 @@ impl Flight {
         }
         if self.world.is_idle() {
             self.prev.clone_from(&self.world.arrows);
+            self.prev_animals.clone_from(&self.world.animals);
             self.restart_clock();
         }
         events
@@ -155,15 +197,87 @@ impl Flight {
                         ..*cur
                     }
                 }
-                _ => {
+                prev => {
                     let age = self.planted.get(i).copied().unwrap_or(f32::INFINITY);
+                    // Plantée dans un animal, elle tombe avec lui.
+                    let pos = match prev {
+                        Some(p) if p.in_animal.is_some() => p.pos.lerp(cur.pos, alpha),
+                        _ => cur.pos,
+                    };
                     Arrow {
+                        pos,
                         angle: cur.angle + quiver(age),
                         ..*cur
                     }
                 }
             })
             .collect()
+    }
+
+    /// Animaux à afficher, interpolés comme les flèches.
+    pub fn displayed_animals(&self) -> Vec<Shown> {
+        let tick = self.world.tick;
+        let idle = self.world.is_idle();
+        let alpha = (self.accumulator * TICK_RATE).clamp(0.0, 1.0);
+        (self.world.animals.iter().enumerate())
+            .map(|(i, a)| {
+                let mut shown = if idle {
+                    let steps = self.resting * TICK_RATE;
+                    Shown::new(a, tick + steps as u64, steps.fract(), self.dead_for[i])
+                } else {
+                    let now = Shown::new(a, tick, 0.0, self.dead_for[i]);
+                    let from = self.prev_animals[i].center(tick.saturating_sub(1), 0.0);
+                    Shown {
+                        at: from.lerp(now.at, alpha),
+                        ..now
+                    }
+                };
+                shown.at += self.drift[i];
+                shown
+            })
+            .collect()
+    }
+
+    /// Fait `change` sans que les animaux ne sautent à l'écran : ils glissent
+    /// vers leur nouvelle place.
+    fn smoothly(&mut self, change: impl FnOnce(&mut Self)) {
+        let before = self.displayed_animals();
+        change(self);
+        let after = self.displayed_animals();
+        for (d, (b, a)) in self.drift.iter_mut().zip(before.iter().zip(&after)) {
+            *d += b.at - a.at;
+        }
+    }
+
+    /// Prend `world`. Dans la même manche, les animaux restent où on les voit.
+    fn take(&mut self, world: World) {
+        let same = world.seed == self.world.seed && world.animals.len() == self.drift.len();
+        if same {
+            self.smoothly(|f| {
+                f.prev_animals.clone_from(&world.animals);
+                f.world = world;
+                f.resting = 0.0;
+                f.restart_clock();
+            });
+        } else {
+            let planted = std::mem::take(&mut self.planted);
+            let trails = std::mem::take(&mut self.trails);
+            *self = Self {
+                planted,
+                trails,
+                ..Self::new(world)
+            };
+        }
+    }
+
+    /// Entraînement, sans tour à finir : les lapins en plein bond se posent.
+    pub fn settle(&mut self) {
+        self.smoothly(|f| f.world.settle_animals());
+    }
+
+    /// Fin du tour (voir `World::end_turn`).
+    pub fn end_turn(&mut self, cfg: &Config) {
+        self.smoothly(|f| f.world.end_turn(cfg));
     }
 
     /// Reprend le monde du match (vent, ballons, positions du tour suivant)
@@ -174,13 +288,15 @@ impl Flight {
             // D'autres flèches : on ne sait plus lesquelles vibraient.
             self.planted.clear();
         }
-        self.world = world;
-        self.restart_clock();
+        self.take(world);
     }
 
     /// Repart d'un monde vierge de trace (nouvelle carte ou flèches retirées).
     pub fn reset(&mut self, world: World) {
-        *self = Self::new(world);
+        self.prev = world.arrows.clone();
+        self.trails.clear();
+        self.planted.clear();
+        self.take(world);
     }
 }
 
@@ -188,6 +304,45 @@ impl Flight {
 mod tests {
     use super::*;
     use ballistic_core::ArrowKind;
+
+    #[test]
+    fn animals_never_jump_on_screen() {
+        let cfg = Config::default();
+        let world = World::duel(4, &cfg);
+        let mut flight = Flight::new(world);
+        let mut last = flight.displayed_animals();
+        let mut check = |flight: &Flight, what: &str| {
+            let now = flight.displayed_animals();
+            for (a, b) in last.iter().zip(&now) {
+                let step = (a.at - b.at).length();
+                assert!(step < 0.6, "{what} : saut de {step} m");
+            }
+            last = now;
+        };
+        for turn in 0..4 {
+            for _ in 0..100 {
+                flight.animate(0.016);
+                check(&flight, "visée");
+            }
+            flight.reset(flight.world.clone());
+            check(&flight, "départ");
+            let shot = Shot {
+                angle: 0.5 + turn as f32 * 0.2,
+                power: 0.5,
+            };
+            flight.fire(0, shot, &cfg);
+            check(&flight, "tir");
+            while !flight.is_idle() {
+                flight.animate(0.016);
+                flight.update(0.016, &cfg);
+                check(&flight, "vol");
+            }
+            flight.end_turn(&cfg);
+            check(&flight, "fin");
+            flight.sync(flight.world.clone());
+            check(&flight, "tour suivant");
+        }
+    }
 
     #[test]
     fn explosion_damage_shows_before_the_turn_ends() {
