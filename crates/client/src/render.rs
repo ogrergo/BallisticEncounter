@@ -2,7 +2,7 @@
 
 use ballistic_core::{
     Aabb, Archer, Arrow, ArrowKind, ArrowState, Character, Config, ObstacleLook, Shape, Shot, Side,
-    Vec2 as V, World, BLACK_HOLE_REACH, BLACK_HOLE_SWALLOW,
+    Vec2 as V, World, BLACK_HOLE_SWALLOW,
 };
 use macroquad::prelude::*;
 
@@ -363,7 +363,7 @@ pub fn arrows(arrows: &[Arrow], cfg: &Config, wrap: Option<Aabb>, px: f32) {
             // Le puits d'abord, sous la flèche et à part : il déborde
             // largement de la flèche.
             let c = arrow.well_center(cfg);
-            for d in wrap_copies(wrap, c, BLACK_HOLE_REACH) {
+            for d in wrap_copies(wrap, c, BLACK_HOLE_HALO) {
                 draw_black_hole(v(c + d), arrow.well, px, get_time() as f32);
             }
         }
@@ -373,9 +373,13 @@ pub fn arrows(arrows: &[Arrow], cfg: &Config, wrap: Option<Aabb>, px: f32) {
     }
 }
 
+/// Rayon du halo dessiné autour d'un trou noir actif (m), pour le dessin
+/// seulement : l'attraction porte bien plus loin (`BLACK_HOLE_REACH`).
+const BLACK_HOLE_HALO: f32 = 3.0;
+
 /// Trou noir centré sur `c` (mètres). Actif (`well`) : un disque noir cerclé
-/// de violet, et des points qui s'enroulent vers lui jusqu'au bord de sa
-/// portée. Éteint : seulement un petit disque sombre. Couleurs opaques,
+/// de violet, et quelques points qui s'enroulent vers lui dans un halo
+/// discret. Éteint : seulement un petit disque sombre. Couleurs opaques,
 /// mélangées à la main (voir le piège de transparence WebGL).
 fn draw_black_hole(c: Vec2, well: bool, px: f32, t: f32) {
     let color = kind_color(ArrowKind::BlackHole);
@@ -384,27 +388,28 @@ fn draw_black_hole(c: Vec2, well: bool, px: f32, t: f32) {
         draw_circle_lines(c.x, c.y, 0.22_f32.max(px * 3.0), px * 1.5, color);
         return;
     }
-    // Repères de la portée : deux cercles pâles.
+    // Un halo discret, bien plus petit que la portée réelle (qui couvre
+    // presque tout l'écran en vol) : un cercle pâle et quelques points qui
+    // s'enroulent lentement vers le centre.
     let pale = Color::new(0.86, 0.82, 0.92, 1.0);
     let mid = Color::new(0.70, 0.60, 0.82, 1.0);
-    draw_circle_lines(c.x, c.y, BLACK_HOLE_REACH, px * 1.2, pale);
-    draw_circle_lines(c.x, c.y, BLACK_HOLE_REACH * 0.5, px * 1.2, mid);
-    // Spirales de points qui tombent vers le centre.
-    let arms = 4;
-    let dots = 14;
+    let halo = BLACK_HOLE_HALO;
+    draw_circle_lines(c.x, c.y, halo, px, pale);
+    let arms = 3;
+    let dots = 6;
     for arm in 0..arms {
         for k in 0..dots {
-            // u va de 0 (bord) à 1 (centre) et avance avec le temps.
-            let u = ((k as f32 + t * 3.0) / dots as f32).fract();
-            let r = BLACK_HOLE_REACH * (1.0 - u) * 0.95 + BLACK_HOLE_SWALLOW;
-            let a = arm as f32 * std::f32::consts::TAU / arms as f32 + u * 4.0 + t * 1.5;
+            // u va de 0 (bord du halo) à 1 (centre) et avance avec le temps.
+            let u = ((k as f32 + t * 1.2) / dots as f32).fract();
+            let r = (halo - BLACK_HOLE_SWALLOW) * (1.0 - u) + BLACK_HOLE_SWALLOW;
+            let a = arm as f32 * std::f32::consts::TAU / arms as f32 + u * 3.0 + t * 0.6;
             let p = c + vec2(a.cos(), a.sin()) * r;
             let col = if u < 0.5 { mid } else { color };
-            draw_circle(p.x, p.y, (0.05 + 0.07 * u).max(px * 1.5), col);
+            draw_circle(p.x, p.y, (0.03 + 0.04 * u).max(px * 1.2), col);
         }
     }
     let core = BLACK_HOLE_SWALLOW.max(px * 5.0);
-    draw_circle(c.x, c.y, core * 1.35, color);
+    draw_circle(c.x, c.y, core * 1.2, color);
     draw_circle(c.x, c.y, core, INK);
 }
 
