@@ -483,8 +483,9 @@ impl Room {
             shots: shots.iter().map(|s| s.map(Into::into)).collect(),
             hp: result.hp,
         });
-        let wait =
-            timing::turn_display(ticks as u32, self.cfg.dt, round_over) * self.timing.display_scale;
+        let balloons = self.cfg.balloons > 0;
+        let wait = timing::turn_display(ticks as u32, self.cfg.dt, round_over, balloons)
+            * self.timing.display_scale;
         self.stage = Stage::Displaying;
         self.deadline = Some(Instant::now() + Duration::from_secs_f32(wait));
     }

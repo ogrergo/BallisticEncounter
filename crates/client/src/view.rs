@@ -1,6 +1,6 @@
 //! Caméra : ce que montre l'écran, en mètres.
 
-use ballistic_core::{Config, Gravity, MapKind, Side, World, CUBE_WALL};
+use ballistic_core::{Config, Side, World};
 use macroquad::prelude::*;
 
 /// Largeur visible pendant la visée (m).
@@ -36,67 +36,19 @@ impl View {
         }
     }
 
-    /// Toute la largeur de la map, avec de la place au-dessus pour les tirs en cloche.
+    /// Toute la carte, avec de la place au-dessus pour les tirs en cloche.
+    /// La zone à montrer vient du cœur : les ballons sont toujours dedans.
     pub fn whole_map(world: &World, cfg: &Config) -> Self {
-        if !world.bodies.is_empty() {
-            return Self::around_bodies(world, cfg);
-        }
-        // Le cube se voit en entier, murs compris.
-        let width = match world.map {
-            MapKind::Cube => (cfg.map_width + 2.0 * CUBE_WALL) * 1.04,
-            _ => cfg.map_width * 1.05,
-        };
-        let height = width / aspect();
-        // Bas de l'écran un peu sous le creux le plus profond possible du terrain.
-        let bottom = cfg.ground_base - cfg.hill_amplitude * 2.0 - 3.0;
-        Self {
-            center: vec2(cfg.map_width / 2.0, bottom + height / 2.0),
-            width,
-        }
-    }
-
-    /// Tous les corps solides (planètes, îles) et les archers,
-    /// avec de la marge pour les tirs en cloche.
-    fn around_bodies(world: &World, cfg: &Config) -> Self {
-        if let Some(b) = world.wrap {
-            // Carte Boucle : toute la boîte, juste ses bords en plus.
-            let (lo, hi) = (vec2(b.min.x, b.min.y), vec2(b.max.x, b.max.y));
-            let size = (hi - lo) * 1.04;
-            return Self {
-                center: (lo + hi) / 2.0,
-                width: size.x.max(size.y * aspect()),
-            };
-        }
-        let (mut lo, mut hi) = (
-            vec2(f32::INFINITY, f32::INFINITY),
-            vec2(f32::NEG_INFINITY, f32::NEG_INFINITY),
-        );
-        let mut add = |p: ballistic_core::Vec2| {
-            lo = lo.min(vec2(p.x, p.y));
-            hi = hi.max(vec2(p.x, p.y));
-        };
-        for b in &world.bodies {
-            let bb = b.bounds();
-            add(bb.min);
-            add(bb.max);
-        }
-        for a in &world.archers {
-            add(a.pos + a.up * (cfg.archer_height + 2.0));
-        }
-        // Marge : avec la gravité vers le bas (îles), un peu sur les côtés et
-        // plus au-dessus (les tirs montent) ; sinon les tirs partent dans
-        // tous les sens, donc la même marge partout.
-        let (below, above) = match world.gravity {
-            Gravity::Down => (vec2(6.0, 4.0), vec2(6.0, 10.0)),
-            _ => (vec2(12.0, 12.0), vec2(12.0, 12.0)),
-        };
-        let (lo, hi) = (lo - below, hi + above);
+        let b = world.overview(cfg);
+        let (lo, hi) = (vec2(b.min.x, b.min.y), vec2(b.max.x, b.max.y));
         let size = hi - lo;
         let width = size.x.max(size.y * aspect());
-        Self {
-            center: (lo + hi) / 2.0,
-            width,
+        let mut center = (lo + hi) / 2.0;
+        if world.bodies.is_empty() {
+            // Le sol reste en bas de l'écran ; la place en plus va au ciel.
+            center.y = lo.y + width / aspect() / 2.0;
         }
+        Self { center, width }
     }
 
     /// Rapproche le cadrage de `goal`, de façon fluide.

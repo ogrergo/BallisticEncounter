@@ -43,6 +43,11 @@ enum Phase {
     Intro {
         remaining: f32,
     },
+    /// Avant la visée, s'il y a des ballons : vue d'ensemble qui montre où ils
+    /// sont, pendant qu'ils glissent vers leur nouvelle place.
+    Balloons {
+        remaining: f32,
+    },
     /// En ligne : prêt pour le tour suivant, on attend le serveur.
     WaitServer,
     Aiming,
@@ -127,6 +132,8 @@ pub struct Duel {
     pub view: View,
     /// Contre l'IA : temps réel pas encore converti en pas de chrono (s).
     prep_accumulator: f32,
+    /// Place des ballons à la fin du tour d'avant (voir `Phase::Balloons`).
+    balloons_from: Vec<V>,
     /// Clignotement restant (s) pour chaque archer touché.
     flash: Vec<f32>,
     /// Impacts du tour : position, couleur, âge (s).
@@ -318,6 +325,7 @@ impl Duel {
             aim: Aim::default(),
             view,
             prep_accumulator: 0.0,
+            balloons_from: Vec::new(),
             flash: vec![0.0; n],
             impacts: Vec::new(),
             explosions: Vec::new(),
@@ -416,10 +424,27 @@ impl Duel {
             }
             Phase::Recap { remaining } => {
                 let remaining = remaining - shown_dt;
-                self.phase = if remaining <= 0.0 || click {
+                self.phase = if remaining > 0.0 && !click {
+                    Phase::Recap { remaining }
+                } else if self.cfg.balloons > 0 {
+                    self.show_balloons()
+                } else {
+                    self.next_turn()
+                };
+            }
+            Phase::Balloons { remaining } => {
+                let remaining = remaining - shown_dt;
+                let done = remaining <= 0.0 || click;
+                let t = if done {
+                    1.0
+                } else {
+                    1.0 - remaining / timing::BALLOONS
+                };
+                self.move_balloons(t);
+                self.phase = if done {
                     self.next_turn()
                 } else {
-                    Phase::Recap { remaining }
+                    Phase::Balloons { remaining }
                 };
             }
             Phase::Banner { remaining } => {
@@ -522,7 +547,11 @@ impl Duel {
         };
         if !matches!(
             self.phase,
-            Phase::Intro { .. } | Phase::Executing | Phase::Recap { .. } | Phase::Banner { .. }
+            Phase::Intro { .. }
+                | Phase::Executing
+                | Phase::Recap { .. }
+                | Phase::Balloons { .. }
+                | Phase::Banner { .. }
         ) {
             return 1;
         }
@@ -573,6 +602,31 @@ impl Duel {
             rest: online.inbox.into_iter().map(|(_, m)| m).collect(),
             notice,
         })
+    }
+
+    /// Fin du résumé, avec des ballons : montre le monde du tour suivant, les
+    /// ballons partant de leur place d'avant.
+    fn show_balloons(&mut self) -> Phase {
+        self.impacts.clear();
+        self.balloons_from = self.flight.world.balloons.iter().map(|b| b.pos).collect();
+        self.flight.sync(self.game.world.clone());
+        self.move_balloons(0.0);
+        Phase::Balloons {
+            remaining: timing::BALLOONS,
+        }
+    }
+
+    /// Place affichée des ballons, `t` de 0 (fin du tour d'avant) à 1 (tour
+    /// suivant). Un ballon qui vient de repousser gonfle sur place.
+    fn move_balloons(&mut self, t: f32) {
+        let ease = t * t * (3.0 - 2.0 * t);
+        let shown = &mut self.flight.world.balloons;
+        for (i, (b, goal)) in shown.iter_mut().zip(&self.game.world.balloons).enumerate() {
+            match self.balloons_from.get(i) {
+                Some(from) => b.pos = from.lerp(goal.pos, ease),
+                None => b.radius = goal.radius * (t * 3.0).min(1.0),
+            }
+        }
     }
 
     /// Fin de l'intro ou du résumé : contre l'IA le tour commence tout de
@@ -867,6 +921,9 @@ impl Duel {
         let px = self.view.width / screen_width().max(1.0);
         render::ground(world, px);
         render::extras(world, px);
+        if matches!(self.phase, Phase::Intro { .. } | Phase::Balloons { .. }) {
+            render::balloon_halos(world, px);
+        }
         for (_, trail) in &self.flight.trails {
             render::trail(trail, px);
         }
@@ -1088,8 +1145,10 @@ impl Duel {
         }
 
         // Le résumé du dernier tour, et en ligne pendant l'attente du tour suivant
-        // (sauf en début de manche, où il n'y a pas encore de tour).
-        let waiting_after_turn = self.phase == Phase::WaitServer && self.game.turn > 0;
+        // (sauf en début de manche, où il n'y a pas encore de tour, et après
+        // le passage qui montre les ballons).
+        let waiting_after_turn =
+            self.phase == Phase::WaitServer && self.game.turn > 0 && self.cfg.balloons == 0;
         if waiting_after_turn
             || matches!(
                 self.phase,
