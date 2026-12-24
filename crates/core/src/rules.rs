@@ -60,8 +60,10 @@ impl Mechanic {
 
     /// Les options qu'on coche dans le salon en plus du mode de jeu : elles
     /// ne changent pas le mode. Choisir une carte coche ses options par
-    /// défaut (voir [`MapKind::preset`]).
-    pub const OPTIONS: [Mechanic; 3] = [Mechanic::Wind, Mechanic::Obstacles, Mechanic::RockBounce];
+    /// défaut (voir [`MapKind::preset`]). Les obstacles et la roche ne sont
+    /// pas des options : ils font partie de la carte (voir
+    /// [`MapKind::features`]).
+    pub const OPTIONS: [Mechanic; 1] = [Mechanic::Wind];
 
     /// Les modificateurs qu'on coche dans le salon (les modes de jeu en
     /// sont des lots), dans l'ordre d'affichage.

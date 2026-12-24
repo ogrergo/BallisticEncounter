@@ -296,6 +296,11 @@ fn gap_1d(a0: f32, a1: f32, b0: f32, b1: f32) -> f32 {
 /// manche en carte aléatoire.
 fn map_line(settings: &Settings) -> String {
     let mut parts = vec![tr_fr(settings.map.description())];
+    // Ce que la carte a toujours (obstacles, roche).
+    let features: Vec<String> = settings.map.features().map(|m| tr_fr(m.name())).collect();
+    if !features.is_empty() {
+        parts.push(features.join(", "));
+    }
     parts.push(match (settings.map, settings.map_seed) {
         // Le fond du salon est la 1re manche : on dit laquelle.
         (MapKind::Random, Some(seed)) => format!(

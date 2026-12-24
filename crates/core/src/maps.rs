@@ -104,10 +104,13 @@ impl MapKind {
         }
     }
 
-    /// Options cochées d'office quand on choisit la carte dans le salon
-    /// (voir [`Mechanic::OPTIONS`](crate::Mechanic::OPTIONS)) ; on peut
-    /// ensuite les décocher ou en cocher d'autres. En carte aléatoire, les
-    /// options cochées valent pour toutes les manches.
+    /// Réglages de la carte. Ceux qui sont des options (le vent, voir
+    /// [`Mechanic::OPTIONS`](crate::Mechanic::OPTIONS)) sont cochés d'office
+    /// quand on choisit la carte dans le salon, et on peut les décocher ;
+    /// les autres (obstacles, roche) sont toujours là, voir
+    /// [`MapKind::features`]. En carte aléatoire, les options cochées valent
+    /// pour toutes les manches, les obstacles et la roche suivent la carte
+    /// tirée.
     pub fn preset(self) -> &'static [crate::Mechanic] {
         use crate::Mechanic::*;
         match self {
@@ -122,6 +125,14 @@ impl MapKind {
             | MapKind::Loop
             | MapKind::Random => &[],
         }
+    }
+
+    /// Ce que la carte a toujours, sans case à cocher : obstacles, roche.
+    pub fn features(self) -> impl Iterator<Item = crate::Mechanic> {
+        self.preset()
+            .iter()
+            .copied()
+            .filter(|m| !crate::Mechanic::OPTIONS.contains(m))
     }
 
     /// Le type joué pour une manche de graine `seed` : lui-même, ou pour
