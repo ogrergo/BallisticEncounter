@@ -215,15 +215,6 @@ fn bodies(world: &World, px: f32) {
                     draw_triangle(pts[0], pts[i], pts[i + 1], GROUND);
                 }
                 for i in 0..pts.len() {
-                    // Base d'une montagne enfoncée dans la planète : pas de trait.
-                    let mid = (points[i] + points[(i + 1) % points.len()]) * 0.5;
-                    let buried = world
-                        .bodies
-                        .iter()
-                        .any(|b| matches!(b.shape, Shape::Disc { .. }) && b.contains(mid));
-                    if buried {
-                        continue;
-                    }
                     let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
                     draw_line(a.x, a.y, b.x, b.y, line, INK);
                     draw_circle(a.x, a.y, line / 2.0, INK);

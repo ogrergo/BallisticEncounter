@@ -12,7 +12,6 @@ l'implémenter. Rien ici n'est encore codé : ce sont des fichiers de travail.
 | Boucle | [boucle.md](boucle.md) | Non (probablement) | 💡 En réflexion |
 | Îles flottantes | [iles-flottantes.md](iles-flottantes.md) | À décider | 💡 En réflexion |
 | Planètes | [planetes.md](planetes.md) | À décider | 💡 En réflexion |
-| Grosse planète | [grosse-planete.md](grosse-planete.md) | À décider | 💡 En réflexion |
 
 « Aléatoire » n'a pas de fichier : elle reprend le décor de la carte tirée.
 

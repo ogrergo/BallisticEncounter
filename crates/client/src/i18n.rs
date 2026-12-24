@@ -62,7 +62,6 @@ const DICT: &[(&str, &str)] = &[
     ("Montagne", "Mountain"),
     ("Cube", "Cube"),
     ("Planetes", "Planets"),
-    ("Grosse planete", "Big planet"),
     ("Iles flottantes", "Floating islands"),
     ("Aleatoire", "Random"),
     ("Boucle", "Loop"),
@@ -82,10 +81,6 @@ const DICT: &[(&str, &str)] = &[
     (
         "Chaque planete attire les fleches, parfois en orbite",
         "Each planet pulls arrows in, sometimes into orbit",
-    ),
-    (
-        "Face a face aux antipodes : fais le tour",
-        "Facing off at the antipodes: shoot around",
     ),
     (
         "Des ilots en l'air : rien dessous, gare au vide",

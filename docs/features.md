@@ -104,7 +104,7 @@ Décor et identité visuelle de chaque carte : fichiers d'idées dans
 | Montagne | Option du salon (tout le monde) | ✅ Implémenté | S | Une haute montagne entre chaque paire d'archers voisins : il faut tirer en cloche. PR 33. |
 | Cube (boîte fermée) | Option du salon (tout le monde) | ✅ Implémenté | S | Sol plat, deux murs et un plafond à 22 m : les flèches y rebondissent (4 rebonds au plus). PR 33. |
 | Monde carré | À décider | ❌ Écarté | L | Retiré (PR 49) : on n'arrivait pas à se toucher. Remplacé par la grosse planète. |
-| Grosse planète | Option du salon (tout le monde) | ✅ Implémenté | M | Une seule grosse planète (rayon 16 à 20 m, +3 m par joueur au-delà de 2), archers tout autour ; en duel, aux antipodes. Une ou deux montagnes (5 à 9 m) sur chaque chemin entre archers : un tir rasant ne touche plus, il faut lever l'arc (PR 64). L'IA touche 20 fois sur 20. PR 49. |
+| Grosse planète | À décider | ❌ Écarté | M | Une seule grosse planète avec des montagnes, archers aux antipodes (PR 49, 64). Retirée après essais : pas assez convaincante. |
 | Carte « planètes » | Option du salon (tout le monde) | ✅ Implémenté | L | Chaque archer sur sa planète, plus 1 à 3 petites planètes au hasard (3 à 5 en duel, PR 64) ; chaque planète attire les flèches. Une flèche lente retombe ou se met en orbite, une rapide s'échappe en se courbant ; elle reste visible jusqu'au bord de l'écran (PR 65), 60 s de vol au plus, animation accélérée après 10 s. PR 36. |
 | Planètes : 3 à 5 planètes au lieu de 4 à 5 | Option du salon (tout le monde) | ✅ Implémenté | S | En duel, 1 à 3 petites planètes en plus de celles des archers : 3 à 5 planètes (avant 4 ou 5). PR 64. |
 | Carte « Boucle » (les bords se rejoignent) | Option du salon (tout le monde) | ✅ Implémenté | M | Des îlots flottants dans une boîte sans bord : ce qui sort à gauche revient par la droite, ce qui sort en haut revient par le bas (et inversement). On peut toucher l'adversaire « par l'autre côté » ; une flèche ratée retombe d'en haut, de plus en plus vite, et se perd au bout de 10 s de vol. Bords de la boîte en pointillé. L'IA touche 20 fois sur 20. PR 62. |
@@ -239,13 +239,12 @@ local contre l'IA.
 | Montagne | Une montagne entre chaque paire d'archers voisins. |
 | Cube | Sol plat, murs et plafond : les flèches y rebondissent. |
 | Planètes | Archers sur des planètes qui attirent les flèches (orbites possibles ; une flèche reste tant qu'elle est en vue, 60 s de vol au plus, animation accélérée après 10 s). |
-| Grosse planète | Une seule grosse planète avec des montagnes, archers aux antipodes : la flèche doit faire le tour en passant par-dessus. |
 | Îles flottantes | Archers sur des îlots en l'air, rien dessous. |
 | Boucle | Îlots dans une boîte sans bord : ce qui sort d'un côté revient de l'autre. |
 | Grotte | Collines sous un plafond rocheux avec des stalactites. |
 | Aléatoire | Un autre type de carte à chaque manche. |
 
-Planètes, grosse planète et îles sont des cartes « de corps solides »
+Planètes et îles sont des cartes « de corps solides »
 (`crates/core/src/bodies.rs`) : pas de sol continu, mais des disques et des
 polygones convexes où les flèches se plantent comme dans le sol. Les archers
 s'y tiennent le long de la normale de la surface (`Archer::up`), et la
@@ -254,7 +253,7 @@ n'y existent pas ; les ballons flottent entre les corps ; la flèche de
 téléportation pose l'archer debout sur le corps touché. L'IA y essaie tout le
 tour, pas seulement vers l'adversaire.
 
-Sur les planètes et la grosse planète, une flèche n'a pas de durée de vie fixe :
+Sur les planètes, une flèche n'a pas de durée de vie fixe :
 elle reste tant qu'elle est dans la vue élargie de la carte (corps et archers,
 plus 16 m). Elle n'est perdue que si elle sort de cette vue après 6 s de vol
 (avant, elle a le temps de revenir), ou si elle sort de la zone de jeu. Un
