@@ -7,6 +7,7 @@
 
 use crate::aim::Aim;
 use crate::animals;
+use crate::effects;
 use crate::flight::Flight;
 use crate::hills;
 use crate::i18n::{tr, tr_fr};
@@ -17,7 +18,7 @@ use crate::render;
 use crate::victory;
 use crate::view::View;
 use ballistic_core::{
-    Ai, AnimalKind, ArrowKind, ArrowState, Character, Config, Event, MapKind, Match,
+    Ai, AnimalKind, Arrow, ArrowKind, ArrowState, Character, Config, Event, MapKind, Match,
     Phase as MatchPhase, Settings, Shot, Vec2 as V, EXPLOSION_RADIUS, FIRE_RADIUS,
 };
 use ballistic_proto::{timing, ClientMsg, ServerMsg};
@@ -184,6 +185,8 @@ struct Recap {
     miss: Option<f32>,
     /// Animal touché par notre flèche.
     prey: Option<AnimalKind>,
+    /// Notre flèche est tombée dans la mare.
+    drowned: bool,
     /// Sur une carte de corps solides (planètes…), « court » et « long »
     /// n'ont pas de sens : distance (m) entre notre flèche et l'adversaire le
     /// plus proche.
@@ -856,6 +859,9 @@ impl Duel {
                 .collect();
             self.recap.miss = self.miss();
             self.recap.away = self.away();
+            let mine = |a: &&Arrow| a.owner == self.me;
+            let last = self.flight.world.arrows.iter().rev().find(mine);
+            self.recap.drowned = last.is_some_and(|a| a.wet);
             self.recap.space = !self.flight.world.bodies.is_empty();
             self.phase = match self.game.phase {
                 MatchPhase::Preparing => Phase::Recap {
@@ -933,7 +939,9 @@ impl Duel {
         set_camera(&self.view.camera());
         let px = self.view.px();
         render::ground(world, self.view);
+        effects::pond(world, &self.flight.effects, self.view);
         render::extras(world, px);
+        self.flight.effects.draw_stones(px);
         if matches!(self.phase, Phase::Intro { .. } | Phase::Balloons { .. }) {
             render::balloon_halos(world, px);
         }
@@ -1528,6 +1536,13 @@ impl Duel {
                 AnimalKind::Rabbit => tr("Ta fleche a touche un lapin", "Your arrow hit a rabbit"),
                 AnimalKind::Bird => tr("Ta fleche a touche un oiseau", "Your arrow hit a bird"),
             };
+            return Some(text.to_string());
+        }
+        if r.me_fired && r.drowned {
+            let text = tr(
+                "Plouf ! Ta fleche est tombee dans la mare",
+                "Splash! Your arrow fell into the pond",
+            );
             return Some(text.to_string());
         }
         if !r.me_fired {

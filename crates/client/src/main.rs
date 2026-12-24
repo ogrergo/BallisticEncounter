@@ -6,6 +6,7 @@
 mod aim;
 mod animals;
 mod duel;
+mod effects;
 mod flight;
 mod hills;
 mod i18n;

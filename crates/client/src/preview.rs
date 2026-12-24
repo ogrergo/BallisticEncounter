@@ -2,6 +2,7 @@
 //! et sa roche : celle de la première manche.
 
 use crate::animals;
+use crate::effects::{self, Effects};
 use crate::render;
 use crate::scene::paint::{Paint, TEXT};
 use crate::scene::vignette;
@@ -73,6 +74,7 @@ impl Preview {
         };
         set_camera(&view.camera());
         render::ground(&self.world, view);
+        effects::pond(&self.world, &Effects::default(), view);
         render::extras(&self.world, px);
         animals::draw(&self.world, &animals::resting(&self.world), px);
         render::wrap_frame(&self.world, px);

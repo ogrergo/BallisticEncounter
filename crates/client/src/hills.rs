@@ -302,7 +302,8 @@ pub fn grass(world: &World, view: View) {
         let clump = (i as f32 * 0.42 + hash(world.seed as i32, 41) * 9.0).sin();
         let x = (i as f32 + hash(i, 42) * 0.7) * STEP;
         let stony = world.rock_zones.iter().any(|&(a, b)| x > a && x < b);
-        if clump < -0.1 || stony {
+        let wet = world.pond.is_some_and(|p| p.near(x, 0.2));
+        if clump < -0.1 || stony || wet {
             continue;
         }
         let gust = wind * (0.75 + 0.35 * (x * 0.13 * wind.signum() - t * 1.3).sin());

@@ -2,6 +2,7 @@
 //! l'affichage des flèches entre deux pas.
 
 use crate::animals::Shown;
+use crate::effects::Effects;
 use ballistic_core::{Animal, Arrow, ArrowState, Config, Event, Shot, Vec2 as V, World};
 use ballistic_proto::timing;
 
@@ -38,6 +39,8 @@ pub struct Flight {
     drift: Vec<V>,
     /// Depuis combien de temps chaque animal est mort (s).
     dead_for: Vec<f32>,
+    /// Pierres qui tombent, éclaboussures.
+    pub effects: Effects,
 }
 
 /// Vibration d'une flèche plantée depuis `age` secondes : angle à ajouter
@@ -69,12 +72,14 @@ impl Flight {
             resting: 0.0,
             drift,
             dead_for,
+            effects: Effects::default(),
         }
     }
 
     /// À appeler à chaque image, même quand plus rien ne vole : fait vibrer
     /// les flèches qui viennent de se planter, et vivre les animaux.
     pub fn animate(&mut self, frame_dt: f32) {
+        self.effects.update(frame_dt, &self.world);
         if self.world.is_idle() {
             self.resting += frame_dt;
         }
@@ -138,7 +143,11 @@ impl Flight {
             self.prev.clone_from(&self.world.arrows);
             self.prev_animals.clone_from(&self.world.animals);
             let known = self.world.arrows.len();
+            let known_events = events.len();
             events.extend(self.world.step(cfg));
+            for event in &events[known_events..] {
+                self.effects.add(event, &self.world);
+            }
             self.planted.resize(self.world.arrows.len(), f32::INFINITY);
             for (i, was) in self.prev.iter().enumerate() {
                 let now = self.world.arrows[i].state;
