@@ -19,6 +19,18 @@ pub struct Flight {
     ticks: u32,
     /// Temps simulé à montrer, en avance sur `ticks` (s) : sert à interpoler.
     accumulator: f32,
+    /// Depuis combien de temps chaque flèche s'est plantée (s), pour la faire
+    /// vibrer ; infini si elle vole, ou si elle est là depuis longtemps.
+    planted: Vec<f32>,
+}
+
+/// Vibration d'une flèche plantée depuis `age` secondes : angle à ajouter
+/// (rad), qui s'éteint en une seconde.
+fn quiver(age: f32) -> f32 {
+    if age > 1.5 {
+        return 0.0;
+    }
+    0.13 * (-4.5 * age).exp() * (age * 48.0).sin()
 }
 
 impl Flight {
@@ -31,6 +43,15 @@ impl Flight {
             shown: 0.0,
             ticks: 0,
             accumulator: 0.0,
+            planted: Vec::new(),
+        }
+    }
+
+    /// À appeler à chaque image, même quand plus rien ne vole : fait vibrer
+    /// les flèches qui viennent de se planter.
+    pub fn animate(&mut self, frame_dt: f32) {
+        for age in &mut self.planted {
+            *age += frame_dt;
         }
     }
 
@@ -77,6 +98,13 @@ impl Flight {
             self.prev.clone_from(&self.world.arrows);
             let known = self.world.arrows.len();
             events.extend(self.world.step(cfg));
+            self.planted.resize(self.world.arrows.len(), f32::INFINITY);
+            for (i, was) in self.prev.iter().enumerate() {
+                let now = self.world.arrows[i].state;
+                if was.state == ArrowState::Flying && now == ArrowState::Stuck {
+                    self.planted[i] = 0.0;
+                }
+            }
             // Flèches parties pendant ce pas (rafale) : leur trace commence.
             for i in known..self.world.arrows.len() {
                 self.trails.push((i, Vec::new()));
@@ -127,7 +155,13 @@ impl Flight {
                         ..*cur
                     }
                 }
-                _ => *cur,
+                _ => {
+                    let age = self.planted.get(i).copied().unwrap_or(f32::INFINITY);
+                    Arrow {
+                        angle: cur.angle + quiver(age),
+                        ..*cur
+                    }
+                }
             })
             .collect()
     }
@@ -136,6 +170,10 @@ impl Flight {
     /// en gardant les traces du dernier tir.
     pub fn sync(&mut self, world: World) {
         self.prev = world.arrows.clone();
+        if world.arrows.len() != self.world.arrows.len() {
+            // D'autres flèches : on ne sait plus lesquelles vibraient.
+            self.planted.clear();
+        }
         self.world = world;
         self.restart_clock();
     }

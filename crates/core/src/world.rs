@@ -181,7 +181,7 @@ impl ArrowKind {
         match self {
             ArrowKind::Normal => "Normale",
             ArrowKind::Explosive => "Explosive",
-            ArrowKind::Teleport => "Teleportation",
+            ArrowKind::Teleport => "Téléportation",
             ArrowKind::Bouncy => "Rebondissante",
             ArrowKind::Shotgun => "Shotgun",
             ArrowKind::BlackHole => "Trou noir",

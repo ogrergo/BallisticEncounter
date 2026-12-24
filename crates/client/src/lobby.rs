@@ -1,12 +1,17 @@
-//! Écrans avant un duel en ligne : choisir son pseudo, créer un salon ou en
-//! rejoindre un avec son code, puis choisir ensemble la carte et le mode de
-//! jeu, et chacun son personnage.
+//! Écrans avant un duel en ligne. Au poteau : choisir son pseudo, créer un
+//! salon ou en rejoindre un avec son code. Puis au feu de camp : choisir
+//! ensemble la carte et le mode de jeu, et chacun son personnage.
 
 use crate::i18n::tr;
 use crate::mobile;
 use crate::net::{Net, NetState};
-use crate::picker::{remembered_character, Action, Picker};
+use crate::picker::{remembered_character, Action, Picker, Shown};
+use crate::preview::Preview;
 use crate::render;
+use crate::scene::paint::{Align, TEXT};
+use crate::scene::shapes::{CREAM, PINK};
+use crate::scene::{sign_rect, Camp, Guest, Scene};
+use crate::style::{mix, rgb};
 use ballistic_core::{Character, Settings, MAX_PLAYERS};
 use ballistic_proto::{clean_name, name_char_ok, ClientMsg, ServerMsg, NAME_MAX};
 use macroquad::prelude::*;
@@ -140,7 +145,7 @@ impl Lobby {
             None => {
                 self.error = Some(
                     tr(
-                        "Le serveur en ligne n'est pas encore configure",
+                        "Le serveur en ligne n'est pas encore configuré",
                         "The online server is not set up yet",
                     )
                     .into(),
@@ -156,9 +161,7 @@ impl Lobby {
     }
 
     pub fn update(&mut self) -> LobbyOutcome {
-        let back = matches!(self.stage, Stage::Typing { .. } | Stage::Waiting { .. })
-            && mobile::back_pressed();
-        if is_key_pressed(KeyCode::Escape) || back {
+        if is_key_pressed(KeyCode::Escape) && !self.picker.close() {
             return match self.stage {
                 Stage::Choose => LobbyOutcome::Back,
                 _ => {
@@ -167,11 +170,8 @@ impl Lobby {
                 }
             };
         }
-        let center = self.layout_center();
         match &mut self.stage {
             Stage::Choose => {
-                // Au doigt, toucher le champ fait sortir le clavier.
-                mobile::text_field(name_rect(center));
                 while let Some(c) = get_char_pressed() {
                     if name_char_ok(c) && self.name.chars().count() < NAME_MAX {
                         self.name.push(c);
@@ -182,7 +182,6 @@ impl Lobby {
                 }
             }
             Stage::Typing { code } => {
-                mobile::text_field(code_rect(center));
                 while let Some(c) = get_char_pressed() {
                     if c.is_ascii_alphabetic() && code.len() < CODE_LEN {
                         code.push(c.to_ascii_uppercase());
@@ -190,10 +189,6 @@ impl Lobby {
                 }
                 if is_key_pressed(KeyCode::Backspace) {
                     code.pop();
-                }
-                if is_key_pressed(KeyCode::Enter) && code.len() == CODE_LEN {
-                    let code = code.clone();
-                    self.connect(ClientMsg::Join { code });
                 }
             }
             Stage::Connecting { net, first } => match net.state() {
@@ -323,197 +318,225 @@ impl Lobby {
         }
     }
 
-    /// Dessine l'écran (par-dessus le décor : celui du menu, puis la carte
-    /// du salon).
-    /// Centre de la colonne de boutons. Quand le clavier virtuel cache le
-    /// bas de l'écran, tout remonte au-dessus de lui.
-    fn layout_center(&self) -> Vec2 {
-        let visible = mobile::visible_height();
-        let y = if keyboard_up() {
-            visible * 0.55
-        } else {
-            screen_height() * 0.42
-        };
-        vec2(screen_width() / 2.0, y)
+    /// La caméra doit-elle être au feu de camp ?
+    pub fn at_camp(&self) -> bool {
+        matches!(self.stage, Stage::Connecting { .. } | Stage::Waiting { .. })
     }
 
-    pub fn draw(&mut self) -> LobbyOutcome {
-        let c = self.layout_center();
-        // Dans le salon, le titre laisse la place à la carte et aux cases ;
-        // le clavier virtuel ne lui laisse pas de place non plus.
-        let in_room = matches!(self.stage, Stage::Waiting { room: Some(_), .. });
-        if !in_room && !keyboard_up() {
-            render::centered_text(
-                tr("Duel en ligne", "Online duel"),
-                screen_height() * 0.22,
-                56.0,
-                render::INK,
-            );
+    /// Zone à garder visible quand le clavier du téléphone est ouvert.
+    pub fn typing_area(&self) -> Option<Rect> {
+        match self.stage {
+            Stage::Choose => Some(NAME_FIELD),
+            Stage::Typing { .. } => Some(sign_rect(0)),
+            _ => None,
         }
-        if let Some(error) = &self.error {
-            let y = if keyboard_up() {
-                36.0
-            } else {
-                screen_height() * 0.3
-            };
-            render::centered_text(error, y, 24.0, render::ACCENT);
+    }
+
+    /// Ce qu'on voit au camp ; `None` tant qu'on est au poteau.
+    pub fn camp(&self) -> Option<Camp> {
+        let (code, room) = match &self.stage {
+            Stage::Waiting { code, room, .. } => (code.as_deref(), room.as_ref()),
+            Stage::Connecting { .. } => (None, None),
+            _ => return None,
+        };
+        let Some(room) = room else {
+            // En route : la place est prête, les autres arrivent.
+            return Some(Camp {
+                caption: String::new(),
+                title: tr("Connexion...", "Connecting...").to_string(),
+                settings: Settings::default(),
+                me: self.guest(),
+                others: vec![None, None, None],
+                bot: None,
+            });
+        };
+        let guest = |i: usize| Guest {
+            name: room
+                .names
+                .get(i)
+                .map(|n| crate::i18n::tr_fr(n))
+                .unwrap_or_else(|| format!("{} {}", tr("Joueur", "Player"), i + 1)),
+            color: render::player_color(i),
+            character: room.characters.get(i).copied().unwrap_or_default(),
+            ready: room.ready.get(i).copied().unwrap_or(false),
+        };
+        // Les autres joueurs dans l'ordre, puis les places libres.
+        let mut others: Vec<Option<Guest>> = (0..room.ready.len())
+            .filter(|&i| i != room.you)
+            .map(|i| Some(guest(i)))
+            .collect();
+        others.resize_with(MAX_PLAYERS - 1, || None);
+        let (caption, title) = match code {
+            Some(code) => (
+                tr("Code du salon", "Room code").to_string(),
+                code.chars().map(String::from).collect::<Vec<_>>().join(" "),
+            ),
+            None => (String::new(), tr("Salon", "Room").to_string()),
+        };
+        Some(Camp {
+            caption,
+            title,
+            settings: room.settings,
+            me: guest(room.you),
+            others,
+            bot: None,
+        })
+    }
+
+    /// Notre archer, tant que le salon ne nous a pas donné de couleur.
+    fn guest(&self) -> Guest {
+        let name = if self.name.is_empty() {
+            tr("Joueur", "Player").to_string()
+        } else {
+            self.name.clone()
+        };
+        Guest {
+            name,
+            color: render::player_color(0),
+            character: remembered_character(),
+            ready: false,
         }
-        match &self.stage {
+    }
+
+    /// Dessine l'interface par-dessus la scène, et réagit aux choix.
+    pub fn draw(&mut self, scene: &mut Scene, preview: &mut Preview) -> LobbyOutcome {
+        match &mut self.stage {
             Stage::Choose => {
-                name_field(&self.name, c + vec2(0.0, -10.0));
-                if render::button(
-                    tr("Creer un salon", "Create a room"),
-                    c + vec2(0.0, 76.0),
-                    320.0,
-                ) {
-                    self.connect(ClientMsg::Create);
-                } else if render::button(
+                let labels = [
+                    tr("Créer un salon", "Create a room"),
                     tr("Rejoindre un salon", "Join a room"),
-                    c + vec2(0.0, 152.0),
-                    320.0,
-                ) {
-                    self.error = None;
-                    // Vide les touches tapées avant d'arriver ici.
-                    while get_char_pressed().is_some() {}
-                    self.stage = Stage::Typing {
-                        code: String::new(),
-                    };
-                } else if render::button(tr("Retour", "Back"), c + vec2(0.0, 228.0), 320.0) {
-                    return LobbyOutcome::Back;
+                    tr("Retour", "Back"),
+                ];
+                let choice = scene.signs(labels, [true; 3], [false, false, true]);
+                if scene.at_post() {
+                    name_field(scene, &self.name);
+                    help(
+                        scene,
+                        self.error.as_deref(),
+                        mobile::pick(
+                            tr(
+                                "Touche ton pseudo pour le changer",
+                                "Tap your name to change it",
+                            ),
+                            tr(
+                                "Tape ton pseudo au clavier    Échap : retour",
+                                "Type your name    Esc: back",
+                            ),
+                        ),
+                    );
                 }
-                hint(mobile::pick(
-                    tr(
-                        "Touche le champ pour changer de pseudo",
-                        "Tap the field to change your name",
-                    ),
-                    tr(
-                        "Tape ton pseudo au clavier    Echap : retour",
-                        "Type your name    Esc: back",
-                    ),
-                ));
+                match choice {
+                    Some(0) => self.connect(ClientMsg::Create),
+                    Some(1) => {
+                        self.error = None;
+                        // Vide les touches tapées avant d'arriver ici.
+                        while get_char_pressed().is_some() {}
+                        self.stage = Stage::Typing {
+                            code: String::new(),
+                        };
+                    }
+                    Some(_) => return LobbyOutcome::Back,
+                    None => {}
+                }
             }
             Stage::Typing { code } => {
-                render::centered_text(
-                    tr("Tape le code du salon :", "Type the room code:"),
-                    c.y - 40.0,
-                    28.0,
-                    render::QUIET,
-                );
                 let shown: String = (0..CODE_LEN)
-                    .map(|i| code.chars().nth(i).unwrap_or('_'))
-                    .flat_map(|ch| [ch, ' '])
-                    .collect();
-                render::centered_text(shown.trim_end(), c.y + 30.0, 72.0, render::INK);
-                if code.len() == CODE_LEN {
-                    let code = code.clone();
-                    if render::button(tr("Rejoindre", "Join"), c + vec2(0.0, 120.0), 320.0) {
-                        self.connect(ClientMsg::Join { code });
+                    .map(|i| code.chars().nth(i).unwrap_or('_').to_string())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let full = code.len() == CODE_LEN;
+                let labels = [
+                    shown.as_str(),
+                    tr("Rejoindre", "Join"),
+                    tr("Retour", "Back"),
+                ];
+                let choice = scene.signs(labels, [false, true, true], [true, !full, true]);
+                mobile::text_field(scene.paint.frame.get().to_screen(sign_rect(0)));
+                let code = code.clone();
+                if scene.at_post() {
+                    help(
+                        scene,
+                        self.error.as_deref(),
+                        mobile::pick(
+                            tr(
+                                "Touche les tirets pour écrire le code du salon",
+                                "Tap the dashes to type the room code",
+                            ),
+                            tr(
+                                "Tape le code du salon    Entrée : rejoindre    Échap : retour",
+                                "Type the room code    Enter: join    Esc: back",
+                            ),
+                        ),
+                    );
+                }
+                match choice {
+                    Some(1) if full => self.connect(ClientMsg::Join { code }),
+                    Some(2) => self.stage = Stage::Choose,
+                    _ => {}
+                }
+            }
+            Stage::Connecting { .. } | Stage::Waiting { room: None, .. } => {
+                // Le serveur tarde : de quoi repartir.
+                if scene.at_camp() {
+                    let r = Rect::new(20.0, 20.0, 128.0, 48.0);
+                    if scene.pill(tr("Quitter", "Leave"), r, CREAM, 21.0) {
+                        self.stage = Stage::Choose;
                     }
                 }
-                hint(mobile::pick(
-                    tr(
-                        "Touche le code pour ouvrir le clavier",
-                        "Tap the code to open the keyboard",
-                    ),
-                    tr(
-                        "Entree : rejoindre    Echap : retour",
-                        "Enter: join    Esc: back",
-                    ),
-                ));
-                mobile::draw_back(tr("Retour", "Back"));
-            }
-            Stage::Connecting { .. } => {
-                render::centered_text(
-                    tr("Connexion au serveur...", "Connecting to the server..."),
-                    c.y,
-                    28.0,
-                    render::QUIET,
-                );
             }
             Stage::Waiting {
                 net,
-                code,
                 room: Some(room),
+                ..
             } => {
                 let notice = self
                     .notice
                     .as_ref()
                     .filter(|(_, until)| get_time() < *until)
                     .map(|(n, _)| n.as_str());
-                draw_room(net, code.as_deref(), room, &mut self.picker, notice);
-            }
-            Stage::Waiting { room: None, .. } => {
-                render::centered_text(
-                    tr("Connexion au salon...", "Joining the room..."),
-                    c.y,
-                    28.0,
-                    render::QUIET,
-                );
+                if draw_room(net, room, &mut self.picker, notice, scene, preview) {
+                    self.stage = Stage::Choose;
+                }
             }
         }
         LobbyOutcome::Continue
     }
 }
 
-/// Le salon : code à partager, joueurs, les sélecteurs (carte, mode,
-/// personnage) et le bouton « prêt ».
+/// L'interface du salon. Renvoie vrai si on le quitte.
 ///
 /// Les choix partent au serveur, qui renvoie le nouvel état à tous les
 /// joueurs : l'affichage suit toujours ce que le serveur a retenu.
 fn draw_room(
     net: &Net,
-    code: Option<&str>,
     room: &RoomState,
     picker: &mut Picker,
     notice: Option<&str>,
-) {
-    let h = screen_height();
+    scene: &mut Scene,
+    preview: &mut Preview,
+) -> bool {
     let alone = room.players < 2;
-    let top = h * 0.07;
-    let who = format!(
-        "{} / {} {}",
-        room.players,
-        MAX_PLAYERS,
-        tr("joueurs", "players")
-    );
-    match code {
-        Some(code) => {
-            let spaced: String = code.chars().flat_map(|ch| [ch, ' ']).collect();
-            render::centered_text(
-                &format!(
-                    "{} {}    ({who})",
-                    tr("Code du salon :", "Room code:"),
-                    spaced.trim_end()
-                ),
-                top,
-                34.0,
-                render::ACCENT,
-            );
-        }
-        None => render::centered_text(
-            &format!("{} ({who})", tr("Dans le salon", "In the room")),
-            top,
-            28.0,
-            render::QUIET,
-        ),
-    }
-    draw_players(room, top + 36.0);
-
     let mine = room.ready.get(room.you).copied().unwrap_or(false);
-    let buttons: &[&str] = match (alone, mine) {
-        (true, _) => &[],
-        (false, true) => &[tr("Annuler", "Cancel")],
-        (false, false) => &[tr("Pret !", "Ready!")],
+    if scene.at_camp() {
+        let status = status(room, alone, mine);
+        scene.say(&status, vec2(640.0, 204.0), 20.0, CREAM);
+        if let Some(notice) = notice {
+            scene.say(notice, vec2(640.0, 254.0), 20.0, PINK);
+        }
+    }
+    let shown = Shown {
+        settings: &room.settings,
+        me: room.characters.get(room.you).copied().unwrap_or_default(),
+        color: render::player_color(room.you),
+        main: (!alone).then_some(if mine {
+            (tr("Prêt !", "Ready!"), true)
+        } else {
+            (tr("Prêt ?", "Ready?"), false)
+        }),
+        back: tr("Quitter", "Leave"),
+        online: true,
     };
-    let me = room.characters.get(room.you).copied().unwrap_or_default();
-    let (action, bottom) = picker.draw(
-        &room.settings,
-        me,
-        render::player_color(room.you),
-        top + 62.0,
-        buttons,
-    );
-    match action {
+    match picker.draw(scene, preview, &shown) {
         Some(Action::Map(map)) => net.send(&ClientMsg::SetMap {
             id: map.id().to_string(),
         }),
@@ -528,159 +551,72 @@ fn draw_room(
         Some(Action::Character(c)) => net.send(&ClientMsg::SetCharacter {
             id: c.id().to_string(),
         }),
-        Some(Action::Button(_)) => net.send(&ClientMsg::Ready { ready: !mine }),
+        Some(Action::Main) => net.send(&ClientMsg::Ready { ready: !mine }),
+        Some(Action::Back) => return true,
         None => {}
     }
+    false
+}
 
-    let mut y = bottom + 30.0;
-    if let Some(notice) = notice {
-        render::centered_text(notice, y, 24.0, render::ACCENT);
-        y += 30.0;
-    }
+/// Ce qu'on attend, en une ligne.
+fn status(room: &RoomState, alone: bool, mine: bool) -> String {
     if alone {
-        render::centered_text(
-            tr(
-                "En attente d'autres joueurs (2 a 4)...",
-                "Waiting for other players (2 to 4)...",
+        return tr(
+            "En attente d'autres joueurs (2 à 4)",
+            "Waiting for other players (2 to 4)",
+        )
+        .to_string();
+    }
+    let n = room.ready.len();
+    let ready = room.ready.iter().filter(|&&r| r).count();
+    if ready == n {
+        tr("C'est parti !", "Here we go!").to_string()
+    } else if n == 2 {
+        match (mine, ready == 1) {
+            (true, _) => tr("En attente de ton adversaire", "Waiting for your opponent"),
+            (false, true) => tr("Ton adversaire est prêt", "Your opponent is ready"),
+            (false, false) => tr(
+                "Le match commence quand les deux sont prêts",
+                "The match starts when both are ready",
             ),
-            y,
-            24.0,
-            render::QUIET,
-        );
+        }
+        .to_string()
+    } else if crate::i18n::english() {
+        format!("Ready: {ready} / {n}. The match starts when everyone is ready")
     } else {
-        let n = room.ready.len();
-        let others_ready = room
-            .ready
-            .iter()
-            .enumerate()
-            .filter(|&(i, &r)| r && i != room.you)
-            .count();
-        let status = if mine && others_ready + 1 == n {
-            tr("C'est parti !", "Here we go!").to_string()
-        } else if n == 2 {
-            match (mine, others_ready == 1) {
-                (true, _) => tr(
-                    "En attente de ton adversaire...",
-                    "Waiting for your opponent...",
-                )
-                .to_string(),
-                (false, true) => {
-                    tr("Ton adversaire est pret", "Your opponent is ready").to_string()
-                }
-                (false, false) => tr(
-                    "Le match commence quand les deux sont prets",
-                    "The match starts when both are ready",
-                )
-                .to_string(),
-            }
-        } else {
-            let ready = others_ready + usize::from(mine);
-            if crate::i18n::english() {
-                format!("Ready: {ready} / {n}. The match starts when everyone is ready")
-            } else {
-                format!("Prets : {ready} / {n}. Le match commence quand tout le monde est pret")
-            }
-        };
-        render::centered_text(&status, y, 22.0, render::QUIET);
+        format!("Prêts : {ready} / {n}. Le match commence quand tout le monde est prêt")
     }
-    hint(mobile::pick(
-        tr("Changer carte ou mode annule les \"pret\"", "Changing map or mode cancels \"ready\""),
-        tr("Fleches : se deplacer    Entree : choisir    Changer carte ou mode annule les \"pret\"    Echap : quitter", "Arrow keys: move    Enter: select    Changing map or mode cancels \"ready\"    Esc: leave"),
-    ));
-    mobile::draw_back(tr("Quitter", "Leave"));
 }
 
-/// Le clavier virtuel cache-t-il une partie de l'écran ?
-fn keyboard_up() -> bool {
-    mobile::visible_height() < screen_height() * 0.9
-}
+/// Le pseudo, au-dessus de la tête de l'archer.
+const NAME_FIELD: Rect = Rect::new(112.0, 304.0, 276.0, 48.0);
 
-/// Cadre du champ du pseudo, pour le centre de la colonne `c`.
-fn name_rect(c: Vec2) -> Rect {
-    let (w, h) = (320.0, 52.0);
-    Rect::new(c.x - w / 2.0, c.y - 10.0 - h / 2.0, w, h)
-}
-
-/// Zone du code du salon tapé, pour le centre de la colonne `c`.
-fn code_rect(c: Vec2) -> Rect {
-    Rect::new(c.x - 200.0, c.y - 30.0, 400.0, 80.0)
-}
-
-/// Champ du pseudo : cadre avec le texte tapé et un curseur qui clignote.
-fn name_field(name: &str, center: Vec2) {
-    let (w, h) = (320.0, 52.0);
-    render::centered_text(
-        tr("Ton pseudo :", "Your name:"),
-        center.y - h / 2.0 - 12.0,
-        22.0,
-        render::QUIET,
-    );
-    let rect = Rect::new(center.x - w / 2.0, center.y - h / 2.0, w, h);
-    draw_rectangle(rect.x, rect.y, rect.w, rect.h, WHITE);
-    draw_rectangle_lines(rect.x, rect.y, rect.w, rect.h, 2.0, render::ACCENT);
-    let size = 30.0;
-    let shown = if name.is_empty() {
-        tr("Joueur", "Player")
+/// Champ du pseudo : une étiquette avec le texte tapé et un curseur qui
+/// clignote. Au doigt, le toucher fait sortir le clavier.
+fn name_field(scene: &Scene, name: &str) {
+    let paint = &scene.paint;
+    mobile::text_field(paint.frame.get().to_screen(NAME_FIELD));
+    paint.slab(NAME_FIELD, 16.0, CREAM);
+    let c = NAME_FIELD.center() - vec2(0.0, 1.0);
+    let (shown, color) = if name.is_empty() {
+        (tr("Ton pseudo", "Your name"), mix(TEXT, CREAM, 0.45))
     } else {
-        name
+        (name, TEXT)
     };
-    let color = if name.is_empty() {
-        render::QUIET
-    } else {
-        render::INK
-    };
-    let m = render::measure(shown, size);
-    let baseline = center.y + render::measure("Jg", size).offset_y / 2.0 - 4.0;
-    let x = center.x - m.width / 2.0;
-    render::text(shown, x, baseline, size, color);
+    let size = paint.fit(shown, 27.0, NAME_FIELD.w - 36.0);
+    paint.text(shown, c, size, color, Align::Center);
     if (get_time() * 2.0) as i64 % 2 == 0 {
-        let cx = if name.is_empty() {
-            x
-        } else {
-            x + m.width + 3.0
-        };
-        draw_line(cx, center.y - 16.0, cx, center.y + 16.0, 2.0, render::INK);
+        let half = paint.width(shown, size) / 2.0 + 4.0;
+        let x = c.x + if name.is_empty() { -half } else { half };
+        draw_line(x, c.y - 14.0, x, c.y + 14.0, 2.4, rgb(0x5b8fd0));
     }
 }
 
-/// Les joueurs du salon, côte à côte, chacun dans sa couleur de jeu :
-/// « (toi) » pour le nôtre, « (pret) » quand c'est le cas.
-fn draw_players(room: &RoomState, y: f32) {
-    let size = 24.0;
-    let gap = 40.0;
-    let entries: Vec<(String, Color)> = (0..room.ready.len())
-        .map(|i| {
-            let name = room
-                .names
-                .get(i)
-                .map(|n| crate::i18n::tr_fr(n))
-                .unwrap_or_else(|| format!("{} {}", tr("Joueur", "Player"), i + 1));
-            let ready = room.ready.get(i).copied().unwrap_or(false);
-            let you = if i == room.you {
-                tr(" (toi)", " (you)")
-            } else {
-                ""
-            };
-            let label = if ready {
-                format!("{name}{you} {}", tr("(pret)", "(ready)"))
-            } else {
-                format!("{name}{you}")
-            };
-            (label, render::player_color(i))
-        })
-        .collect();
-    let widths: Vec<f32> = entries
-        .iter()
-        .map(|(s, _)| render::measure(s, size).width)
-        .collect();
-    let total = widths.iter().sum::<f32>() + gap * (entries.len().saturating_sub(1)) as f32;
-    let mut x = (screen_width() - total) / 2.0;
-    for ((label, color), w) in entries.iter().zip(&widths) {
-        render::text(label, x, y, size, *color);
-        x += w + gap;
+/// L'aide du bas ; une erreur prend sa place.
+fn help(scene: &Scene, error: Option<&str>, text: &str) {
+    let at = vec2(640.0, 682.0);
+    match error {
+        Some(error) => scene.say(error, at, 22.0, PINK),
+        None => scene.say(text, at, 19.0, CREAM),
     }
-}
-
-fn hint(text: &str) {
-    render::text(text, 20.0, screen_height() - 18.0, 21.0, render::QUIET);
 }

@@ -1,6 +1,9 @@
 //! Dessin du monde, en formes simples. Unités : mètres.
 
+use crate::hills;
 use crate::offscreen::{self, Bubble};
+use crate::style::{self, Figure, Pen};
+use crate::view::View;
 use ballistic_core::{
     Aabb, Archer, Arrow, ArrowKind, ArrowState, Character, Config, ObstacleLook, Shape, Shot, Side,
     Vec2 as V, World, BLACK_HOLE_SWALLOW,
@@ -16,14 +19,7 @@ pub const ACCENT: Color = Color::new(0.80, 0.25, 0.15, 1.0);
 pub const GHOST: Color = Color::new(0.72, 0.72, 0.69, 1.0);
 const GROUND: Color = Color::new(0.62, 0.60, 0.52, 1.0);
 const ROCK: Color = Color::new(0.45, 0.45, 0.47, 1.0);
-const WOOD: Color = Color::new(0.45, 0.33, 0.22, 1.0);
-const LEAVES: Color = Color::new(0.35, 0.55, 0.30, 1.0);
-const BALLOON: Color = Color::new(0.95, 0.75, 0.15, 1.0);
-/// Couvre-chefs des personnages (opaques).
-const RANGER: Color = Color::new(0.20, 0.45, 0.20, 1.0);
-const STEEL: Color = Color::new(0.62, 0.64, 0.68, 1.0);
-const HORN: Color = Color::new(0.93, 0.89, 0.76, 1.0);
-const WIZARD: Color = Color::new(0.36, 0.22, 0.58, 1.0);
+const BALLOON: Color = style::rgb(0xf5c95c);
 /// Roche du plafond de la grotte.
 const CAVE: Color = Color::new(0.50, 0.48, 0.45, 1.0);
 /// Hors de la boîte de la carte Boucle : le fond, assombri (opaque).
@@ -108,9 +104,13 @@ const HORIZON: f32 = 5000.0;
 const DEPTH: f32 = 500.0;
 
 /// Le sol de la carte : le terrain, ou les corps solides (planètes, îles) sur les cartes qui n'ont pas de sol continu.
-pub fn ground(world: &World, px: f32) {
+/// Les obstacles et l'herbe passent avant, pour que leur pied soit dans la terre.
+pub fn ground(world: &World, view: View) {
+    let px = view.px();
+    obstacles(world, px);
+    hills::grass(world, view);
     if world.bodies.is_empty() {
-        terrain(world);
+        terrain(world, view);
     } else {
         bodies(world, px);
     }
@@ -225,26 +225,136 @@ fn bodies(world: &World, px: f32) {
     }
 }
 
-fn terrain(world: &World) {
+fn terrain(world: &World, view: View) {
     let t = &world.terrain;
+    let hills = hills::is_here(world);
+    let (fill, ink) = if hills {
+        (hills::ground_color(world), style::OUTLINE)
+    } else {
+        (GROUND, INK)
+    };
     let first = t.points[0];
     let last = t.points[t.points.len() - 1];
     let left = V::new(first.x - HORIZON, first.y);
     let right = V::new(last.x + HORIZON, last.y);
-    let segments = std::iter::once((left, first))
-        .chain(t.segments())
-        .chain(std::iter::once((last, right)));
-    for (a, b) in segments {
-        let (a, b) = (v(a), v(b));
+    let segments = || {
+        std::iter::once((left, first))
+            .chain(t.segments())
+            .chain(std::iter::once((last, right)))
+            .map(|(a, b)| (v(a), v(b)))
+    };
+    for (a, b) in segments() {
         let bottom = a.y.min(b.y) - DEPTH;
-        draw_triangle(a, b, vec2(b.x, bottom), GROUND);
-        draw_triangle(a, vec2(b.x, bottom), vec2(a.x, bottom), GROUND);
-        draw_line(a.x, a.y, b.x, b.y, LINE * 2.0, INK);
+        draw_triangle(a, b, vec2(b.x, bottom), fill);
+        draw_triangle(a, vec2(b.x, bottom), vec2(a.x, bottom), fill);
+    }
+    if hills {
+        hills::cloud_shadows(world, view);
+    }
+    let line = (LINE * 2.0).max(view.px() * 2.0);
+    for (a, b) in segments() {
+        draw_line(a.x, a.y, b.x, b.y, line, ink);
+        // Un joint rond : pas d'encoche entre deux segments.
+        draw_circle(b.x, b.y, line / 2.0, ink);
     }
 }
 
-/// Ce que les mécaniques ajoutent à la carte : roche, obstacles, ballons.
+/// Rochers, murets et arbres. Les formes remplissent leur boîte de collision :
+/// ce qu'on voit est ce que les flèches touchent.
+fn obstacles(world: &World, px: f32) {
+    let pen = Pen::world(px);
+    let t = get_time() as f32;
+    let wind = breeze(world);
+    let tint = |c| hills::tint(world, c);
+    for (i, o) in world.obstacles.iter().enumerate() {
+        let (lo, hi) = (v(o.aabb.min), v(o.aabb.max));
+        let (w, h) = (hi.x - lo.x, hi.y - lo.y);
+        // Un hasard propre à l'obstacle, toujours le même.
+        let salt = (lo.x * 97.0) as i32;
+        match o.look {
+            ObstacleLook::CubeWall => {
+                draw_rectangle(lo.x, lo.y, w, h, ROCK);
+                draw_rectangle_lines(lo.x, lo.y, w, h, LINE.max(px * 1.5), INK);
+            }
+            ObstacleLook::Rock => {
+                let points = style::round_rect(lo, hi, h.min(w) * 0.45);
+                pen.shape(&points, tint(style::STONE), 0.3);
+            }
+            ObstacleLook::Wall => stone_wall(pen, lo, hi, salt, tint),
+            ObstacleLook::Trunk => {
+                // Un pied évasé, puis trois branches qui vont dans le feuillage.
+                let c = lo.x + w / 2.0;
+                let wood = tint(style::WOOD);
+                let top = vec2(c, hi.y - 0.2);
+                for dx in [-0.9, 0.0, 0.9] {
+                    let end = top + vec2(dx, 1.0 - 0.3 * f32::abs(dx));
+                    pen.limb(&[top - vec2(0.0, 0.6), end], w * 0.5, wood);
+                }
+                pen.shape(
+                    &[
+                        vec2(lo.x - w * 0.45, lo.y),
+                        vec2(lo.x, lo.y + 0.9),
+                        vec2(lo.x, hi.y),
+                        vec2(hi.x, hi.y),
+                        vec2(hi.x, lo.y + 0.9),
+                        vec2(hi.x + w * 0.45, lo.y),
+                    ],
+                    wood,
+                    0.1,
+                );
+                for dx in [-0.9, 0.0, 0.9] {
+                    let end = top + vec2(dx, 1.0 - 0.3 * f32::abs(dx));
+                    pen.stroke(&[top - vec2(0.0, 0.6), end], w * 0.5, wood);
+                }
+            }
+            ObstacleLook::Foliage => {
+                let color = tint(style::LEAVES[(hills::hash(salt, 1) * 2.0) as usize % 2]);
+                let balls = [
+                    (0.19, 0.36, 0.34),
+                    (0.81, 0.34, 0.33),
+                    (0.50, 0.38, 0.38),
+                    (0.32, 0.68, 0.33),
+                    (0.68, 0.67, 0.34),
+                ]
+                .map(|(x, y, r)| {
+                    // Le feuillage bruisse, sans quitter sa boîte.
+                    let k = t * 1.8 + x * 5.0 + i as f32;
+                    let sway = vec2(wind * 0.05 + 0.035 * k.sin(), 0.025 * (k * 1.3).cos());
+                    (lo + vec2(x * w, y * h) + sway * (0.5 + y), r * h)
+                });
+                pen.blob(&balls, color, 0.3);
+            }
+        }
+    }
+}
+
+/// Un vieux muret de pierres sèches, avec un peu de lierre en haut.
+fn stone_wall(pen: Pen, lo: Vec2, hi: Vec2, salt: i32, tint: impl Fn(Color) -> Color) {
+    let (w, h) = (hi.x - lo.x, hi.y - lo.y);
+    let rows = (h / 0.45).round().max(1.0) as i32;
+    let row_h = h / rows as f32;
+    // Un fond de la couleur du trait : les joints entre les pierres.
+    pen.shape(&style::round_rect(lo, hi, 0.1), pen.ink, 0.0);
+    let thin = pen.thin(0.5);
+    for j in 0..rows {
+        let y = lo.y + j as f32 * row_h;
+        // Deux pierres par rang, coupées à une place qui change.
+        let cut = lo.x + w * (0.3 + 0.4 * hills::hash(salt + j, 2));
+        for (x0, x1) in [(lo.x, cut), (cut, hi.x)] {
+            let k = 0.06 * hills::hash(salt + j * 7 + (x0 * 10.0) as i32, 3);
+            let color = tint(style::mix(style::STONE, INK, k));
+            let points = style::round_rect(vec2(x0, y), vec2(x1, y + row_h), 0.13);
+            thin.shape(&points, color, 0.07);
+        }
+    }
+    let ivy = [(0.75, -0.05, 0.26), (1.0, -0.3, 0.24), (0.98, -0.68, 0.19)]
+        .map(|(x, y, r)| (vec2(lo.x + x * w, hi.y + y), r));
+    pen.blob(&ivy, tint(style::LEAVES[0]), 0.1);
+}
+
+/// Ce que les mécaniques ajoutent à la carte : zones de roche, ballons.
 pub fn extras(world: &World, px: f32) {
+    let rock = style::shade(hills::tint(world, style::STONE));
     for &(x0, x1) in &world.rock_zones {
         for (a, b) in world.terrain.segments_between(x0, x1) {
             let (a, b) = (
@@ -252,50 +362,34 @@ pub fn extras(world: &World, px: f32) {
                 V::new(b.x.min(x1), world.terrain.height_at(b.x.min(x1))),
             );
             let (a, b) = (v(a), v(b));
-            // Une bande de roche grise sous la surface, bien visible de loin.
-            let depth = (0.8_f32).max(px * 7.0);
-            draw_triangle(a, b, vec2(b.x, b.y - depth), ROCK);
-            draw_triangle(a, vec2(b.x, b.y - depth), vec2(a.x, a.y - depth), ROCK);
-            draw_line(a.x, a.y, b.x, b.y, (LINE * 2.5).max(px * 3.0), INK);
+            // Une bande de roche sous la surface, bien visible de loin, qui
+            // s'amincit à ses deux bouts.
+            let depth = |x: f32| {
+                let edge = ((x - x0).min(x1 - x) / 1.5).clamp(0.0, 1.0);
+                (0.8_f32).max(px * 7.0) * edge.sqrt()
+            };
+            let low = |p: Vec2| vec2(p.x, p.y - depth(p.x));
+            draw_triangle(a, b, low(b), rock);
+            draw_triangle(a, low(b), low(a), rock);
+            draw_line(
+                a.x,
+                a.y,
+                b.x,
+                b.y,
+                (LINE * 2.5).max(px * 3.0),
+                style::OUTLINE,
+            );
         }
     }
-    for o in &world.obstacles {
-        let b = o.aabb;
-        let (w, h) = (b.max.x - b.min.x, b.max.y - b.min.y);
-        let fill = match o.look {
-            ObstacleLook::Rock | ObstacleLook::Wall | ObstacleLook::CubeWall => ROCK,
-            ObstacleLook::Trunk => WOOD,
-            ObstacleLook::Foliage => LEAVES,
-        };
-        draw_rectangle(b.min.x, b.min.y, w, h, fill);
-        draw_rectangle_lines(b.min.x, b.min.y, w, h, LINE.max(px * 1.5), INK);
-        if o.look == ObstacleLook::Wall {
-            // Joints de briques.
-            let mut y = b.min.y + 0.5;
-            while y < b.max.y {
-                draw_line(b.min.x, y, b.max.x, y, LINE * 0.5, INK);
-                y += 0.5;
-            }
-        }
-    }
+    let pen = Pen::world(px);
     for b in &world.balloons {
         let c = v(b.pos);
-        draw_line(
-            c.x,
-            c.y - b.radius,
-            c.x,
-            c.y - b.radius - 1.2,
-            LINE * 0.5,
-            QUIET,
-        );
-        draw_circle(c.x, c.y, b.radius, BALLOON);
-        draw_circle_lines(c.x, c.y, b.radius, LINE.max(px * 1.5), INK);
-        draw_circle(
-            c.x - b.radius * 0.3,
-            c.y + b.radius * 0.3,
-            b.radius * 0.2,
-            WHITE,
-        );
+        let foot = c - vec2(0.0, b.radius);
+        let string = (LINE * 0.5).max(px);
+        draw_line(foot.x, foot.y, foot.x, foot.y - 1.2, string, pen.ink);
+        pen.blob(&[(c, b.radius)], BALLOON, b.radius * 0.35);
+        let shine = c + vec2(-0.35, 0.35) * b.radius;
+        pen.dot(shine, b.radius * 0.18, WHITE);
     }
 }
 
@@ -336,17 +430,19 @@ pub fn trail(points: &[V], px: f32) {
     }
 }
 
-pub fn target(world: &World, debug: bool) {
+pub fn target(world: &World, debug: bool, px: f32) {
     let Some(t) = world.target else {
         return;
     };
     let b = t.aabb();
     let (w, h) = (b.max.x - b.min.x, b.max.y - b.min.y);
-    draw_rectangle(b.min.x, b.min.y, w, h, WHITE);
-    draw_rectangle_lines(b.min.x, b.min.y, w, h, LINE, INK);
+    let pen = Pen::world(px);
+    let board = style::round_rect(v(b.min), v(b.max), 0.18);
+    pen.shape(&board, style::SKIN, 0.09);
     let c = vec2(t.pos.x, t.pos.y + t.height * 0.65);
-    draw_circle(c.x, c.y, t.half_width * 0.8, ACCENT);
-    draw_circle(c.x, c.y, t.half_width * 0.4, WHITE);
+    pen.dot(c, t.half_width * 0.78, ACCENT);
+    pen.dot(c, t.half_width * 0.5, style::SKIN);
+    pen.dot(c, t.half_width * 0.24, ACCENT);
     if debug {
         draw_rectangle_lines(b.min.x, b.min.y, w, h, LINE * 0.5, GREEN);
     }
@@ -423,26 +519,39 @@ fn draw_arrow(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32) {
 /// Comme `draw_arrow`, avec les détails (pointe, empennage, épaisseurs)
 /// multipliés par `k` : sert à dessiner une flèche en grand, à l'écran.
 fn draw_arrow_scaled(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32, k: f32) {
-    let shaft = ARROW_SHAFT * k;
-    draw_line(tail.x, tail.y, tip.x, tip.y, shaft.max(px * 2.5), INK);
+    let shaft = (ARROW_SHAFT * k).max(px * 2.2);
+    let ink = style::mix(style::OUTLINE, INK, 0.45);
+    draw_line(tail.x, tail.y, tip.x, tip.y, shaft, ink);
     let dir = (tip - tail).normalize_or_zero();
     let side = vec2(-dir.y, dir.x);
-    let base = tip - dir * (0.28 * k);
-    draw_triangle(tip, base + side * (0.12 * k), base - side * (0.12 * k), INK);
-    // Empennage.
-    let f = tail + dir * (0.22 * k);
     let color = kind_color(kind);
-    let fletch = if kind == ArrowKind::Normal {
-        LINE * k
-    } else {
-        (LINE * 2.0 * k).max(px * 2.5)
+    // Empennage : deux chevrons, de la couleur du pouvoir.
+    let feather = (LINE * 1.2 * k).max(px * 2.0);
+    for back in [0.0, 0.17] {
+        let root = tail + dir * ((0.16 + back) * k);
+        for s in [1.0, -1.0] {
+            let end = root + (side * (0.15 * s) - dir * 0.16) * k;
+            draw_line(root.x, root.y, end.x, end.y, feather, color);
+        }
+    }
+    // Pointe : sombre, ou de la couleur du pouvoir, cernée de sombre.
+    let head = |grow: f32, c: Color| {
+        let front = tip + dir * grow * 1.6;
+        let base = tip - dir * (0.30 * k + grow);
+        let half = side * (0.13 * k + grow);
+        draw_triangle(front, base + half, base - half, c);
     };
-    for s in [1.0, -1.0] {
-        let end = f + side * (0.14 * s * k);
-        draw_line(tail.x, tail.y, end.x, end.y, fletch, color);
+    if kind == ArrowKind::Normal {
+        head(0.0, ink);
+    } else {
+        head((0.04 * k).max(px), ink);
+        head(0.0, color);
     }
     if kind == ArrowKind::Explosive {
-        draw_circle(base.x, base.y, (0.12 * k).max(px * 3.0), color);
+        let base = tip - dir * (0.28 * k);
+        let r = (0.12 * k).max(px * 3.0);
+        draw_circle(base.x, base.y, r + (0.03 * k).max(px), ink);
+        draw_circle(base.x, base.y, r, color);
     }
 }
 
@@ -665,40 +774,48 @@ fn dotted(a: Vec2, b: Vec2, color: Color) {
     }
 }
 
-/// Stickman avec son arc. `shot` = réglage en cours, pour bander l'arc ;
-/// sans réglage, l'arc est tenu au repos, tourné vers l'adversaire.
-/// `kind` : pouvoir de la flèche encochée.
-pub fn archer(archer: &Archer, cfg: &Config, shot: Option<Shot>, color: Color, px: f32) {
-    archer_with(archer, cfg, shot, ArrowKind::Normal, color, px);
+/// Ce qui change l'allure d'un archer, sans rien changer à la partie.
+#[derive(Clone, Copy)]
+pub struct Look {
+    pub color: Color,
+    pub character: Character,
+    /// Pouvoir de la flèche encochée.
+    pub kind: ArrowKind,
+    /// Vent dans l'écharpe, de -1 (vers la gauche) à 1 (vers la droite).
+    pub wind: f32,
 }
 
-pub fn archer_with(
-    archer: &Archer,
-    cfg: &Config,
-    shot: Option<Shot>,
-    kind: ArrowKind,
-    color: Color,
-    px: f32,
-) {
-    let feet = v(archer.pos);
-    // Repère de l'archer : debout le long de `up` (tourné sur une
-    // planète).
+impl Look {
+    pub fn new(color: Color, character: Character, world: &World) -> Self {
+        Self {
+            color,
+            character,
+            kind: ArrowKind::Normal,
+            wind: breeze(world),
+        }
+    }
+}
+
+/// Vent le plus fort du jeu (m/s²), celui de la case « Vent ».
+const FULL_WIND: f32 = 4.2;
+
+/// Vent de la carte pour le décor et les écharpes, de -1 à 1 : toujours un
+/// petit souffle sur les cartes à ciel ouvert, même sans vent dans la partie.
+pub fn breeze(world: &World) -> f32 {
+    let w = (world.wind / FULL_WIND).clamp(-1.0, 1.0);
+    if world.bodies.is_empty() && w.abs() < 0.25 {
+        return if w < 0.0 { -0.25 } else { 0.25 };
+    }
+    w
+}
+
+/// Archer avec son arc. `shot` = réglage en cours, pour bander l'arc ;
+/// sans réglage, l'arc est tenu au repos, tourné vers l'adversaire.
+pub fn archer(archer: &Archer, cfg: &Config, shot: Option<Shot>, look: Look, px: f32) {
+    let t = get_time() as f32;
+    // Repère de l'archer : debout le long de `up` (tourné sur une planète).
     let up = v(archer.up);
     let right = vec2(up.y, -up.x);
-    let h = cfg.archer_height;
-    let hip = feet + up * (h * 0.5);
-    let neck = feet + up * (h * 0.8);
-    let head = feet + up * (h * 0.9);
-    // Au moins 2 pixels d'épaisseur : la couleur du joueur reste visible de loin.
-    let line = LINE.max(px * 2.0);
-
-    // Jambes, corps, tête.
-    let (foot_a, foot_b) = (feet - right * 0.2, feet + right * 0.2);
-    draw_line(hip.x, hip.y, foot_a.x, foot_a.y, line, color);
-    draw_line(hip.x, hip.y, foot_b.x, foot_b.y, line, color);
-    draw_line(hip.x, hip.y, neck.x, neck.y, line, color);
-    draw_circle_lines(head.x, head.y, h * 0.09, line, color);
-
     let frame = up.y.atan2(up.x) - std::f32::consts::FRAC_PI_2;
     let rest = frame
         + match archer.side {
@@ -707,99 +824,52 @@ pub fn archer_with(
         };
     let (angle, power) = shot.map_or((rest, 0.0), |s| (s.angle, s.power));
     let pose = archer.bow_pose(angle, power, cfg);
-    let (dir, shoulder, grip, bend) = (v(pose.dir), v(pose.shoulder), v(pose.grip), pose.bend);
+    let (dir, grip, nock, bend) = (v(pose.dir), v(pose.grip), v(pose.nock), pose.bend);
     let side = vec2(-dir.y, dir.x);
+    // Il regarde du côté où il vise.
+    let front = if dir.dot(right) < 0.0 { -right } else { right };
+
+    let ghost = look.color == GHOST;
+    let me = Figure {
+        feet: v(archer.pos),
+        up,
+        front,
+        height: cfg.archer_height,
+        color: look.color,
+        character: look.character,
+        ghost,
+    };
+    let pen = me.pen(Pen::world(px));
+    let (arm, skin) = (me.limb_width() * 0.9, me.skin());
+    let shoulder = me.shoulder();
+
+    me.scarf(pen, look.wind, t + archer.pos.x);
+    me.legs(pen, 0.12);
+    // Le bras arrière tire la corde, coude vers le bas.
+    let elbow = nock - dir * 0.16 - up * 0.2;
+    pen.limb(&[shoulder, elbow, nock], arm, skin);
+    // Flèche encochée pendant la visée ; elle passe derrière la tête, pour
+    // que le visage reste lisible.
+    if shot.is_some() {
+        draw_arrow(nock, v(pose.tip), look.kind, px);
+    }
+    me.tunic(pen);
+    me.head(pen);
 
     // Arc : la courbure augmente avec la puissance, la corde recule.
     let half = 0.55;
-    let mut prev = None;
-    for i in 0..=12 {
-        let t = i as f32 / 6.0 - 1.0;
-        let p = grip + side * (half * t) - dir * (bend * t * t);
-        if let Some(q) = prev {
-            let q: Vec2 = q;
-            draw_line(q.x, q.y, p.x, p.y, line * 1.3, color);
-        }
-        prev = Some(p);
+    let bow: Vec<Vec2> = (0..=12)
+        .map(|i| i as f32 / 6.0 - 1.0)
+        .map(|k| grip + side * (half * k) - dir * (bend * k * k))
+        .collect();
+    let string = (LINE * 0.4).max(px);
+    for tip in [bow[0], bow[12]] {
+        draw_line(tip.x, tip.y, nock.x, nock.y, string, pen.ink);
     }
-    let tip_a = grip + side * half - dir * bend;
-    let tip_b = grip - side * half - dir * bend;
-    let nock = v(pose.nock);
-    draw_line(tip_a.x, tip_a.y, nock.x, nock.y, LINE * 0.4, QUIET);
-    draw_line(tip_b.x, tip_b.y, nock.x, nock.y, LINE * 0.4, QUIET);
-
-    // Bras : l'un tient l'arc, l'autre tire la corde.
-    draw_line(shoulder.x, shoulder.y, grip.x, grip.y, line, color);
-    draw_line(shoulder.x, shoulder.y, nock.x, nock.y, line, color);
-
-    // Flèche encochée pendant la visée.
-    if shot.is_some() {
-        draw_arrow(nock, v(pose.tip), kind, px);
-    }
-}
-
-/// Couvre-chef du personnage, sur la tête d'un archer dessiné par [`archer`].
-pub fn archer_hat(archer: &Archer, cfg: &Config, character: Character, px: f32) {
-    let up = v(archer.up);
-    let h = cfg.archer_height;
-    let head = v(archer.pos) + up * (h * 0.9);
-    let right = vec2(up.y, -up.x);
-    let front = match archer.side {
-        Side::Left => right,
-        Side::Right => -right,
-    };
-    hat(character, head, up, front, h * 0.09, LINE.max(px * 2.0));
-}
-
-/// Couvre-chef d'un personnage sur une tête de centre `head` et de rayon
-/// `r`, debout le long de `up` et tourné vers `front` (la plume et la
-/// pointe partent derrière). Marche dans le monde (y vers le haut) comme à
-/// l'écran (`up` = (0, -1)).
-pub fn hat(character: Character, head: Vec2, up: Vec2, front: Vec2, r: f32, line: f32) {
-    let at = |u: f32, f: f32| head + up * (r * u) + front * (r * f);
-    let tri = |a: Vec2, b: Vec2, c: Vec2, color: Color| draw_triangle(a, b, c, color);
-    match character {
-        Character::Archer => {}
-        Character::Ranger => {
-            // Chapeau pointu vert, pointe vers l'arrière, plume rouge.
-            tri(at(0.4, -1.3), at(0.4, 1.3), at(1.9, -1.6), RANGER);
-            draw_line(
-                at(0.4, -1.5).x,
-                at(0.4, -1.5).y,
-                at(0.4, 1.5).x,
-                at(0.4, 1.5).y,
-                line,
-                RANGER,
-            );
-            let (a, b) = (at(0.8, -0.2), at(2.3, -0.9));
-            draw_line(a.x, a.y, b.x, b.y, line, ACCENT);
-        }
-        Character::Knight => {
-            // Casque gris fermé, fente noire devant.
-            let c = at(0.1, 0.0);
-            draw_circle(c.x, c.y, r * 1.25, STEEL);
-            let (a, b) = (at(0.15, 0.1), at(0.15, 1.2));
-            draw_line(a.x, a.y, b.x, b.y, line, INK);
-            let (a, b) = (at(1.2, 0.0), at(2.0, -0.6));
-            draw_line(a.x, a.y, b.x, b.y, line * 1.6, ACCENT);
-        }
-        Character::Viking => {
-            // Calotte grise et deux cornes claires.
-            tri(at(0.3, -1.2), at(0.3, 1.2), at(1.3, 0.0), STEEL);
-            draw_circle(at(0.5, 0.0).x, at(0.5, 0.0).y, r * 0.75, STEEL);
-            for f in [-1.0, 1.0] {
-                tri(at(0.5, 0.8 * f), at(0.9, 0.8 * f), at(1.9, 1.7 * f), HORN);
-            }
-        }
-        Character::Wizard => {
-            // Grand chapeau pointu violet à large bord.
-            tri(at(0.45, -1.1), at(0.45, 1.1), at(3.3, -0.5), WIZARD);
-            let (a, b) = (at(0.45, -1.8), at(0.45, 1.8));
-            draw_line(a.x, a.y, b.x, b.y, line * 1.5, WIZARD);
-            let s = at(1.6, 0.05);
-            draw_circle(s.x, s.y, r * 0.22, BALLOON);
-        }
-    }
+    let wood = if ghost { look.color } else { style::WOOD };
+    pen.limb(&bow, 0.06, wood);
+    // Le bras avant tient l'arc.
+    pen.limb(&[shoulder, grip], arm, skin);
 }
 
 /// Points de vie : une pastille par PV au-dessus de la tête.

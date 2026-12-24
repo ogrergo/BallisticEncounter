@@ -1,0 +1,190 @@
+//! Un petit dessin par type de carte, pour le panneau de carte du salon.
+
+use super::paint::{Paint, TEXT};
+use super::shapes::{curve, ellipse, leaf, tree, CREAM, HONEY, WALL};
+use crate::style::{mix, rgb, round_rect, Pen, LEAVES, STONE, WOOD};
+use ballistic_core::MapKind;
+use macroquad::prelude::*;
+
+const SKY: Color = rgb(0xcfe3df);
+const SUN: Color = rgb(0xfff4d2);
+const GROUND: Color = rgb(0xb2c088);
+const FAR: Color = rgb(0xb7ccb5);
+const ROCK: Color = rgb(0xb4b9c4);
+const RED: Color = rgb(0xe07a6c);
+const BLUE: Color = rgb(0x5b8fd0);
+
+/// Le fond de ciel d'une carte.
+pub fn sky(map: MapKind) -> Color {
+    match map {
+        MapKind::Planets => rgb(0x8f9fc0),
+        MapKind::Cave => rgb(0x8d8493),
+        MapKind::Cube => rgb(0xe4ecdd),
+        _ => SKY,
+    }
+}
+
+/// Dessine `map` dans `r`, sur un repère de 100 de large, y vers le haut.
+pub fn draw(paint: &Paint, map: MapKind, r: Rect, t: f32) {
+    let k = r.w / 100.0;
+    let h = r.h / k;
+    let at = |x: f32, y: f32| vec2(r.x + x * k, r.bottom() - y * k);
+    let pen = Pen::screen(1.5);
+    let frame = round_rect(r.point(), r.point() + r.size(), 10.0);
+    pen.shape(&frame, sky(map), 0.0);
+    paint.clip(Some(r));
+    let depth = 2.5 * k;
+    let shape = |points: &[(f32, f32)], color: Color| {
+        let p: Vec<Vec2> = points.iter().map(|&(x, y)| at(x, y)).collect();
+        pen.shape(&curve(&p, true), color, depth);
+    };
+    // Une bande de sol ondulée, avec son trait.
+    let land = |base: f32, amp: f32, freq: f32, phase: f32, color: Color, line: bool| {
+        let y = |x: f32| base + amp * (x * freq + phase).sin();
+        for i in 0..25 {
+            let (x0, x1) = (i as f32 * 4.0, (i + 1) as f32 * 4.0);
+            let (a, b) = (at(x0, y(x0)), at(x1, y(x1)));
+            draw_triangle(a, b, at(x1, -2.0), color);
+            draw_triangle(a, at(x1, -2.0), at(x0, -2.0), color);
+            if line {
+                draw_line(a.x, a.y, b.x, b.y, 2.2, pen.ink);
+                pen.dot(b, 1.1, pen.ink);
+            }
+        }
+    };
+    let ball = |x: f32, y: f32, q: f32, color: Color| pen.blob(&[(at(x, y), q * k)], color, depth);
+    match map {
+        MapKind::Hills => {
+            pen.dot(at(76.0, h - 15.0), 8.0 * k, SUN);
+            land(30.0, 6.0, 0.06, 1.0, FAR, false);
+            let foot = at(30.0, 18.0);
+            tree(foot.x, foot.y, k * 3.3, leaf(0), 0.4, t);
+            land(18.0, 5.0, 0.07, 0.0, GROUND, true);
+        }
+        MapKind::Mountain => {
+            land(22.0, 5.0, 0.07, 2.0, rgb(0xc9d9d2), false);
+            shape(
+                &[
+                    (-8.0, -5.0),
+                    (14.0, 24.0),
+                    (28.0, 38.0),
+                    (44.0, 20.0),
+                    (60.0, -5.0),
+                ],
+                ROCK,
+            );
+            shape(
+                &[
+                    (22.0, -5.0),
+                    (46.0, 34.0),
+                    (62.0, 58.0),
+                    (78.0, 34.0),
+                    (108.0, -5.0),
+                ],
+                ROCK,
+            );
+            let snow = [
+                (50.0, 41.0),
+                (62.0, 58.0),
+                (73.0, 42.0),
+                (67.0, 38.0),
+                (61.0, 44.0),
+                (56.0, 37.0),
+            ];
+            shape(&snow, CREAM);
+        }
+        MapKind::Cube => {
+            let half = (h * 0.39).min(30.0);
+            let c = at(50.0, h / 2.0);
+            for (grow, color) in [(5.0, STONE), (-3.0, WALL)] {
+                let d = Vec2::splat((half + grow) * k);
+                pen.shape(&round_rect(c - d, c + d, 5.0 * k), color, 0.0);
+            }
+        }
+        MapKind::Planets => {
+            ball(34.0, h * 0.42, 17.0, LEAVES[1]);
+            ball(72.0, h * 0.68, 10.0, RED);
+            ball(80.0, h * 0.24, 6.5, HONEY);
+        }
+        MapKind::Islands => {
+            for (x, y, z) in [
+                (25.0, h * 0.52, 1.0),
+                (72.0, h * 0.72, 0.85),
+                (66.0, h * 0.27, 1.05),
+            ] {
+                shape(
+                    &[
+                        (x - 17.0 * z, y),
+                        (x - 9.0 * z, y - 10.0 * z),
+                        (x, y - 15.0 * z),
+                        (x + 10.0 * z, y - 9.0 * z),
+                        (x + 17.0 * z, y),
+                    ],
+                    WOOD,
+                );
+                let top = ellipse(at(x, y + z), vec2(19.0, 5.0) * z * k, 0.0);
+                pen.shape(&top, GROUND, depth * 0.6);
+            }
+        }
+        MapKind::Loop => {
+            let arc = [
+                (88.0, 30.0),
+                (84.0, h * 0.8),
+                (50.0, h * 0.9),
+                (17.0, h * 0.8),
+                (13.0, 33.0),
+            ];
+            let arc: Vec<Vec2> = arc.iter().map(|&(x, y)| at(x, y)).collect();
+            pen.limb(&curve(&arc, false), 2.4 * k, BLUE);
+            pen.shape(&[at(5.0, 35.0), at(21.0, 35.0), at(13.0, 24.0)], BLUE, 0.0);
+            land(18.0, 3.0, 0.09, 1.0, GROUND, true);
+        }
+        MapKind::Cave => {
+            land(13.0, 3.0, 0.12, 1.0, STONE, true);
+            // Le plafond : une bande de roche et ses stalactites.
+            for (x, len) in [(17.0, 32.0), (50.0, 26.0), (81.0, 36.0)] {
+                pen.shape(
+                    &[
+                        at(x - 9.0, h - 6.0),
+                        at(x + 9.0, h - 6.0),
+                        at(x + 1.0, h - len),
+                    ],
+                    STONE,
+                    depth,
+                );
+            }
+            pen.shape(
+                &[
+                    at(-4.0, h + 8.0),
+                    at(104.0, h + 8.0),
+                    at(104.0, h - 10.0),
+                    at(-4.0, h - 11.0),
+                ],
+                STONE,
+                0.0,
+            );
+        }
+        MapKind::Random => dice(at(50.0, h / 2.0), 21.0 * k, RED),
+    }
+    paint.clip(None);
+    // Le trait du cadre par-dessus ce qui déborde.
+    let mut edge = frame;
+    edge.push(edge[0]);
+    pen.stroke(&edge, 2.6, mix(pen.ink, TEXT, 0.2));
+}
+
+/// Un dé, de demi-côté `half`.
+pub fn dice(c: Vec2, half: f32, dots: Color) {
+    let pen = Pen::screen((half * 0.12).clamp(1.6, 2.4));
+    let d = Vec2::splat(half);
+    pen.shape(&round_rect(c - d, c + d, half * 0.45), CREAM, half * 0.22);
+    for (x, y) in [
+        (-1.0, -1.0),
+        (1.0, -1.0),
+        (0.0, 0.0),
+        (-1.0, 1.0),
+        (1.0, 1.0),
+    ] {
+        pen.dot(c + vec2(x, y) * half * 0.5, half * 0.17, dots);
+    }
+}

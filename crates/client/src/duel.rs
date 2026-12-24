@@ -7,6 +7,7 @@
 
 use crate::aim::Aim;
 use crate::flight::Flight;
+use crate::hills;
 use crate::i18n::{tr, tr_fr};
 use crate::mobile;
 use crate::net::{Net, NetState};
@@ -365,6 +366,7 @@ impl Duel {
     }
 
     pub fn update(&mut self, frame_dt: f32) -> Outcome {
+        self.flight.animate(frame_dt);
         // Échap (ou le bouton « Menu » au doigt) ; Échap pendant un glisser
         // annule seulement la visée.
         let back = is_key_pressed(KeyCode::Escape) || (self.shows_back() && mobile::back_pressed());
@@ -918,9 +920,10 @@ impl Duel {
             return self.draw_victory(age);
         }
         let world = &self.flight.world;
+        hills::background(world, self.view);
         set_camera(&self.view.camera());
-        let px = self.view.width / screen_width().max(1.0);
-        render::ground(world, px);
+        let px = self.view.px();
+        render::ground(world, self.view);
         render::extras(world, px);
         if matches!(self.phase, Phase::Intro { .. } | Phase::Balloons { .. }) {
             render::balloon_halos(world, px);
@@ -971,10 +974,12 @@ impl Duel {
                 .unwrap_or(ArrowKind::Normal);
             let mut archer = *archer;
             archer.pos += self.slide_offset(i);
-            render::archer_with(&archer, &self.cfg, shot, kind, color, px);
-            if let Some(&c) = self.characters.get(i) {
-                render::archer_hat(&archer, &self.cfg, c, px);
-            }
+            let character = self.characters.get(i).copied().unwrap_or_default();
+            let look = render::Look {
+                kind,
+                ..render::Look::new(color, character, world)
+            };
+            render::archer(&archer, &self.cfg, shot, look, px);
             // Un PV perdu disparaît au moment du coup, sans attendre la fin du tour.
             archer.hp = self.flight.displayed_hp(i);
             render::hp_pips(&archer, &self.cfg, px);

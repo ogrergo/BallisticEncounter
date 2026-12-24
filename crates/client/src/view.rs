@@ -58,6 +58,17 @@ impl View {
         self.width += (goal.width - self.width) * k;
     }
 
+    /// Taille d'un pixel (m), pour garder des traits lisibles de loin.
+    pub fn px(&self) -> f32 {
+        self.width / screen_width().max(1.0)
+    }
+
+    /// Abscisses des bords gauche et droit de l'écran (m).
+    pub fn span(&self) -> (f32, f32) {
+        let half = self.width / 2.0;
+        (self.center.x - half, self.center.x + half)
+    }
+
     pub fn camera(&self) -> Camera2D {
         let height = self.width / aspect();
         Camera2D {

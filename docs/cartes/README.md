@@ -1,11 +1,12 @@
 # Identité visuelle des cartes
 
 Un fichier d'idées par carte, pour designer chaque carte avant de
-l'implémenter. Rien ici n'est encore codé : ce sont des fichiers de travail.
+l'implémenter. Ce sont des fichiers de travail : seul le décor de Collines et
+le style commun (archers, flèches, obstacles) sont codés.
 
 | Carte | Fichier | Parallaxe | Statut du design |
 | --- | --- | --- | --- |
-| Collines | [collines.md](collines.md) | Oui | 💡 En réflexion |
+| Collines | [collines.md](collines.md) | Oui | 🔨 En cours |
 | Montagne | [montagne.md](montagne.md) | Oui | 💡 En réflexion |
 | Grotte | [grotte.md](grotte.md) | À décider | 💡 En réflexion |
 | Cube | [cube.md](cube.md) | Non (probablement) | 💡 En réflexion |
@@ -33,8 +34,25 @@ Statuts du design d'une carte : 💡 En réflexion → ✏️ Design validé →
     (multijoueur) et passer par l'IA (elle doit savoir en tenir compte).
 - Quand le design d'une carte est validé (✏️), on en fait une PR
   d'implémentation dédiée, et l'idée passe dans `docs/features.md`.
+- Les obstacles et les terrains qui rebondissent sont des caractéristiques de
+  chaque carte, pas des options du salon (Louis, 2026-12-24).
 - Une idée qui sert à plusieurs cartes va dans « Briques communes » ci-dessous,
   et chaque carte y renvoie au lieu de la recopier.
+
+## Style commun : Carnet rond
+
+👍 Choisi par Louis le 2026-12-24 pour tout le jeu et toutes les cartes.
+
+- Des formes rondes, avec un seul trait de contour et une seule ombre nette par
+  forme. Peu de détails.
+- Les archers sont les mêmes sur toutes les cartes : tête ronde, tunique,
+  capuche, membres épais, écharpe au vent. Ils sont dessinés comme le décor.
+- D'une carte à l'autre, seuls changent les couleurs, le décor et la lumière.
+- Modèle à suivre : la maquette de Collines,
+  https://claude.ai/artifact/CxrrWakSsj2pocyGHdHELQ
+- Dans le code : `crates/client/src/style.rs` (contour, ombre, archer). Le
+  décor de Collines est dans `crates/client/src/hills.rs`.
+- Les six styles comparés : https://claude.ai/artifact/93fkJuh3wF4yCnydzVzxvD
 
 ## Briques communes
 
@@ -62,17 +80,30 @@ Ce qu'on devra construire une fois pour toutes les cartes.
 - Brouillard léger, nuages, poussière, neige qui tombe… Indique la hauteur ou
   la distance sans gêner la lecture des trajectoires.
 
-### Petits animaux [cosmétique d'abord]
+### Petits animaux [jeu]
 - Oiseaux, lapins, chauves-souris… qui ont peur des flèches (s'enfuient quand
-  une flèche passe ou se plante près d'eux), sont poussés par les souffles,
-  peuvent être touchés.
-- À décider : un animal touché a-t-il un effet de jeu (bloque la flèche, la
-  dévie) ? Si oui, il devient [jeu] et doit être dans le core.
+  une flèche passe ou se plante près d'eux) et sont poussés par les souffles.
+- 👍 Un animal touché meurt : la flèche se plante dedans et ils tombent
+  ensemble (Louis, 2026-12-24).
+- Conséquence : l'animal arrête la flèche, donc il change la partie. Sa
+  position doit être calculée dans `crates/core`, à l'identique chez tous les
+  joueurs, et l'IA doit en tenir compte.
 
 ### Matrice des interactions
-À remplir carte par carte : comment chaque flèche agit sur chaque élément du
-décor. Flèches actuelles : normale, explosive (feu puis souffle),
-téléportation, rebondissante, shotgun, trou noir.
+Ce que chaque flèche fait au décor. 👍 = choix de Louis, 💡 = proposition de
+Claude. Une carte ne remplit sa propre matrice que pour ce qui lui est propre.
+
+| Flèche | Herbe et fleurs | Arbres | Lapins et oiseaux | Nuages et brume | Passe dans le feu |
+| --- | --- | --- | --- | --- | --- |
+| Normale | 👍 Se plante et vibre un peu ; les brins autour se couchent puis se relèvent. | 💡 Se plante dans le tronc : l’arbre frémit et perd quelques feuilles. | 👍 Se plante dedans, l’animal meurt et tombe avec la flèche. | 💡 Ouvre un sillage qui se referme doucement. | 💡 S’enflamme et allume l’herbe là où elle tombe. |
+| Explosive | 👍 Met le feu, qui se propage de touffe en touffe. | 👍 L’arbre brûle ; il reste un tronc carbonisé, presque immobile. | 💡 Le feu les grille, le souffle fait voler les autres en tournoyant. | 💡 Perce un trou rond dans le nuage. | 💡 Son souffle éteint les flammes proches et envoie des braises plus loin. |
+| Téléportation | 💡 L’herbe s’aplatit en cercle au départ et à l’arrivée de l’archer. | 💡 Des feuilles partent avec l’archer et retombent là où il arrive. | 💡 Un lapin près du point d’arrivée se retrouve à l’ancienne place de l’archer. | 💡 L’archer arrive avec un petit nuage autour de lui. | 💡 L’archer arrive avec le foulard qui fume. |
+| Rebondissante | 💡 À chaque rebond, une vague part dans l’herbe, comme sur un trampoline. | 💡 Le tronc plie comme un ressort et la renvoie ; pluie de feuilles. | 💡 Assomme l’animal, rebondit dessus et peut en toucher un autre. | 💡 Les boules du nuage tremblent comme de la gelée. | 💡 Sème une étincelle à chaque rebond : plusieurs petits feux. |
+| Shotgun | 💡 Fauche une bande d’herbe, les brins volent. | 💡 Casse de petites branches et fait tomber beaucoup de feuilles. | 💡 Tous les oiseaux s’envolent d’un coup ; peut en toucher plusieurs. | 💡 Cinq sillages en éventail. | 💡 Cinq flèches enflammées, donc cinq départs de feu. |
+| Trou noir | 💡 L’herbe se couche vers lui, les fleurs s’arrachent et tournent autour. | 💡 Les branches se tendent vers lui, les feuilles partent en spirale. | 💡 Les lapins glissent vers lui, les oiseaux battent des ailes à contresens, puis sont avalés. | 💡 Étire les nuages en spirale. | 💡 Aspire les flammes : c’est la flèche qui éteint le feu. |
+
+À trancher : la flèche qui prend feu en traversant des flammes, ou qui
+rebondit sur un animal, reste-t-elle [cosmétique] ou devient-elle [jeu] ?
 
 ## Idées en vrac (toutes cartes)
 - 
