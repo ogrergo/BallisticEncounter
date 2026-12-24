@@ -50,12 +50,23 @@ Voir le tableau commun dans [README.md](README.md#matrice-des-interactions).
 - Combien de temps l'herbe reste brûlée : toute la manche (choix de la maquette), ou elle repousse ?
 - L'arbre est un obstacle [jeu] : avec un squelette de branches, les flèches se plantent-elles seulement dans le tronc (choix de la maquette), ou aussi dans les branches et le feuillage comme aujourd'hui ? Un arbre brûlé laisse-t-il passer les flèches là où était le feuillage ?
 
-## Idées en vrac
-Ce qui manque pour une ambiance complète (propositions Claude, dans l'ordre conseillé) :
-- 💡 Le son : vent, feuilles, oiseaux qui se taisent, feu, « toc » de la flèche.
-- 💡 Rochers et murs dans le même style : mousse, muret de pierres, lierre.
-- 💡 Une lumière différente à chaque manche : matin brumeux, plein jour, fin d'après-midi, petite pluie.
-- 💡 Un moulin au loin qui tourne selon le vent, une mare, des papillons, des abeilles, des terriers, l'ombre des nuages.
+## Obstacles [jeu]
+Les obstacles sont une caractéristique de la carte, plus une option du salon (Louis, 2026-12-24).
+- 👍 Rochers ronds (Louis), avec de la mousse. Les flèches ricochent dessus, comme aujourd'hui.
+- 👍 Vieux muret de pierre avec du lierre, qui se casse quand une flèche assez forte tape dessus (Louis). Dans la maquette : au-dessus de 15,5 m/s, ou avec le souffle d'une explosion ; les pierres sans appui tombent aussi. Une flèche plus lente ricoche.
+- 👍 Petite maison qui brûle quand une flèche en feu la touche (Louis). Dans la maquette : le chaume brûle bande par bande, il reste les murs noircis et la charpente.
+- 👍 Torches qui allument les flèches qui passent à travers la flamme (Louis). 💡 Toute flamme fait pareil : herbe, arbre ou toit en feu (proposition Claude).
+- 👍 Petite mare qui fait plouf et annule la flèche rebondissante (Louis). 💡 Elle éteint aussi les flèches en feu, explosive comprise (proposition Claude).
+
+## Détails d'ambiance [cosmétique]
+- 👍 Moulin au loin, dont les ailes suivent le vent (Louis).
+- 👍 Papillons et abeilles (Louis).
+- 👍 Terriers où les lapins se cachent (Louis). Un lapin caché ne peut pas être touché, donc c'est aussi [jeu].
+- 👍 Ombre des nuages qui glisse sur les collines (Louis).
+- 👍 Lumière qui change à chaque manche (Louis). Maquette : plein jour, fin d'après-midi, petite pluie, matin brumeux.
+
+## Sons
+Grille des sons possibles, à écouter et à cocher : https://claude.ai/artifact/JUDz7MjNggFgGsRwCc78Yf (sélection à valider par Louis, qui ne veut pas de cacophonie).
 
 ## Captures et références
 - 

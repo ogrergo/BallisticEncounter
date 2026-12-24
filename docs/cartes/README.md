@@ -33,6 +33,8 @@ Statuts du design d'une carte : 💡 En réflexion → ✏️ Design validé →
     (multijoueur) et passer par l'IA (elle doit savoir en tenir compte).
 - Quand le design d'une carte est validé (✏️), on en fait une PR
   d'implémentation dédiée, et l'idée passe dans `docs/features.md`.
+- Les obstacles et les terrains qui rebondissent sont des caractéristiques de
+  chaque carte, pas des options du salon (Louis, 2026-12-24).
 - Une idée qui sert à plusieurs cartes va dans « Briques communes » ci-dessous,
   et chaque carte y renvoie au lieu de la recopier.
 
