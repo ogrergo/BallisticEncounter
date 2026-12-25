@@ -10,6 +10,9 @@ use ballistic_core::{Animal, AnimalKind, AnimalState, Vec2 as V, World};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
 
+const EARTH: Color = rgb(0xc7ab85);
+const HOLE: Color = rgb(0x6b5c4c);
+
 const FUR: [Color; 3] = [rgb(0xf7ecd9), rgb(0xd8c0a3), rgb(0xfffaf0)];
 const PLUMAGE: [Color; 3] = [rgb(0xe39a7f), rgb(0x8fb0d2), rgb(0xefc777)];
 const TAIL: Color = rgb(0xfffdf6);
@@ -29,25 +32,44 @@ pub struct Shown {
     pub facing: f32,
     /// Vitesse verticale (m/s), pour l'incliner.
     pub climb: f32,
+    /// Un oiseau posé a les ailes repliées (0 = en vol, 1 = posé).
+    pub perched: f32,
+    /// Un lapin rentré dans son terrier (0 = dehors, 1 = dedans).
+    pub hidden: f32,
+    /// Un lapin qui court se cacher.
+    pub running: bool,
     /// Depuis combien de temps il est mort (s), infini si c'est vieux.
     pub dead_for: f32,
 }
 
 impl Shown {
-    /// L'animal `a`, `part` pas après le pas `tick`.
-    pub fn new(a: &Animal, tick: u64, part: f32, dead_for: f32) -> Self {
-        let bird = a.kind == AnimalKind::Bird && a.is_alive();
-        let heading = a.heading(tick, part);
-        Self {
-            at: a.center(tick, part),
-            facing: if bird {
-                (heading.x / 0.045).clamp(-1.0, 1.0)
-            } else {
-                a.facing
-            },
-            climb: if bird { heading.y * 60.0 } else { a.vel.y },
-            dead_for,
+    /// L'animal `a`, `part` pas après le pas `tick`, montré à `drift` de sa
+    /// vraie place et ramené vers elle à la vitesse `slide` (m par pas).
+    pub fn new(a: &Animal, tick: u64, part: f32, drift: V, slide: V) -> Self {
+        let at = a.center(tick, part) + drift;
+        let mut shown = Self {
+            at,
+            facing: a.facing,
+            climb: a.vel.y,
+            perched: 0.0,
+            hidden: 0.0,
+            running: false,
+            dead_for: f32::INFINITY,
+        };
+        if a.is_hidden() && slide.x != 0.0 {
+            shown.facing = slide.x.signum();
         }
+        if a.kind == AnimalKind::Bird && a.is_alive() {
+            let heading = a.heading(tick, part) + slide;
+            let near = |p: V| (1.0 - (at - p).length() / 0.6).max(0.0);
+            let near = a.branch().map_or(0.0, near);
+            let flying = (heading.x / 0.045).clamp(-1.0, 1.0);
+            shown.facing = flying + (a.facing - flying) * near;
+            shown.climb = heading.y * 60.0;
+            // Il ouvre les ailes dès qu'il s'envole.
+            shown.perched = if a.perched_at().is_some() { near } else { 0.0 };
+        }
+        shown
     }
 }
 
@@ -56,8 +78,59 @@ pub fn resting(world: &World) -> Vec<Shown> {
     let clock = get_time() as f32 * 60.0;
     let tick = world.tick + clock as u64;
     let part = clock.fract();
-    let shown = |a| Shown::new(a, tick, part, f32::INFINITY);
+    let shown = |a| Shown::new(a, tick, part, V::ZERO, V::ZERO);
     world.animals.iter().map(shown).collect()
+}
+
+/// Place et sens d'un terrier dans le monde : il suit la pente.
+fn burrow_pose(world: &World, foot: V) -> Pose {
+    let ground = |x: f32| world.terrain.height_at(x);
+    let slope = (ground(foot.x + 0.8) - ground(foot.x - 0.8)) / 1.6;
+    Pose::new(vec2(foot.x, foot.y), 1.0, 1.0, slope.atan())
+}
+
+/// Les terriers : une petite butte de terre et son trou. À dessiner après le
+/// sol, avant les flèches.
+pub fn burrows(world: &World, px: f32) {
+    let pen = Pen::world(px);
+    let earth = hills::tint(world, EARTH);
+    for &foot in &world.burrows {
+        let pose = burrow_pose(world, foot);
+        let mound: Vec<Vec2> = (0..=16)
+            .map(|i| i as f32 / 16.0 * PI)
+            .map(|a| pose.at(1.05 * a.cos(), 0.68 * a.sin().max(0.0).powf(0.8) - 0.08))
+            .collect();
+        pen.shape(&mound, earth, 0.12);
+        let hole: Vec<Vec2> = (0..20)
+            .map(|i| i as f32 / 20.0 * TAU)
+            .map(|a| pose.at(0.42 * a.cos(), 0.27 + 0.24 * a.sin()))
+            .collect();
+        pen.fill(&hole, hills::tint(world, HOLE));
+    }
+}
+
+/// Un lapin caché pointe le bout du nez de temps en temps, quand rien ne
+/// vole. `t` : temps propre à ce lapin (s).
+fn peek(world: &World, s: &Shown, fur: Color, px: f32, t: f32) {
+    let out = ((t * 0.6).sin() * 2.5 - 0.8).clamp(0.0, 1.0);
+    if out <= 0.0 || !world.is_idle() {
+        return;
+    }
+    let foot = V::new(s.at.x, world.terrain.height_at(s.at.x));
+    let pose = burrow_pose(world, foot);
+    let pen = Pen::world(px).thin(0.8);
+    let fur = hills::tint(world, fur);
+    let y = 0.1 + 0.17 * out;
+    for side in [-0.09, 0.09] {
+        let lean = side * (1.2 + 0.5 * (t * 1.7).sin());
+        let ear = [pose.at(side, y + 0.1), pose.at(side + lean, y + 0.42 * out)];
+        pen.limb(&ear, 0.12 * out, fur);
+    }
+    pen.blob(&[(pose.at(0.0, y), 0.19 * out)], fur, 0.05);
+    for side in [-0.08, 0.08] {
+        let r = (0.032 * out).max(px * 0.6);
+        pen.dot(pose.at(side, y + 0.04), r, pen.ink);
+    }
 }
 
 /// À dessiner après les flèches, et avant celles plantées dans un animal.
@@ -66,6 +139,7 @@ pub fn draw(world: &World, shown: &[Shown], px: f32) {
     for (i, (a, s)) in world.animals.iter().zip(shown).enumerate() {
         let own = i as f32 * 2.7;
         match a.kind {
+            AnimalKind::Rabbit if s.hidden >= 1.0 => peek(world, s, FUR[i % 3], px, t + own),
             AnimalKind::Rabbit => rabbit(world, a, s, FUR[i % 3], px, t + own),
             AnimalKind::Bird => bird(world, a, s, PLUMAGE[i % 3], px, t + own),
         }
@@ -122,8 +196,8 @@ fn eye(pen: Pen, pose: &Pose, x: f32, y: f32, r: f32, dead: bool) {
 /// `t` : temps propre à ce lapin (s).
 fn rabbit(world: &World, a: &Animal, s: &Shown, fur: Color, px: f32, t: f32) {
     let dead = !a.is_alive();
-    let air = !dead && a.vel != V::ZERO;
-    let scared = !dead && a.fear > 0;
+    let air = !dead && (a.vel != V::ZERO || s.running);
+    let scared = !dead && (a.fear > 0 || a.is_hidden());
     let pen = Pen::world(px).thin(0.9);
     let ground = |x: f32| world.terrain.height_at(x);
     let tilt = if dead {
@@ -135,10 +209,12 @@ fn rabbit(world: &World, a: &Animal, s: &Shown, fur: Color, px: f32, t: f32) {
         let slope = ground(s.at.x + 0.4) - ground(s.at.x - 0.4);
         (slope / 0.8).atan() * s.facing.signum()
     };
-    let pose = Pose::new(vec2(s.at.x, s.at.y), RABBIT, s.facing, tilt);
+    // Il rapetisse en entrant dans son terrier.
+    let size = RABBIT * (1.0 - 0.7 * s.hidden);
+    let pose = Pose::new(vec2(s.at.x, s.at.y - 0.18 * s.hidden), size, s.facing, tilt);
     // Tout est placé depuis les pieds, sous le centre du corps.
     let at = |x: f32, y: f32| pose.at(x, y - 0.34);
-    let r = |k: f32| k * RABBIT;
+    let r = |k: f32| k * size;
 
     // Il broute de temps en temps, sinon il guette ; une oreille tressaille.
     let grazing = !dead && !air && !scared && (t * 0.55).sin() > 0.25;
@@ -201,12 +277,24 @@ fn bird(world: &World, a: &Animal, s: &Shown, plumage: Color, px: f32, t: f32) {
         // Il tombe en faisant un tour, et finit la tête basse.
         -(TAU + 0.5) * (1.0 - (-2.5 * s.dead_for).exp())
     } else {
-        (s.climb * 0.12).clamp(-0.35, 0.35)
+        // Posé, il se penche un peu de temps en temps.
+        let nod = 0.12 + 0.25 * ((t * 0.8).sin() * 6.0 - 5.0).max(0.0);
+        let flying = (s.climb * 0.12).clamp(-0.35, 0.35);
+        flying * (1.0 - s.perched) - nod * s.perched
     };
-    let pose = Pose::new(vec2(s.at.x, s.at.y), BIRD, s.facing, tilt);
+    // Posé, il regarde tantôt d'un côté, tantôt de l'autre.
+    let look = ((t * 0.31).sin() * 12.0 + 6.0).clamp(-1.0, 1.0);
+    let facing = s.facing * (1.0 + (look - 1.0) * s.perched);
+    let pose = Pose::new(vec2(s.at.x, s.at.y), BIRD, facing, tilt);
     let r = |k: f32| k * BIRD;
     let color = hills::tint(world, plumage);
 
+    if s.perched > 0.5 {
+        for x in [-0.03, 0.05] {
+            let leg = [pose.at(x, -0.1), pose.at(x, -0.24)];
+            pen.stroke(&leg, (0.05_f32).max(px), pen.ink);
+        }
+    }
     pen.shape(
         &[
             pose.at(0.23, 0.18),
@@ -235,7 +323,7 @@ fn bird(world: &World, a: &Animal, s: &Shown, plumage: Color, px: f32, t: f32) {
 
     // L'aile bat ; par terre, elle est repliée.
     let beat = match a.state {
-        AnimalState::Alive => (t * 15.0).sin(),
+        AnimalState::Alive => (t * 15.0).sin() * (1.0 - s.perched) - 0.1 * s.perched,
         AnimalState::Falling => 0.9,
         AnimalState::Down => 0.1,
     };

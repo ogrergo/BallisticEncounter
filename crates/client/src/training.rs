@@ -7,6 +7,7 @@ use crate::fire;
 use crate::flight::Flight;
 use crate::hills;
 use crate::i18n::tr;
+use crate::insects;
 use crate::offscreen;
 use crate::render;
 use crate::view::View;
@@ -115,7 +116,7 @@ impl Training {
                 let events = self.flight.update(frame_dt, &self.cfg);
                 let hit = hit || events.iter().any(|e| matches!(e, Event::HitTarget { .. }));
                 self.phase = if self.flight.is_idle() {
-                    self.flight.settle();
+                    self.flight.settle(&self.cfg);
                     Phase::Result {
                         remaining: RESULT_DELAY,
                         hit,
@@ -150,6 +151,8 @@ impl Training {
         let px = self.view.px();
         render::ground(world, &self.flight.effects, self.view);
         effects::pond(world, &self.flight.effects, self.view);
+        animals::burrows(world, px);
+        insects::draw(world, &self.flight.effects, self.view);
         self.flight.effects.draw_stones(px);
         for (_, trail) in &self.flight.trails {
             render::trail(trail, px);

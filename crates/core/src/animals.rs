@@ -1,4 +1,5 @@
-//! Les animaux d'une carte : lapins au sol, oiseaux en l'air.
+//! Les animaux d'une carte : lapins au sol, avec leurs terriers, et oiseaux en
+//! l'air ou posés sur un arbre ou un toit.
 //!
 //! Touchés, ils meurent et arrêtent la flèche : elle reste plantée dedans et
 //! ils tombent ensemble. Ils font donc partie de la simulation, au bit près
@@ -6,11 +7,12 @@
 //! tours, c'est le client qui les anime.
 
 use crate::geom::{segment_aabb_hit, segment_circle};
+use crate::world::ObstacleLook;
 use crate::{Config, Event, Rng, Vec2, World, FIRE_RADIUS};
 use core::f32::consts::TAU;
 
 /// Hauteur du centre d'un lapin au-dessus du sol (m).
-const RABBIT_BODY: f32 = 0.42;
+pub const RABBIT_BODY: f32 = 0.42;
 const RABBIT_RADIUS: f32 = 0.5;
 const BIRD_RADIUS: f32 = 0.42;
 /// Hauteur d'un animal mort au-dessus du sol (m).
@@ -23,6 +25,34 @@ const LAP: u32 = 270;
 /// Hauteur d'un oiseau au-dessus du sol (m) : au-dessus des arbres, là où
 /// passent les tirs en cloche.
 const BIRD_HEIGHT: (f32, f32) = (8.0, 15.0);
+
+/// Hauteur d'un oiseau posé au-dessus de sa branche ou du faîte du toit (m).
+const PERCHED: f32 = 0.33;
+/// Chance de commencer la manche posé, s'il y a où se poser.
+const PERCH_CHANCE: f32 = 0.6;
+/// Un oiseau ne va pas se poser plus loin que ça de sa ronde (m).
+const PERCH_RANGE: f32 = 24.0;
+/// Vitesse moyenne pour s'envoler ou se poser (m par pas), et durée la plus
+/// courte (pas).
+const GLIDE: f32 = 0.11;
+const SHORTEST_GLIDE: f32 = 70.0;
+/// Temps passé posé, puis en l'air avant de se reposer (pas).
+const PERCH_TIME: (f32, f32) = (300.0, 900.0);
+const AIR_TIME: (f32, f32) = (200.0, 600.0);
+/// Une flèche qui passe plus près que ça fait s'envoler un oiseau posé (m).
+const NEAR_MISS: f32 = 1.8;
+
+/// Un terrier est creusé à cette distance d'un lapin (m).
+const BURROW_DISTANCE: (f32, f32) = (2.5, 6.0);
+/// Un lapin effrayé court vers un terrier libre jusqu'à cette distance (m).
+const BURROW_RANGE: f32 = 8.0;
+/// Il y entre quand il se pose à moins de ça de l'entrée (m).
+const DOORSTEP: f32 = 0.35;
+/// Écarts d'un terrier avec un archer et avec un autre terrier (m).
+const BURROW_ARCHER_GAP: f32 = 4.0;
+const BURROW_GAP: f32 = 5.0;
+/// Temps passé caché (pas de simulation : un tour ou deux).
+const HIDE_TIME: (f32, f32) = (200.0, 380.0);
 
 /// Bond d'un lapin tranquille, puis d'un lapin qui fuit (m/s).
 const CALM_HOP: Vec2 = Vec2::new(1.3, 2.0);
@@ -66,18 +96,57 @@ pub enum AnimalState {
 pub struct Animal {
     pub kind: AnimalKind,
     pub state: AnimalState,
-    /// Centre du corps. Pour un oiseau vivant, c'est le milieu de sa ronde :
-    /// voir [`Animal::center`].
+    /// Centre du corps. Pour un oiseau vivant, c'est le milieu de sa ronde,
+    /// même s'il est posé : voir [`Animal::center`].
     pub pos: Vec2,
     pub vel: Vec2,
     /// Où en est l'oiseau dans sa ronde au pas 0 (pas).
     phase: u32,
-    /// Côté où regarde le lapin (-1 ou 1).
+    /// Côté où regarde le lapin, ou l'oiseau posé (-1 ou 1).
     pub facing: f32,
-    /// Pas avant le prochain bond du lapin.
+    /// Pas avant le prochain bond du lapin, ou avant que l'oiseau ne se pose
+    /// ou ne s'envole.
     rest: u32,
     /// Bonds de fuite qui restent au lapin.
     pub fear: u32,
+    /// Pas que le lapin passera encore dans son terrier, où rien ne le touche.
+    hidden: u32,
+    /// Là où l'oiseau est posé, va se poser, ou d'où il s'est envolé.
+    perch: Option<Perch>,
+}
+
+/// Le trajet d'un oiseau entre une branche et sa ronde.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Perch {
+    /// Feuillage ou rang du bas du toit, dans `World::obstacles`.
+    on: usize,
+    at: Vec2,
+    /// Va-t-il s'y poser (ou y est-il), ou l'a-t-il quittée ?
+    landing: bool,
+    /// Pas où il est parti, et durée du trajet (pas).
+    since: i64,
+    glide: u32,
+}
+
+impl Perch {
+    /// Part du trajet faite au pas `tick`, de 0 à 1.
+    fn progress(&self, tick: u64, part: f32) -> f32 {
+        (((tick as i64 - self.since) as f32 + part) / self.glide as f32).clamp(0.0, 1.0)
+    }
+
+    /// De 0 (posé) à 1 (dans sa ronde).
+    fn aloft(&self, tick: u64, part: f32) -> f32 {
+        let u = self.progress(tick, part);
+        let u = if self.landing { 1.0 - u } else { u };
+        u * u * (3.0 - 2.0 * u)
+    }
+
+    /// Repart dans l'autre sens au pas `tick`, d'où il en est.
+    fn turn_back(&mut self, tick: u64) {
+        let left = (1.0 - self.progress(tick, 0.0)) * self.glide as f32;
+        self.landing = !self.landing;
+        self.since = tick as i64 - libm::roundf(left) as i64;
+    }
 }
 
 impl Animal {
@@ -91,11 +160,29 @@ impl Animal {
             facing: 1.0,
             rest: 0,
             fear: 0,
+            hidden: 0,
+            perch: None,
         }
     }
 
     pub fn is_alive(&self) -> bool {
         self.state == AnimalState::Alive
+    }
+
+    /// Est-il dans un terrier ? Rien ne peut l'y toucher.
+    pub fn is_hidden(&self) -> bool {
+        self.hidden > 0
+    }
+
+    /// Là où cet oiseau vivant est posé ou va se poser.
+    pub fn perched_at(&self) -> Option<Vec2> {
+        let perch = self.perch.filter(|p| p.landing && self.is_alive())?;
+        Some(perch.at)
+    }
+
+    /// La branche où cet oiseau se pose, ou celle qu'il vient de quitter.
+    pub fn branch(&self) -> Option<Vec2> {
+        self.perch.filter(|_| self.is_alive()).map(|p| p.at)
     }
 
     /// Centre du corps au pas `tick` (plus une fraction `part` de pas,
@@ -104,17 +191,21 @@ impl Animal {
         if self.kind == AnimalKind::Rabbit || !self.is_alive() {
             return self.pos;
         }
+        let aloft = self.perch.map_or(1.0, |p| p.aloft(tick, part));
+        if let Some(p) = self.perch.filter(|_| aloft == 0.0) {
+            return p.at;
+        }
         let a = self.turn(tick, part);
-        self.pos + Vec2::new(ROUND.x * libm::cosf(a), ROUND.y * libm::sinf(2.0 * a))
+        let round = self.pos + Vec2::new(ROUND.x * libm::cosf(a), ROUND.y * libm::sinf(2.0 * a));
+        match self.perch {
+            Some(p) if aloft < 1.0 => p.at.lerp(round, aloft),
+            _ => round,
+        }
     }
 
     /// Vitesse d'un oiseau vivant au pas `tick` (m par pas).
     pub fn heading(&self, tick: u64, part: f32) -> Vec2 {
-        let a = self.turn(tick, part);
-        Vec2::new(
-            -ROUND.x * libm::sinf(a),
-            2.0 * ROUND.y * libm::cosf(2.0 * a),
-        ) * (TAU / LAP as f32)
+        self.center(tick, part + 1.0) - self.center(tick, part)
     }
 
     /// Angle de l'oiseau dans sa ronde.
@@ -151,6 +242,7 @@ impl World {
                 }
             }
         }
+        self.dig_burrows(cfg);
         // Les oiseaux se partagent le ciel entre les archers (ou jusqu'à la
         // cible, à l'entraînement).
         let (lo, mut hi) = self.middle(6.0);
@@ -163,7 +255,177 @@ impl World {
             let y = self.terrain.height_at(x) + rng.range(BIRD_HEIGHT.0, BIRD_HEIGHT.1);
             let mut bird = Animal::new(AnimalKind::Bird, Vec2::new(x, y));
             bird.phase = (rng.next_u64() % u64::from(LAP)) as u32;
+            bird.rest = rng.range(AIR_TIME.0, AIR_TIME.1) as u32;
+            if rng.next_f32() < PERCH_CHANCE {
+                if let Some(mut perch) = self.pick_perch(&bird, &mut rng) {
+                    perch.since -= i64::from(perch.glide);
+                    bird.perch = Some(perch);
+                    bird.facing = if rng.next_f32() < 0.5 { -1.0 } else { 1.0 };
+                    bird.rest = rng.range(PERCH_TIME.0, PERCH_TIME.1) as u32;
+                }
+            }
             self.animals.push(bird);
+        }
+    }
+
+    /// Creuse les terriers, chacun près d'un lapin. Ils ont leur propre graine.
+    fn dig_burrows(&mut self, cfg: &Config) {
+        let mut rng = Rng::new(self.seed ^ 0x7E44_1E45_0B0E_55D1);
+        let homes: Vec<f32> = self.animals.iter().map(|a| a.pos.x).collect();
+        for &home in homes.iter().take(cfg.burrows as usize) {
+            for _ in 0..30 {
+                let away = rng.range(BURROW_DISTANCE.0, BURROW_DISTANCE.1);
+                let x = home + if rng.next_f32() < 0.5 { -away } else { away };
+                let ground = |x: f32| self.terrain.height_at(x);
+                let flat = (ground(x + 1.0) - ground(x - 1.0)).abs() < 0.9;
+                let far = |p: Vec2, gap: f32| (p.x - x).abs() > gap;
+                if flat
+                    && self.path_is_free(home, x, cfg)
+                    && self.rabbit_fits(x - 1.0, cfg)
+                    && self.rabbit_fits(x + 1.0, cfg)
+                    && !self.on_rock(x)
+                    && self.burrows.iter().all(|&b| far(b, BURROW_GAP))
+                    && self.archers.iter().all(|a| far(a.pos, BURROW_ARCHER_GAP))
+                    && self.target.iter().all(|t| far(t.pos, BURROW_ARCHER_GAP))
+                {
+                    self.burrows.push(Vec2::new(x, ground(x)));
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Un lapin peut-il courir de `x0` à `x1` ?
+    fn path_is_free(&self, x0: f32, x1: f32, cfg: &Config) -> bool {
+        let steps = libm::ceilf((x1 - x0).abs() / 0.5).max(1.0) as u32;
+        (1..=steps).all(|i| self.rabbit_fits(x0 + (x1 - x0) * i as f32 / steps as f32, cfg))
+    }
+
+    /// Le terrier libre le plus proche où peut courir le lapin `k`.
+    fn refuge(&self, k: usize, cfg: &Config) -> Option<Vec2> {
+        let x = self.animals[k].pos.x;
+        let far = |b: &Vec2| (b.x - x).abs();
+        let taken = |b: &Vec2| {
+            let same = |a: &Animal| a.is_hidden() && (a.pos.x - b.x).abs() < DOORSTEP;
+            self.animals.iter().any(same)
+        };
+        (self.burrows.iter().copied())
+            .filter(|b| far(b) < BURROW_RANGE && !taken(b) && self.path_is_free(x, b.x, cfg))
+            .min_by(|a, b| far(a).total_cmp(&far(b)))
+    }
+
+    /// Le lapin `k` disparaît dans le terrier `burrow`.
+    fn hide(&mut self, k: usize, burrow: Vec2) {
+        let mut rng = Rng::new(self.seed ^ self.salt(k));
+        let a = &mut self.animals[k];
+        a.pos = burrow + Vec2::new(0.0, RABBIT_BODY);
+        a.vel = Vec2::ZERO;
+        a.fear = 0;
+        a.hidden = rng.range(HIDE_TIME.0, HIDE_TIME.1) as u32;
+        a.rest = CALM_REST.0 as u32;
+    }
+
+    /// Un hasard propre à l'animal `k` et au pas en cours.
+    fn salt(&self, k: usize) -> u64 {
+        self.tick.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ k as u64
+    }
+
+    /// Les endroits où un oiseau peut se poser : le haut des feuillages et le
+    /// faîte du toit, tant qu'ils n'ont pas pris feu. Chacun avec l'obstacle
+    /// qui le porte.
+    fn perches(&self) -> Vec<(usize, Vec2)> {
+        let mut all = Vec::new();
+        for (k, o) in self.obstacles.iter().enumerate() {
+            let up = Vec2::new(0.0, PERCHED);
+            match o.look {
+                ObstacleLook::Foliage if !self.on_fire(k) => {
+                    let (lo, hi) = (o.aabb.min, o.aabb.max);
+                    for side in [0.32, 0.68] {
+                        all.push((k, Vec2::new(lo.x + (hi.x - lo.x) * side, hi.y) + up));
+                    }
+                }
+                ObstacleLook::House => {
+                    let thatch = self.obstacles.get(k + 1).map(|o| o.look);
+                    if thatch == Some(ObstacleLook::Thatch) && !self.on_fire(k + 1) {
+                        all.push((k + 1, self.roof(k)[1] + up));
+                    }
+                }
+                _ => {}
+            }
+        }
+        all
+    }
+
+    /// Le feuillage ou le toit `k` brûle-t-il, ou va-t-il brûler ?
+    fn on_fire(&self, k: usize) -> bool {
+        self.fire.trees.iter().any(|&(j, _)| j == k)
+    }
+
+    /// Choisit où `bird` va se poser, à partir de maintenant.
+    fn pick_perch(&self, bird: &Animal, rng: &mut Rng) -> Option<Perch> {
+        let mut free = self.perches();
+        free.retain(|&(_, at)| {
+            (at - bird.pos).length() < PERCH_RANGE
+                && !(self.animals.iter()).any(|a| a.perched_at() == Some(at))
+        });
+        if free.is_empty() {
+            return None;
+        }
+        let (on, at) = free[(rng.next_u64() % free.len() as u64) as usize];
+        let glide = ((at - bird.pos).length() / GLIDE).max(SHORTEST_GLIDE);
+        Some(Perch {
+            on,
+            at,
+            landing: true,
+            since: self.tick as i64,
+            glide: glide as u32,
+        })
+    }
+
+    /// Un oiseau se pose, reste un moment, puis repart. Il quitte tout de
+    /// suite un arbre ou un toit qui brûle, ou quand une flèche le frôle.
+    fn step_bird(&mut self, k: usize) {
+        let mut a = self.animals[k];
+        if let Some(perch) = a.perch.filter(|p| p.landing) {
+            let here = a.center(self.tick, 0.0);
+            let grazed = |p: Vec2| (p - here).length() < NEAR_MISS;
+            let burning = (self.fire.trees.iter()).any(|&(j, t)| j == perch.on && t <= self.tick);
+            if a.rest == 0
+                || burning
+                || (self.arrows.iter()).any(|b| b.is_moving() && grazed(b.pos))
+            {
+                self.take_off(k);
+            } else if perch.progress(self.tick, 0.0) == 1.0 {
+                self.animals[k].rest -= 1;
+            }
+            return;
+        }
+        if a.rest > 0 {
+            self.animals[k].rest -= 1;
+            return;
+        }
+        let mut rng = Rng::new(self.seed ^ self.salt(k));
+        a.perch = self.pick_perch(&a, &mut rng);
+        let wait = match a.perch {
+            Some(perch) => {
+                let toward = perch.at.x - a.center(self.tick, 0.0).x;
+                a.facing = if toward < 0.0 { -1.0 } else { 1.0 };
+                PERCH_TIME
+            }
+            None => AIR_TIME,
+        };
+        a.rest = rng.range(wait.0, wait.1) as u32;
+        self.animals[k] = a;
+    }
+
+    /// L'oiseau `k`, posé ou qui allait se poser, rejoint sa ronde.
+    fn take_off(&mut self, k: usize) {
+        let mut rng = Rng::new(self.seed ^ self.salt(k));
+        let tick = self.tick;
+        let a = &mut self.animals[k];
+        if let Some(perch) = a.perch.as_mut().filter(|p| p.landing) {
+            perch.turn_back(tick);
+            a.rest = perch.glide + rng.range(AIR_TIME.0, AIR_TIME.1) as u32;
         }
     }
 
@@ -186,28 +448,46 @@ impl World {
             && !self.target.iter().any(|t| (t.pos.x - x).abs() < ARCHER_GAP)
     }
 
-    /// Avance les animaux d'un pas : bonds des lapins, chute des morts.
+    /// Avance les animaux d'un pas : bonds des lapins, oiseaux qui se posent
+    /// ou s'envolent, chute des morts.
     pub(crate) fn step_animals(&mut self, cfg: &Config) {
         for k in 0..self.animals.len() {
             let a = self.animals[k];
             match (a.state, a.kind) {
                 (AnimalState::Alive, AnimalKind::Rabbit) => self.step_rabbit(k, cfg),
+                (AnimalState::Alive, AnimalKind::Bird) => self.step_bird(k),
                 (AnimalState::Falling, _) => self.step_fall(k, cfg),
-                _ => {}
+                (AnimalState::Down, _) => {}
             }
         }
     }
 
     fn step_rabbit(&mut self, k: usize, cfg: &Config) {
         let mut a = self.animals[k];
+        if a.is_hidden() {
+            self.animals[k].hidden -= 1;
+            return;
+        }
         if a.vel == Vec2::ZERO {
             if a.rest > 0 {
                 self.animals[k].rest -= 1;
                 return;
             }
-            let hop = if a.fear > 0 { SCARED_HOP } else { CALM_HOP };
-            let salt = self.tick.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ k as u64;
-            let mut rng = Rng::new(self.seed ^ salt);
+            // Effrayé, il court se cacher s'il y a un terrier libre.
+            let refuge = (a.fear > 0).then(|| self.refuge(k, cfg)).flatten();
+            let mut hop = if a.fear > 0 { SCARED_HOP } else { CALM_HOP };
+            if let Some(burrow) = refuge {
+                let ahead = burrow.x - a.pos.x;
+                if ahead.abs() < DOORSTEP {
+                    self.hide(k, burrow);
+                    return;
+                }
+                a.facing = ahead.signum();
+                // Le dernier bond tombe juste devant l'entrée.
+                hop.x = hop.x.min(ahead.abs() * cfg.gravity / (2.0 * hop.y));
+                a.fear += 1;
+            }
+            let mut rng = Rng::new(self.seed ^ self.salt(k));
             if a.fear == 0 && rng.next_f32() < 0.4 {
                 a.facing = -a.facing;
             }
@@ -295,12 +575,13 @@ impl World {
     pub(crate) fn animal_hit(&self, p0: Vec2, p1: Vec2) -> Option<(f32, usize)> {
         let mut best: Option<(f32, usize)> = None;
         for (k, a) in self.animals.iter().enumerate() {
-            if !a.is_alive() {
+            if !a.is_alive() || a.is_hidden() {
                 continue;
             }
             // Tri rapide, avant de calculer où en est l'oiseau.
-            let reach = ROUND.x + BIRD_RADIUS;
-            let (lo, hi) = (a.pos.x - reach, a.pos.x + reach);
+            let reach = ROUND.x + RABBIT_RADIUS;
+            let other = a.perch.map_or(a.pos.x, |p| p.at.x);
+            let (lo, hi) = (a.pos.x.min(other) - reach, a.pos.x.max(other) + reach);
             if (p0.x < lo && p1.x < lo) || (p0.x > hi && p1.x > hi) {
                 continue;
             }
@@ -336,14 +617,14 @@ impl World {
         for k in 0..self.animals.len() {
             let a = self.animals[k];
             let r = a.center(self.tick, 0.0) - at;
-            if a.is_alive() && r.length() <= FIRE_RADIUS + a.radius() {
+            if a.is_alive() && !a.is_hidden() && r.length() <= FIRE_RADIUS + a.radius() {
                 let away = r.normalized() * BLOWN;
                 self.drop_animal(k, Vec2::new(away.x, away.y.max(0.0) + JOLT));
             }
         }
     }
 
-    /// Les lapins fuient ce qui tombe près d'eux.
+    /// Les animaux fuient ce qui tombe près d'eux.
     pub(crate) fn scare_animals(&mut self, events: &[Event]) {
         for event in events {
             let at = match *event {
@@ -364,24 +645,49 @@ impl World {
         }
     }
 
-    /// Les lapins à moins de `radius` de `at` s'enfuient.
+    /// Les lapins à moins de `radius` de `at` s'enfuient, et les oiseaux
+    /// posés s'envolent.
     pub(crate) fn scare(&mut self, at: Vec2, radius: f32) {
-        for a in &mut self.animals {
-            let near = (a.pos - at).length() < radius;
-            if a.kind == AnimalKind::Rabbit && a.is_alive() && near {
-                a.facing = if a.pos.x < at.x { -1.0 } else { 1.0 };
-                a.fear = FEAR;
-                a.rest = a.rest.min(SCARED_REST);
+        for k in 0..self.animals.len() {
+            let a = &mut self.animals[k];
+            let near = (a.center(self.tick, 0.0) - at).length() < radius;
+            if !near || !a.is_alive() {
+                continue;
+            }
+            match a.kind {
+                AnimalKind::Bird => self.take_off(k),
+                // Déjà caché, il attend que ça se calme.
+                AnimalKind::Rabbit if a.is_hidden() => {
+                    a.hidden = a.hidden.max(HIDE_TIME.0 as u32);
+                }
+                AnimalKind::Rabbit => {
+                    a.facing = if a.pos.x < at.x { -1.0 } else { 1.0 };
+                    a.fear = FEAR;
+                    a.rest = a.rest.min(SCARED_REST);
+                }
             }
         }
     }
 
-    /// Fin du tour : un lapin en plein bond se pose.
-    pub(crate) fn settle_animals(&mut self) {
-        for a in &mut self.animals {
-            if a.kind == AnimalKind::Rabbit && a.is_alive() {
+    /// Fin du tour : un lapin en plein bond se pose, ou finit sa course
+    /// jusqu'à son terrier ; un oiseau finit de se poser ou de s'envoler.
+    pub(crate) fn settle_animals(&mut self, cfg: &Config) {
+        for k in 0..self.animals.len() {
+            let a = &mut self.animals[k];
+            if !a.is_alive() || a.is_hidden() {
+                continue;
+            }
+            if let Some(perch) = &mut a.perch {
+                perch.since = perch.since.min(self.tick as i64 - i64::from(perch.glide));
+            }
+            if a.kind == AnimalKind::Rabbit {
                 a.pos.y = self.terrain.height_at(a.pos.x) + RABBIT_BODY;
                 a.vel = Vec2::ZERO;
+                if a.fear > 0 {
+                    if let Some(burrow) = self.refuge(k, cfg) {
+                        self.hide(k, burrow);
+                    }
+                }
             }
         }
     }

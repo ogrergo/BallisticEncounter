@@ -651,6 +651,8 @@ pub struct World {
     pub balloons: Vec<Balloon>,
     /// Lapins et oiseaux (carte Collines) ; jamais retirés de la liste.
     pub animals: Vec<Animal>,
+    /// Entrées des terriers, au ras du sol.
+    pub burrows: Vec<Vec2>,
     /// Pouvoir de toutes les flèches de la manche (mode « flèche absolue »).
     pub arrow_kind: Option<ArrowKind>,
     /// Flèches de rafale pas encore parties.
@@ -880,6 +882,7 @@ impl World {
             fire: Fire::default(),
             balloons: Vec::new(),
             animals: Vec::new(),
+            burrows: Vec::new(),
             arrow_kind: None,
             volleys: Vec::new(),
             spread: 1,
@@ -1152,10 +1155,10 @@ impl World {
         self.arrows.retain(|a| a.is_moving());
     }
 
-    /// Entre deux tours : les lapins en plein bond se posent, l'herbe
-    /// s'éteint.
-    pub fn settle(&mut self) {
-        self.settle_animals();
+    /// Entre deux tours : les animaux finissent leur bond ou leur trajet,
+    /// l'herbe s'éteint.
+    pub fn settle(&mut self, cfg: &Config) {
+        self.settle_animals(cfg);
         self.settle_fire();
     }
 
@@ -1169,7 +1172,7 @@ impl World {
                 }
             }
         }
-        self.settle();
+        self.settle(cfg);
         for (archer, dmg) in self.archers.iter_mut().zip(&mut self.pending_damage) {
             archer.hp = archer.hp.saturating_sub(*dmg);
             *dmg = 0;

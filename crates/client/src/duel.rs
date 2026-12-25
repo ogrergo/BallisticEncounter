@@ -12,6 +12,7 @@ use crate::fire;
 use crate::flight::Flight;
 use crate::hills;
 use crate::i18n::{tr, tr_fr};
+use crate::insects;
 use crate::mobile;
 use crate::net::{Net, NetState};
 use crate::offscreen;
@@ -941,6 +942,8 @@ impl Duel {
         let px = self.view.px();
         render::ground(world, &self.flight.effects, self.view);
         effects::pond(world, &self.flight.effects, self.view);
+        animals::burrows(world, px);
+        insects::draw(world, &self.flight.effects, self.view);
         render::extras(world, px);
         self.flight.effects.draw_stones(px);
         if matches!(self.phase, Phase::Intro { .. } | Phase::Balloons { .. }) {

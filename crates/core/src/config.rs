@@ -108,6 +108,8 @@ pub struct Config {
     /// Animaux de la carte Collines : une flèche qui en touche un s'arrête là.
     pub rabbits: u32,
     pub birds: u32,
+    /// Terriers où les lapins effrayés se cachent.
+    pub burrows: u32,
     /// Flèches spéciales du match. Sans ballons, toutes les flèches d'une manche
     /// ont le même pouvoir, tiré dans cette liste (mode « flèche absolue ») ;
     /// avec des ballons, ce sont les flèches qu'ils donnent (toutes si vide).
@@ -170,9 +172,10 @@ impl Default for Config {
             torches: true,
             house: true,
             rabbits: 3,
-            // Avec deux oiseaux, environ une flèche sur douze touche un animal
-            // (une sur huit avec trois).
+            // Avec deux oiseaux, environ un tir proche du bon sur six touche un
+            // animal.
             birds: 2,
+            burrows: 2,
             arsenal: Vec::new(),
         }
     }

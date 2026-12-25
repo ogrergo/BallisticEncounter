@@ -12,6 +12,7 @@ mod flight;
 mod hills;
 mod house;
 mod i18n;
+mod insects;
 mod lobby;
 mod mobile;
 mod net;
