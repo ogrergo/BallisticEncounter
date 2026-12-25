@@ -122,7 +122,7 @@ impl Flight {
             let was = self.drift[i];
             let mut step = was * (1.0 - keep);
             let fastest = match a.kind {
-                AnimalKind::Rabbit | AnimalKind::Marmot => RUN,
+                AnimalKind::Rabbit | AnimalKind::Marmot | AnimalKind::Sheep => RUN,
                 AnimalKind::Bird | AnimalKind::Bat => FLY,
             } * frame_dt;
             if idle && a.is_alive() && step.length() > fastest {
@@ -272,10 +272,11 @@ impl Flight {
                 }
                 prev => {
                     let age = self.planted.get(i).copied().unwrap_or(f32::INFINITY);
-                    // Plantée dans un animal, elle tombe avec lui.
+                    // Plantée dans un animal, elle tombe avec lui ; dans une
+                    // planète, elle recule avec elle.
                     let pos = match prev {
                         Some(p) if p.in_animal.is_some() => p.pos.lerp(cur.pos, alpha),
-                        _ => cur.pos,
+                        _ => cur.pos + self.effects.sinking.at(&self.world, cur.pos),
                     };
                     Arrow {
                         pos,

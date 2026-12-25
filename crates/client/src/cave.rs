@@ -7,14 +7,13 @@
 
 use crate::hills::hash;
 use crate::mountain::strip;
-use crate::scene::paint::{self, fade};
+use crate::scene::paint::{fade, glowing};
 use crate::sky::{layer, middle, HORIZON};
 use crate::style::{mix, rgb, Pen};
 use crate::view::View;
 use ballistic_core::{Event, MapKind, Mushroom, StalactiteState, Vec2 as V, World};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
-use std::sync::OnceLock;
 
 /// Contour de la roche.
 pub const LINE: Color = rgb(0x2b2740);
@@ -173,17 +172,6 @@ struct Halo {
     color: Color,
     /// Force, de 0 à 1 ou un peu plus.
     k: f32,
-}
-
-/// Dessine ce que fait `light` par transparence, sans que la page, blanche, ne
-/// se voie à travers le canevas.
-fn glowing(light: impl FnOnce()) {
-    static GLOW: OnceLock<Material> = OnceLock::new();
-    let glow = GLOW.get_or_init(|| paint::material(miniquad::BlendValue::SourceAlpha, false));
-    glow.set_uniform("Tint", Vec4::ONE);
-    gl_use_material(glow);
-    light();
-    gl_use_default_material();
 }
 
 fn halos(pen: Pen, all: impl Iterator<Item = Halo>) {

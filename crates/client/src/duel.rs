@@ -18,6 +18,7 @@ use crate::mobile;
 use crate::mountain;
 use crate::net::{Net, NetState};
 use crate::offscreen;
+use crate::planets;
 use crate::render;
 use crate::sound::{self, Sound};
 use crate::victory;
@@ -959,6 +960,7 @@ impl Duel {
         hills::background(world, &self.flight.effects, self.view);
         mountain::background(world, &self.flight.effects, self.view);
         cave::background(world, self.view);
+        planets::background(world, self.view);
         set_camera(&self.view.camera());
         let px = self.view.px();
         render::ground(world, &self.flight.effects, self.view);
@@ -971,8 +973,8 @@ impl Duel {
         if matches!(self.phase, Phase::Intro { .. } | Phase::Balloons { .. }) {
             render::balloon_halos(world, px);
         }
-        for (_, trail) in &self.flight.trails {
-            render::trail(world, trail, px);
+        for (i, trail) in &self.flight.trails {
+            render::trail(world, *i, trail, px);
         }
         let arrows = self.flight.displayed_arrows(&self.cfg);
         render::arrows(world, &arrows, &self.cfg, px);
@@ -1017,6 +1019,7 @@ impl Duel {
                 .unwrap_or(ArrowKind::Normal);
             let mut archer = *archer;
             archer.pos += self.slide_offset(i);
+            archer.pos += self.flight.effects.sinking.at(world, archer.pos);
             let character = self.characters.get(i).copied().unwrap_or_default();
             let look = render::Look {
                 kind,
@@ -1578,6 +1581,7 @@ impl Duel {
                     "Ta fleche a touche une chauve-souris",
                     "Your arrow hit a bat",
                 ),
+                AnimalKind::Sheep => tr("Ta fleche a touche un mouton", "Your arrow hit a sheep"),
                 AnimalKind::Marmot => {
                     tr("Ta fleche a touche une marmotte", "Your arrow hit a marmot")
                 }

@@ -55,6 +55,11 @@ fn each_map_has_its_own_animals() {
                 assert!(w.animals.iter().all(|a| a.kind == AnimalKind::Bat));
                 continue;
             }
+            if map == MapKind::Planets {
+                // Des moutons seulement, voir `planets.rs`.
+                assert!(w.animals.iter().all(|a| a.kind == AnimalKind::Sheep));
+                continue;
+            }
             if map != MapKind::Hills {
                 assert!(w.animals.is_empty(), "{map:?}");
                 continue;
@@ -68,7 +73,9 @@ fn each_map_has_its_own_animals() {
                 match a.kind {
                     AnimalKind::Rabbit => assert!(floor(&w, a) < 1.0),
                     AnimalKind::Bird => assert!(floor(&w, a) > 7.0),
-                    AnimalKind::Marmot | AnimalKind::Bat => panic!("pas sur Collines"),
+                    AnimalKind::Marmot | AnimalKind::Bat | AnimalKind::Sheep => {
+                        panic!("pas sur Collines")
+                    }
                 }
             }
         }

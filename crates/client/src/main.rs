@@ -20,6 +20,7 @@ mod mountain;
 mod net;
 mod offscreen;
 mod picker;
+mod planets;
 mod preview;
 mod render;
 mod scene;

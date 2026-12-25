@@ -6,7 +6,7 @@
 
 use crate::hills;
 use crate::style::{mix, rgb, shade, Pen, OUTLINE};
-use ballistic_core::{Animal, AnimalKind, AnimalState, Vec2 as V, World};
+use ballistic_core::{Animal, AnimalKind, AnimalState, Vec2 as V, World, SHEEP_BODY};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
 
@@ -18,6 +18,8 @@ const PLUMAGE: [Color; 3] = [rgb(0xe39a7f), rgb(0x8fb0d2), rgb(0xefc777)];
 const MARMOT_FUR: [Color; 3] = [rgb(0xb89878), rgb(0xa98a6c), rgb(0xc4a585)];
 const BAT_FUR: Color = rgb(0xa596c4);
 const BAT_WING: Color = rgb(0x8878a9);
+const WOOL: Color = rgb(0xfffaf0);
+const SHEEP_FACE: Color = rgb(0x6b6480);
 const BELLY: Color = rgb(0xead9bf);
 const TAIL: Color = rgb(0xfffdf6);
 const BEAK: Color = rgb(0xf0b45f);
@@ -148,6 +150,7 @@ pub fn draw(world: &World, shown: &[Shown], px: f32) {
             AnimalKind::Bird => bird(world, a, s, PLUMAGE[i % 3], px, t + own),
             AnimalKind::Marmot => marmot(world, a, s, MARMOT_FUR[i % 3], px, t + own),
             AnimalKind::Bat => bat(a, s, px, t + own),
+            AnimalKind::Sheep => sheep(a, s, px, t + own),
         }
         if !a.is_alive() && s.dead_for < FLUFF_TIME {
             let color = match a.kind {
@@ -155,6 +158,7 @@ pub fn draw(world: &World, shown: &[Shown], px: f32) {
                 AnimalKind::Bird => PLUMAGE[i % 3],
                 AnimalKind::Marmot => MARMOT_FUR[i % 3],
                 AnimalKind::Bat => BAT_FUR,
+                AnimalKind::Sheep => WOOL,
             };
             fluff(vec2(s.at.x, s.at.y), color, s.dead_for, px);
         }
@@ -404,6 +408,76 @@ fn bat(a: &Animal, s: &Shown, px: f32, t: f32) {
         let lid = [at(x - 0.06, 0.68), at(x + 0.06, 0.68)];
         pen.stroke(&lid, (0.05_f32).max(px * 0.8), pen.ink);
     }
+}
+
+/// Un mouton, debout sur sa planète où qu'il soit. `t` : temps propre à ce
+/// mouton (s).
+fn sheep(a: &Animal, s: &Shown, px: f32, t: f32) {
+    let dead = !a.is_alive();
+    let walking = !dead && a.vel != V::ZERO;
+    let pen = Pen::world(px).thin(0.85).ink(crate::planets::LINE);
+    // Mort, il bascule sur le dos.
+    let roll = if dead {
+        PI * (1.0 - (-5.0 * s.dead_for).exp())
+    } else {
+        0.0
+    };
+    let up = Vec2::from_angle(roll).rotate(vec2(a.up.x, a.up.y));
+    let side = if s.facing < 0.0 { 1.0 } else { -1.0 };
+    let pose = Pose {
+        origin: vec2(s.at.x, s.at.y),
+        front: up.perp() * side,
+        up,
+    };
+    let pace = if a.fear > 0 { 22.0 } else { 9.0 };
+    let hop = if walking {
+        0.07 * (t * pace).sin().abs()
+    } else {
+        0.0
+    };
+    let at = |x: f32, y: f32| pose.at(x, y - SHEEP_BODY + hop);
+    // Il broute, et lève la tête de temps en temps.
+    let grazing = !dead && !walking && (t * 0.5).sin() > -0.4;
+    let head = if grazing {
+        0.34 + 0.02 * (t * 9.0).sin()
+    } else {
+        0.68
+    };
+    for (i, x) in [-0.26, -0.1, 0.16, 0.3].into_iter().enumerate() {
+        let step = if walking {
+            0.09 * (t * pace + i as f32 * 2.0).sin()
+        } else {
+            0.0
+        };
+        let leg = [at(x, 0.3), at(x + step, 0.03 - hop)];
+        pen.limb(&leg, 0.07, SHEEP_FACE);
+    }
+    let breath = 0.01 * (t * 2.6).sin();
+    let wool = [
+        (-0.3, 0.48, 0.23),
+        (-0.12, 0.66, 0.24),
+        (0.14, 0.66, 0.24),
+        (0.3, 0.5, 0.22),
+        (0.02, 0.42, 0.27),
+    ]
+    .map(|(x, y, r)| (at(x, y), r + breath));
+    pen.blob(&wool, WOOL, 0.08);
+    let face = [(at(0.5, head), 0.17), (at(0.58, head - 0.07), 0.13)];
+    pen.blob(&face, SHEEP_FACE, 0.0);
+    pen.limb(
+        &[at(0.42, head + 0.05), at(0.3, head + 0.01)],
+        0.08,
+        SHEEP_FACE,
+    );
+    for (x, y, r) in [(0.44, 0.16, 0.1), (0.54, 0.16, 0.08)] {
+        pen.dot(at(x, head + y), r, WOOL);
+    }
+    pen.dot(at(0.56, head + 0.03), 0.055_f32.max(px), WHITE);
+    let look = Pose {
+        origin: at(0.0, 0.0),
+        ..pose
+    };
+    eye(pen, &look, 0.57, head + 0.03, 0.032, dead);
 }
 
 /// `t` : temps propre à cet oiseau (s).

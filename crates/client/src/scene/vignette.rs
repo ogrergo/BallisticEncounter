@@ -1,9 +1,10 @@
 //! Un petit dessin par type de carte, pour le panneau de carte du salon.
 
 use super::paint::{Paint, TEXT};
-use super::shapes::{curve, ellipse, leaf, tree, CREAM, HONEY, WALL};
+use super::shapes::{curve, ellipse, leaf, tree, CREAM, WALL};
 use crate::cave;
-use crate::style::{mix, rgb, round_rect, Pen, LEAVES, STONE, WOOD};
+use crate::planets;
+use crate::style::{mix, rgb, round_rect, Pen, STONE, WOOD};
 use ballistic_core::MapKind;
 use macroquad::prelude::*;
 
@@ -19,7 +20,7 @@ const BLUE: Color = rgb(0x5b8fd0);
 pub fn sky(map: MapKind) -> Color {
     match map {
         MapKind::Mountain => rgb(0xc3d3e6),
-        MapKind::Planets => rgb(0x8f9fc0),
+        MapKind::Planets => planets::BACKDROP,
         MapKind::Cave => cave::BACKDROP,
         MapKind::Cube => rgb(0xe4ecdd),
         _ => SKY,
@@ -104,9 +105,26 @@ pub fn draw(paint: &Paint, map: MapKind, r: Rect, t: f32) {
             }
         }
         MapKind::Planets => {
-            ball(34.0, h * 0.42, 17.0, LEAVES[1]);
-            ball(72.0, h * 0.68, 10.0, RED);
-            ball(80.0, h * 0.24, 6.5, HONEY);
+            for (x, y) in [
+                (8, 88),
+                (22, 78),
+                (52, 90),
+                (56, 14),
+                (92, 88),
+                (94, 44),
+                (6, 12),
+            ] {
+                pen.dot(at(x as f32, h * y as f32 / 100.0), 1.6, CREAM);
+            }
+            ball(32.0, h * 0.42, 17.0, rgb(0xb2cc86));
+            for (x, y, q) in [(27.0, 0.46, 5.0), (31.0, 0.5, 4.0), (38.0, 0.28, 3.5)] {
+                pen.dot(at(x, h * y), q * k, rgb(0xa9d3d6));
+            }
+            ball(74.0, h * 0.66, 10.0, rgb(0xf2c88f));
+            ball(78.0, h * 0.22, 6.0, rgb(0xdcd6e6));
+            for (x, y) in [(76.0, 0.25), (80.0, 0.17)] {
+                pen.dot(at(x, h * y), 1.4 * k, rgb(0xb9b1cb));
+            }
         }
         MapKind::Islands => {
             for (x, y, z) in [

@@ -158,8 +158,8 @@ impl Training {
         animals::burrows(world, px);
         insects::draw(world, &self.flight.effects, self.view);
         self.flight.effects.draw_stones(px);
-        for (_, trail) in &self.flight.trails {
-            render::trail(world, trail, px);
+        for (i, trail) in &self.flight.trails {
+            render::trail(world, *i, trail, px);
         }
         render::target(world, self.debug, px);
         let arrows = self.flight.displayed_arrows(&self.cfg);

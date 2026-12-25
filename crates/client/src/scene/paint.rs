@@ -15,6 +15,7 @@ use macroquad::models::{draw_mesh, Mesh, Vertex};
 use macroquad::prelude::*;
 use std::cell::Cell;
 use std::f32::consts::TAU;
+use std::sync::OnceLock;
 
 /// Taille de la scène : elle tient toujours en entier dans la fenêtre.
 pub const STAGE: Vec2 = Vec2::new(1280.0, 720.0);
@@ -382,6 +383,17 @@ impl Paint {
 
 pub fn fade(c: Color, alpha: f32) -> Color {
     Color::new(c.r, c.g, c.b, alpha.clamp(0.0, 1.0))
+}
+
+/// Dessine ce que fait `light` par transparence, sans que la page, blanche, ne
+/// se voie à travers le canevas.
+pub fn glowing(light: impl FnOnce()) {
+    static GLOW: OnceLock<Material> = OnceLock::new();
+    let glow = GLOW.get_or_init(|| material(BlendValue::SourceAlpha, false));
+    glow.set_uniform("Tint", Vec4::ONE);
+    gl_use_material(glow);
+    light();
+    gl_use_default_material();
 }
 
 /// Un « material » qui mélange les couleurs sans toucher à l'opacité du

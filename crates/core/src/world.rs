@@ -5,6 +5,7 @@ use crate::geom::{
     closest_on_segment, closest_points, segment_aabb, segment_aabb_hit, segment_circle,
     segment_distance, segment_segment,
 };
+use crate::planets::{self, Climate};
 use crate::pond::{SPLASH_KEEP, WATER_DRAG};
 use crate::{
     Aabb, Animal, AnimalState, Config, MapKind, Obb, Pond, Rng, Terrain, Tree, Vec2, CUBE_HEIGHT,
@@ -696,6 +697,8 @@ pub struct World {
     /// Corps solides des cartes sans sol continu (planètes, îles) ;
     /// vide sur les cartes à sol.
     pub bodies: Vec<Body>,
+    /// Climat de chaque corps (carte Planètes, vide sur les autres).
+    pub climates: Vec<Climate>,
     /// D'où vient la gravité.
     pub gravity: Gravity,
     /// Hors de cette zone, une flèche est perdue (cartes de corps solides ;
@@ -931,6 +934,7 @@ impl World {
             volleys: Vec::new(),
             spread: 1,
             bodies: Vec::new(),
+            climates: Vec::new(),
             gravity: Gravity::Down,
             bounds: None,
             view: None,
@@ -990,6 +994,10 @@ impl World {
             MapKind::Hills => self.place_animals(cfg),
             MapKind::Mountain => self.place_marmots(cfg),
             MapKind::Cave => self.place_bats(cfg),
+            MapKind::Planets => {
+                self.climates = planets::climates(map_seed, self.bodies.len());
+                self.place_sheep();
+            }
             _ => {}
         }
         if cfg.has_torches() {
@@ -1481,9 +1489,12 @@ impl World {
                     // Le vent pousse toutes les flèches qui bougent, même
                     // celles qui tournoient après un choc.
                     let mut acc = self.accel(a.pos, true, cfg);
+                    if a.state == ArrowState::Flying {
+                        acc += self.orbit_guide(a, cfg);
+                    }
                     // Frottement de l'air, opposé à la vitesse et en v² : les
                     // tirs rapides et longs perdent le plus de vitesse.
-                    let drag = a.vel * (-cfg.air_drag * a.vel.length());
+                    let drag = a.vel * (-self.air(a.pos, cfg) * a.vel.length());
                     // Euler semi-implicite : vitesse d'abord, puis position.
                     // (Il garde les orbites stables autour des planètes.)
                     if a.kind != ArrowKind::BlackHole {

@@ -96,7 +96,7 @@ impl MapKind {
             MapKind::Hills => "Des collines douces, comme à l'origine",
             MapKind::Mountain => "Une montagne entre les archers : tire en cloche",
             MapKind::Cube => "Murs et plafond : les flèches y rebondissent",
-            MapKind::Planets => "Chaque planète attire les flèches, parfois en orbite",
+            MapKind::Planets => "Chaque planète attire les flèches : mets-les en orbite",
             MapKind::Islands => "Des îlots en l'air : rien dessous, gare au vide",
             MapKind::Loop => "Pas de bord : sors à gauche, reviens par la droite",
             MapKind::Cave => {
