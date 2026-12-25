@@ -51,7 +51,8 @@ Statuts du design d'une carte : 💡 En réflexion → ✏️ Design validé →
 - Modèle à suivre : la maquette de Collines,
   https://claude.ai/artifact/CxrrWakSsj2pocyGHdHELQ
 - Dans le code : `crates/client/src/style.rs` (contour, ombre, archer). Le
-  décor de Collines est dans `crates/client/src/hills.rs`.
+  décor de Collines est dans `crates/client/src/hills.rs`, les nuages et la
+  brume dans `crates/client/src/sky.rs`.
 - Les six autres cartes, en maquette jouable à valider : https://claude.ai/artifact/359uvtotjkms5JCtjDrUBS
 - Les six styles comparés : https://claude.ai/artifact/93fkJuh3wF4yCnydzVzxvD
 
@@ -68,6 +69,18 @@ Ce qu'on devra construire une fois pour toutes les cartes.
   les joueurs, et un autre à chaque manche), ou dessinées à la main : à décider.
 - Rappel rendu : pas de couleurs semi-transparentes sur le canevas (on voit le
   blanc de la page à travers). Mélanger les couleurs à la main.
+
+### Arbres [jeu]
+La même logique sur toutes les cartes (demande de Louis, 2026-12-24) :
+- Un arbre avec un contour est opaque et solide : les flèches se plantent dans
+  le tronc et dans le feuillage.
+- Il brûle ; il reste ensuite un tronc noir et des branches nues, et les
+  flèches passent là où était le feuillage.
+- Un arbre du fond est pâle, sans contour, et on ne peut pas le toucher.
+- Seules la forme et les couleurs changent d'une carte à l'autre.
+- Dans le code : `crates/core/src/trees.rs` (squelette, collision) et
+  `crates/client/src/trees.rs` (dessin). Une nouvelle espèce s'ajoute dans
+  `TreeKind`.
 
 ### Décor du terrain qui réagit aux flèches [cosmétique]
 - Petits éléments posés sur le sol (touffes d'herbe, cailloux, neige, etc.)

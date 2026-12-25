@@ -335,22 +335,26 @@ impl World {
     /// qui le porte.
     fn perches(&self) -> Vec<(usize, Vec2)> {
         let mut all = Vec::new();
+        let up = Vec2::new(0.0, PERCHED);
+        // Tant qu'il n'a pas brûlé et ne brûle pas.
+        let sound = |k: usize, look| {
+            self.obstacles.get(k).is_some_and(|o| o.look == look) && !self.on_fire(k)
+        };
+        for tree in &self.trees {
+            let k = tree.trunk + 1;
+            if !sound(k, ObstacleLook::Foliage) {
+                continue;
+            }
+            for side in [-1.6, 1.3] {
+                let x = tree.foot.x + side * tree.size;
+                if let Some((_, top)) = tree.crown_at(x) {
+                    all.push((k, Vec2::new(x, top) + up));
+                }
+            }
+        }
         for (k, o) in self.obstacles.iter().enumerate() {
-            let up = Vec2::new(0.0, PERCHED);
-            match o.look {
-                ObstacleLook::Foliage if !self.on_fire(k) => {
-                    let (lo, hi) = (o.aabb.min, o.aabb.max);
-                    for side in [0.32, 0.68] {
-                        all.push((k, Vec2::new(lo.x + (hi.x - lo.x) * side, hi.y) + up));
-                    }
-                }
-                ObstacleLook::House => {
-                    let thatch = self.obstacles.get(k + 1).map(|o| o.look);
-                    if thatch == Some(ObstacleLook::Thatch) && !self.on_fire(k + 1) {
-                        all.push((k + 1, self.roof(k)[1] + up));
-                    }
-                }
-                _ => {}
+            if o.look == ObstacleLook::House && sound(k + 1, ObstacleLook::Thatch) {
+                all.push((k + 1, self.roof(k)[1] + up));
             }
         }
         all

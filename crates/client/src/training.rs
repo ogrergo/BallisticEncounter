@@ -77,6 +77,7 @@ impl Training {
     /// Avance d'une image. Renvoie vrai si le joueur veut revenir au menu.
     pub fn update(&mut self, frame_dt: f32) -> bool {
         self.flight.animate(frame_dt);
+        self.flight.stir(frame_dt, self.view);
         if (is_key_pressed(KeyCode::Escape) || crate::mobile::back_pressed())
             && !self.aim.dragging()
         {
@@ -146,7 +147,7 @@ impl Training {
 
     pub fn draw(&self) {
         let world = &self.flight.world;
-        hills::background(world, self.view);
+        hills::background(world, &self.flight.effects, self.view);
         set_camera(&self.view.camera());
         let px = self.view.px();
         render::ground(world, &self.flight.effects, self.view);
@@ -163,6 +164,7 @@ impl Training {
         animals::draw(world, &self.flight.displayed_animals(), px);
         render::arrows_in_animals(&arrows, &self.cfg, px);
         fire::arrows(world, &self.flight.arrow_flames(&arrows), px);
+        hills::foreground(world, &self.flight.effects, self.view);
         let shot = match self.phase {
             Phase::Aiming => self.aim.current(),
             _ => None,

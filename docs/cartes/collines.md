@@ -26,12 +26,13 @@ Maquette animée : https://claude.ai/artifact/CxrrWakSsj2pocyGHdHELQ (refaite en
 - 👍 Palette douce (Louis).
 - 👍 Traits simples, formes rondes, dessin procédural, archer simple (Louis).
 - 👍 Tout bouge un petit peu : herbe, arbres, décor (Louis).
-- 👍 Nuages en boules (Louis). En Carnet rond : une seule forme à contour, avec une ombre nette. La brume reste pour le matin brumeux, et un peu sous la pluie (proposition Claude).
+- 👍 Nuages en boules (Louis). En Carnet rond : une seule forme à contour, avec une ombre nette. 👍 Gros nuages blancs et brume dans le jeu comme dans la maquette (Louis).
+  Dans le jeu (`crates/client/src/sky.rs`) : des nuages bas, visibles même pendant la visée, et d'autres plus hauts. La brume est forte le matin brumeux, moyenne sous la pluie et en fin d'après-midi, à peine visible en plein jour (choix Claude, à valider).
 - 👍 La vue ne bouge pas pendant le vol, même quand une flèche monte très haut : on voit toutes les flèches en même temps (Louis). Un repère en haut de l'écran montre une flèche sortie de la vue (proposition Claude).
 - 👍 L'écharpe de l'archer flotte dans le vent (Louis).
 - 👍 Flèches redessinées comme dans la maquette, qui vibrent un peu en se plantant (Louis).
 - 💡 Teintes de la maquette : ciel `#bfdadb` vers crème `#faeed6`, sol `#b2c088`, feuillages `#a3bd80` / `#b9c98a` / `#94b48c`, trait `#4a4f45` (proposition Claude).
-- 💡 Une flèche qui traverse un nuage écarte ses volumes, qui reviennent ensuite (proposition Claude).
+- 👍 Une flèche qui traverse un nuage écarte ses boules, et ouvre un sillage dans la brume ; tout se referme ensuite (Louis).
 
 ## Univers graphique
 👍 Carnet rond, le style commun à toutes les cartes (Louis, 2026-12-24) : voir [README.md](README.md#style-commun--carnet-rond). La maquette de Collines sert de modèle.
@@ -43,6 +44,7 @@ Maquette animée : https://claude.ai/artifact/CxrrWakSsj2pocyGHdHELQ (refaite en
 - 👍 Touffes d'herbe qui bougent avec le vent (Louis).
 - 👍 Elles brûlent quand une flèche en feu tombe à côté, et le feu se propage d'une touffe à l'autre (Louis).
 - 👍 Arbres dessinés avec un squelette de branches au lieu de rectangles ; les branches et le feuillage bruissent avec le vent (Louis).
+  Dans le jeu (`crates/core/src/trees.rs`, dessin dans `crates/client/src/trees.rs`) : large feuillage étalé comme dans la maquette, 6 à 8 m de large. Une flèche le fait frémir et tomber quelques feuilles, et le vent en détache aussi.
 - 👍 Les arbres brûlent aussi. Il reste un tronc tout carbonisé, bien plus statique (Louis).
 - 💡 Les touffes se plient au passage d'une flèche ou d'un souffle (proposition Claude).
 - 💡 Des trous entre les groupes de touffes arrêtent le feu, pour qu'il ne brûle pas toute la carte ; le vent pousse le feu dans son sens (proposition Claude).
@@ -64,13 +66,14 @@ Voir le tableau commun dans [README.md](README.md#matrice-des-interactions).
 
 ## Questions ouvertes
 - Combien de temps l'herbe reste brûlée : toute la manche (choix de la maquette, repris dans le jeu), ou elle repousse ?
-- L'arbre est un obstacle [jeu] : avec un squelette de branches, les flèches se plantent-elles seulement dans le tronc (choix de la maquette), ou aussi dans les branches et le feuillage comme aujourd'hui ? Un arbre brûlé laisse-t-il passer les flèches là où était le feuillage ? (Dans le jeu : le feuillage arrête les flèches tant qu'il n'a pas brûlé, choix Claude à valider.)
 
 ## Obstacles [jeu]
+- Arbres : règle commune à toutes les cartes, voir [README.md](README.md#arbres-jeu). Les grosses branches de côté, entre le tronc et le feuillage, laissent passer les flèches (choix Claude, à valider).
+
 Les obstacles sont une caractéristique de la carte, plus une option du salon (Louis, 2026-12-24).
 - 👍 Rochers ronds (Louis), avec de la mousse. Les flèches ricochent dessus, comme aujourd'hui.
 - 👍 Vieux muret de pierre avec du lierre, qui se casse quand une flèche assez forte tape dessus (Louis). Dans la maquette : au-dessus de 15,5 m/s, ou avec le souffle d'une explosion ; les pierres sans appui tombent aussi. Une flèche plus lente ricoche.
-  Dans le jeu (`crates/core/src/world.rs`, pour les murets de toutes les cartes) : à partir de 22 m/s (40 % de la puissance au départ de l'arc), la rangée touchée et tout ce qui est au-dessus tombent ; les deux rangées du bas restent. La flèche passe de l'autre côté en tournoyant, avec 30 % de sa vitesse. Une explosion à moins de 2,5 m casse aussi le muret. Il reste cassé toute la manche (choix Claude, à valider).
+  Dans le jeu (`crates/core/src/world.rs`, pour les murets de toutes les cartes) : à partir de 22 m/s (40 % de la puissance au départ de l'arc), la rangée touchée et tout ce qui est au-dessus tombent ; les deux rangées du bas restent. La flèche passe de l'autre côté en tournoyant, avec 30 % de sa vitesse. Une explosion à moins de 2,5 m casse aussi le muret. Il reste cassé toute la manche (choix Claude, à valider). Il fait 1,5 à 2,3 m de large et 2,2 à 3,6 m de haut.
 - 👍 Petite maison qui brûle quand une flèche en feu la touche (Louis). Dans la maquette : le chaume brûle bande par bande, il reste les murs noircis et la charpente.
   Dans le jeu (`crates/core/src/house.rs`, dessin dans `crates/client/src/house.rs`) : une manche sur deux environ, à la place d'un des deux obstacles, sur un sol presque plat, à 8 m au moins des archers. Les flèches s'y plantent. Une flèche en feu, une explosion ou l'herbe en feu à côté brûle le toit en 3,5 s : les flèches passent alors entre les poutres, et les murs arrêtent toujours (choix Claude, à valider).
 - 👍 Torches qui allument les flèches qui passent à travers la flamme (Louis). 💡 Toute flamme fait pareil : herbe, arbre ou toit en feu (proposition Claude). 👍 Une flèche enflammée enlève 1 PV, comme une flèche normale : le feu ne brûle que le décor (Louis).

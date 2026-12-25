@@ -6,6 +6,7 @@ use crate::hills;
 use crate::house;
 use crate::offscreen::{self, Bubble};
 use crate::style::{self, Figure, Pen};
+use crate::trees;
 use crate::view::View;
 use ballistic_core::{
     Aabb, Archer, Arrow, ArrowKind, ArrowState, Character, Config, Obstacle, ObstacleLook, Shape,
@@ -53,13 +54,13 @@ pub fn kind_color(kind: ArrowKind) -> Color {
     }
 }
 
-/// Police du jeu : Inter Bold (sous-ensemble latin, licence OFL dans assets/),
-/// bien plus lisible que la police fine par défaut de macroquad.
+/// Police du jeu : Fredoka (sous-ensemble latin, licence OFL dans assets/), la
+/// même qu'au menu.
 static FONT: std::sync::OnceLock<Font> = std::sync::OnceLock::new();
 
 /// Charge la police. À appeler une fois au démarrage, avant tout texte.
 pub fn load_font() {
-    if let Ok(font) = load_ttf_font_from_bytes(include_bytes!("../assets/Inter-Bold.otf")) {
+    if let Ok(font) = load_ttf_font_from_bytes(include_bytes!("../assets/Fredoka-SemiBold.ttf")) {
         let _ = FONT.set(font);
     }
 }
@@ -91,12 +92,10 @@ pub fn text(text: &str, x: f32, y: f32, size: f32, color: Color) {
     draw_text_ex(text, x, y, params(color));
 }
 
-/// Feuillage qui roussit en brûlant.
-const EMBER: Color = style::rgb(0xd08a55);
 /// Épaisseur des traits (m).
 const LINE: f32 = 0.06;
 /// Épaisseur du fût d'une flèche (m).
-const ARROW_SHAFT: f32 = 0.1;
+const ARROW_SHAFT: f32 = 0.055;
 
 fn v(p: V) -> Vec2 {
     vec2(p.x, p.y)
@@ -116,12 +115,13 @@ pub fn ground(world: &World, effects: &Effects, view: View) {
     fire::torches(world, px);
     hills::grass(world, effects, view);
     if world.bodies.is_empty() {
-        terrain(world, view);
+        terrain(world, effects, view);
     } else {
         bodies(world, px);
     }
     ceiling(world);
     fire::blazes(world, effects, px);
+    trees::leaves(world, effects, px);
 }
 
 /// Plafond de la grotte : de la roche pleine au-dessus de la polyligne.
@@ -232,7 +232,7 @@ fn bodies(world: &World, px: f32) {
     }
 }
 
-fn terrain(world: &World, view: View) {
+fn terrain(world: &World, effects: &Effects, view: View) {
     let t = &world.terrain;
     let hills = hills::is_here(world);
     let (fill, ink) = if hills {
@@ -256,7 +256,7 @@ fn terrain(world: &World, view: View) {
         draw_triangle(a, vec2(b.x, bottom), vec2(a.x, bottom), fill);
     }
     if hills {
-        hills::cloud_shadows(world, view);
+        hills::cloud_shadows(world, effects, view);
     }
     let line = (LINE * 2.0).max(view.px() * 2.0);
     for (a, b) in segments() {
@@ -270,14 +270,11 @@ fn terrain(world: &World, view: View) {
 /// ce qu'on voit est ce que les flèches touchent.
 fn obstacles(world: &World, effects: &Effects, px: f32) {
     let pen = Pen::world(px);
-    let t = get_time() as f32;
     let wind = breeze(world);
     let tint = |c| hills::tint(world, c);
     for (i, o) in world.obstacles.iter().enumerate() {
         let (lo, hi) = (v(o.aabb.min), v(o.aabb.max));
         let (w, h) = (hi.x - lo.x, hi.y - lo.y);
-        // Un hasard propre à l'obstacle, toujours le même.
-        let salt = (lo.x * 97.0) as i32;
         match o.look {
             ObstacleLook::CubeWall => {
                 draw_rectangle(lo.x, lo.y, w, h, ROCK);
@@ -287,99 +284,88 @@ fn obstacles(world: &World, effects: &Effects, px: f32) {
                 let points = style::round_rect(lo, hi, h.min(w) * 0.45);
                 pen.shape(&points, tint(style::STONE), 0.3);
             }
-            ObstacleLook::Wall | ObstacleLook::BrokenWall => stone_wall(pen, o, tint),
+            ObstacleLook::Wall | ObstacleLook::BrokenWall => stone_wall(pen, o, wind, tint),
             // Les rangs du toit sont dessinés avec les murs.
             ObstacleLook::House => house::draw(world, effects, i, pen),
             ObstacleLook::Thatch | ObstacleLook::BurntThatch => {}
-            ObstacleLook::Trunk => {
-                // Un pied évasé, puis trois branches qui vont dans le feuillage.
-                // Brûlé, il reste tout noir, avec ses branches nues.
-                let c = lo.x + w / 2.0;
-                let burnt = effects.tree_burnt(world, i + 1);
-                let wood = tint(style::mix(style::WOOD, style::CHAR, burnt));
-                let top = vec2(c, hi.y - 0.2);
-                for dx in [-0.9, 0.0, 0.9] {
-                    let end = top + vec2(dx, 1.0 - 0.3 * f32::abs(dx));
-                    pen.limb(&[top - vec2(0.0, 0.6), end], w * 0.5, wood);
-                }
-                pen.shape(
-                    &[
-                        vec2(lo.x - w * 0.45, lo.y),
-                        vec2(lo.x, lo.y + 0.9),
-                        vec2(lo.x, hi.y),
-                        vec2(hi.x, hi.y),
-                        vec2(hi.x, lo.y + 0.9),
-                        vec2(hi.x + w * 0.45, lo.y),
-                    ],
-                    wood,
-                    0.1,
-                );
-                for dx in [-0.9, 0.0, 0.9] {
-                    let end = top + vec2(dx, 1.0 - 0.3 * f32::abs(dx));
-                    pen.stroke(&[top - vec2(0.0, 0.6), end], w * 0.5, wood);
-                }
-            }
-            ObstacleLook::Foliage | ObstacleLook::BurntFoliage => {
-                let burnt: f32 = effects.tree_burnt(world, i);
-                if burnt > 0.95 {
-                    continue;
-                }
-                let green = style::LEAVES[(hills::hash(salt, 1) * 2.0) as usize % 2];
-                let color = tint(style::mix(green, EMBER, (burnt * 1.8).min(0.85)));
-                let balls = [
-                    (0.19, 0.36, 0.34),
-                    (0.81, 0.34, 0.33),
-                    (0.50, 0.38, 0.38),
-                    (0.32, 0.68, 0.33),
-                    (0.68, 0.67, 0.34),
-                ]
-                .map(|(x, y, r)| {
-                    // Le feuillage bruisse, sans quitter sa boîte.
-                    let k = t * 1.8 + x * 5.0 + i as f32;
-                    let sway = vec2(wind * 0.05 + 0.035 * k.sin(), 0.025 * (k * 1.3).cos());
-                    // En feu, les boules fondent vers les branches.
-                    let at = vec2(x * w, y * h * (1.0 - 0.3 * burnt));
-                    (lo + at + sway * (0.5 + y), r * h * (1.0 - burnt).sqrt())
-                });
-                pen.blob(&balls, color, 0.3 * (1.0 - burnt));
-            }
+            // Les arbres sont dessinés en entier dans `trees`.
+            ObstacleLook::Trunk | ObstacleLook::Foliage | ObstacleLook::BurntFoliage => {}
         }
     }
+    trees::draw(world, effects, px);
 }
 
-/// Les deux pierres du rang `j` d'un muret : bord gauche, bord droit, couleur.
+/// Les pierres du rang `j` d'un muret : bord gauche, bord droit, couleur.
 /// Un rang garde les mêmes quand le haut du muret tombe.
-pub fn wall_row(x0: f32, x1: f32, j: i32) -> [(f32, f32, Color); 2] {
-    let salt = (x0 * 97.0) as i32;
-    // Coupées à une place qui change.
-    let cut = x0 + (x1 - x0) * (0.3 + 0.4 * hills::hash(salt + j, 2));
-    [(x0, cut), (cut, x1)].map(|(a, b)| {
-        let k = 0.06 * hills::hash(salt + j * 7 + (a * 10.0) as i32, 3);
-        (a, b, style::mix(style::STONE, INK, k))
-    })
+pub fn wall_row(x0: f32, x1: f32, j: i32) -> Vec<(f32, f32, Color)> {
+    let salt = (x0 * 97.0) as i32 + j * 7;
+    let mut row = Vec::new();
+    let mut a = x0;
+    while a < x1 {
+        let n = row.len() as i32;
+        // Des largeurs inégales, et un rang sur deux commence par une petite
+        // pierre : les joints ne s'alignent pas.
+        let mut wide = 0.42 + 0.3 * hills::hash(salt + n, 2);
+        if n == 0 && j % 2 == 0 {
+            wide *= 0.65;
+        }
+        let b = if x1 - a - wide < 0.3 { x1 } else { a + wide };
+        let k = 0.07 * hills::hash(salt + n, 3);
+        row.push((a, b, style::mix(style::STONE, INK, k)));
+        a = b;
+    }
+    row
 }
 
-/// Un vieux muret de pierres sèches, avec un peu de lierre en haut s'il est
-/// entier.
-fn stone_wall(pen: Pen, o: &Obstacle, tint: impl Fn(Color) -> Color) {
+/// Un vieux muret de pierres sèches, avec du lierre qui retombe d'un côté s'il
+/// est entier.
+fn stone_wall(pen: Pen, o: &Obstacle, wind: f32, tint: impl Fn(Color) -> Color) {
     let (lo, hi) = (v(o.aabb.min), v(o.aabb.max));
     let rows = o.rows() as i32;
     let row_h = (hi.y - lo.y) / rows as f32;
-    // Un fond de la couleur du trait : les joints entre les pierres.
-    pen.shape(&style::round_rect(lo, hi, 0.1), pen.ink, 0.0);
-    let thin = pen.thin(0.5);
+    let salt = (lo.x * 97.0) as i32;
+    // Des joints sombres entre les pierres.
+    let inside = style::round_rect(lo + vec2(0.1, 0.0), hi - vec2(0.1, 0.12), 0.1);
+    pen.thin(0.2).shape(&inside, pen.ink, 0.0);
+    let thin = pen.thin(0.75);
     for j in 0..rows {
-        let y = lo.y + j as f32 * row_h;
-        for (x0, x1, color) in wall_row(lo.x, hi.x, j) {
-            let points = style::round_rect(vec2(x0, y), vec2(x1, y + row_h), 0.13);
-            thin.shape(&points, tint(color), 0.07);
+        let y = lo.y + (j as f32 + 0.5) * row_h;
+        for (n, (x0, x1, color)) in wall_row(lo.x, hi.x, j).into_iter().enumerate() {
+            let c = vec2((x0 + x1) / 2.0, y);
+            let half = vec2(x1 - x0 - 0.04, row_h - 0.03) / 2.0;
+            // Posée un peu de travers.
+            let tilt = 0.1 * (hills::hash(salt + j * 11 + n as i32, 4) - 0.5);
+            let turn = Vec2::from_angle(tilt);
+            let points: Vec<Vec2> = style::round_rect(-half, half, 0.15)
+                .into_iter()
+                .map(|p| c + turn.rotate(p))
+                .collect();
+            thin.shape(&points, tint(color), 0.08);
         }
     }
     if o.look == ObstacleLook::BrokenWall {
         return;
     }
-    let ivy = [(0.75, -0.05, 0.26), (1.0, -0.3, 0.24), (0.98, -0.68, 0.19)]
-        .map(|(x, y, r)| (vec2(lo.x + x * (hi.x - lo.x), hi.y + y), r));
+    let t = get_time() as f32;
+    let flip = if hills::hash(salt, 5) < 0.5 {
+        1.0
+    } else {
+        -1.0
+    };
+    let edge = if flip > 0.0 { hi.x } else { lo.x };
+    let ivy = [
+        (-0.85, 0.02, 0.2),
+        (-0.55, 0.0, 0.3),
+        (-0.15, -0.1, 0.34),
+        (0.02, -0.52, 0.28),
+        (-0.04, -0.92, 0.24),
+        (0.05, -1.28, 0.17),
+    ]
+    .map(|(x, y, r)| {
+        let own = t * 2.0 + y * 7.0;
+        let sway = vec2(wind * 0.05 + 0.02 * own.sin(), 0.015 * own.cos());
+        (vec2(edge + x * flip, hi.y + y) + sway, r)
+    });
     pen.blob(&ivy, tint(style::LEAVES[0]), 0.1);
 }
 
@@ -559,46 +545,60 @@ fn draw_arrow(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32) {
 /// Comme `draw_arrow`, avec les détails (pointe, empennage, épaisseurs)
 /// multipliés par `k` : sert à dessiner une flèche en grand, à l'écran.
 fn draw_arrow_scaled(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32, k: f32) {
-    draw_shaft(tail, tip, kind, px, k);
-    let ink = style::mix(style::OUTLINE, INK, 0.45);
     let dir = (tip - tail).normalize_or_zero();
     let side = vec2(-dir.y, dir.x);
-    let color = kind_color(kind);
+    // Le fût s'arrête dans la pointe, qui reste bien fine.
+    draw_shaft(tail, tip - dir * (0.15 * k), kind, px, k);
+    let ink = arrow_ink();
     // Pointe : sombre, ou de la couleur du pouvoir, cernée de sombre.
+    let long = (0.27 * k).max(px * 4.0);
     let head = |grow: f32, c: Color| {
-        let front = tip + dir * grow * 1.6;
-        let base = tip - dir * (0.30 * k + grow);
-        let half = side * (0.13 * k + grow);
+        let front = tip + dir * grow * 1.8;
+        let base = tip - dir * (long + grow);
+        let half = side * (long * 0.36 + grow);
         draw_triangle(front, base + half, base - half, c);
     };
     if kind == ArrowKind::Normal {
         head(0.0, ink);
     } else {
-        head((0.04 * k).max(px), ink);
-        head(0.0, color);
+        head((0.025 * k).max(px * 0.8), ink);
+        head(0.0, kind_color(kind));
     }
     if kind == ArrowKind::Explosive {
         let base = tip - dir * (0.28 * k);
-        let r = (0.12 * k).max(px * 3.0);
-        draw_circle(base.x, base.y, r + (0.03 * k).max(px), ink);
-        draw_circle(base.x, base.y, r, color);
+        let r = (0.095 * k).max(px * 2.4);
+        draw_circle(base.x, base.y, r + (0.025 * k).max(px * 0.8), ink);
+        draw_circle(base.x, base.y, r, kind_color(kind));
+    }
+}
+
+fn arrow_ink() -> Color {
+    style::mix(style::OUTLINE, INK, 0.45)
+}
+
+/// Couleur de l'empennage : celle du trait, ou celle du pouvoir de la flèche.
+fn feather_color(kind: ArrowKind) -> Color {
+    if kind == ArrowKind::Normal {
+        arrow_ink()
+    } else {
+        kind_color(kind)
     }
 }
 
 /// Le fût et l'empennage d'une flèche, sans sa pointe.
 fn draw_shaft(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32, k: f32) {
-    let shaft = (ARROW_SHAFT * k).max(px * 2.2);
-    let ink = style::mix(style::OUTLINE, INK, 0.45);
-    draw_line(tail.x, tail.y, tip.x, tip.y, shaft, ink);
+    let shaft = (ARROW_SHAFT * k).max(px * 1.5);
+    draw_line(tail.x, tail.y, tip.x, tip.y, shaft, arrow_ink());
     let dir = (tip - tail).normalize_or_zero();
     let side = vec2(-dir.y, dir.x);
-    let color = kind_color(kind);
-    // Empennage : deux chevrons, de la couleur du pouvoir.
-    let feather = (LINE * 1.2 * k).max(px * 2.0);
-    for back in [0.0, 0.17] {
-        let root = tail + dir * ((0.16 + back) * k);
+    // Empennage : deux chevrons aussi fins que le fût.
+    let color = feather_color(kind);
+    let feather = (0.045 * k).max(px * 1.1);
+    let size = k.max(px * 7.0);
+    for back in [0.0, 0.15] {
+        let root = tail + dir * (back * size);
         for s in [1.0, -1.0] {
-            let end = root + (side * (0.15 * s) - dir * 0.16) * k;
+            let end = root + (side * (0.12 * s) - dir * 0.14) * size;
             draw_line(root.x, root.y, end.x, end.y, feather, color);
         }
     }
@@ -665,16 +665,16 @@ pub fn offscreen_bubble(b: &Bubble) {
 /// l'empennage dans la couleur du pouvoir `kind`. Renvoie la largeur occupée.
 pub fn arrow_count(count: u32, kind: ArrowKind, top_left: Vec2, height: f32) -> f32 {
     let step = height * 0.45;
-    let fletch = kind_color(kind);
+    let fletch = feather_color(kind);
     for i in 0..count {
         let x = top_left.x + height * 0.2 + i as f32 * step;
         let (tip, tail) = (vec2(x, top_left.y), vec2(x, top_left.y + height));
-        draw_line(x, tip.y + 2.0, x, tail.y, 2.5, INK);
+        draw_line(x, tip.y + 2.0, x, tail.y, 2.0, INK);
         let head = height * 0.26;
         draw_triangle(
             tip,
-            vec2(x - height * 0.13, tip.y + head),
-            vec2(x + height * 0.13, tip.y + head),
+            vec2(x - height * 0.1, tip.y + head),
+            vec2(x + height * 0.1, tip.y + head),
             INK,
         );
         // Empennage : deux paires de plumes rabattues vers l'arrière.
@@ -682,7 +682,7 @@ pub fn arrow_count(count: u32, kind: ArrowKind, top_left: Vec2, height: f32) -> 
             let y0 = tail.y - height * back;
             for s in [-1.0, 1.0] {
                 let end = vec2(x + s * height * 0.15, y0 + height * 0.14);
-                draw_line(x, y0, end.x, end.y, 3.0, fletch);
+                draw_line(x, y0, end.x, end.y, 2.0, fletch);
             }
         }
     }
@@ -1110,25 +1110,25 @@ pub fn wind(wind: f32, wind_max: f32, top_right: Vec2) {
         return;
     }
 
-    // Flèche épaisse : au moins un quart de la largeur, même par vent faible.
+    // Au moins un quart de la largeur, même par vent faible.
     let dir = wind.signum();
     let len = 50.0 + 140.0 * ratio;
     let (cx, cy) = (x + w / 2.0, y + 30.0);
     let (a, b) = (cx - dir * len / 2.0, cx + dir * len / 2.0);
-    let head = 18.0;
+    let head = 17.0;
     let color = ACCENT;
-    draw_line(a, cy, b - dir * head, cy, 10.0, color);
+    draw_line(a, cy, b - dir * head, cy, 4.5, color);
     draw_triangle(
         vec2(b, cy),
-        vec2(b - dir * head, cy - 14.0),
-        vec2(b - dir * head, cy + 14.0),
+        vec2(b - dir * head, cy - 8.5),
+        vec2(b - dir * head, cy + 8.5),
         color,
     );
     // Petites barbes à la queue, comme un empennage, pour lire le sens d'un coup d'œil.
     for k in 0..2 {
-        let tx = a + dir * (6.0 + k as f32 * 10.0);
-        draw_line(tx, cy, tx - dir * 10.0, cy - 12.0, 4.0, color);
-        draw_line(tx, cy, tx - dir * 10.0, cy + 12.0, 4.0, color);
+        let tx = a + dir * (k as f32 * 9.0);
+        draw_line(tx, cy, tx - dir * 10.0, cy - 9.0, 3.0, color);
+        draw_line(tx, cy, tx - dir * 10.0, cy + 9.0, 3.0, color);
     }
 }
 
