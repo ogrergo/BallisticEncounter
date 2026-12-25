@@ -15,6 +15,7 @@ use crate::flight::Flight;
 use crate::hills;
 use crate::i18n::{tr, tr_fr};
 use crate::insects;
+use crate::isles;
 use crate::mobile;
 use crate::mountain;
 use crate::net::{Net, NetState};
@@ -988,6 +989,7 @@ impl Duel {
         mountain::background(world, &self.flight.effects, self.view);
         cave::background(world, self.view);
         planets::background(world, self.view);
+        isles::background(world, &self.flight.effects, self.view);
         set_camera(&self.view.camera());
         let px = self.view.px();
         render::ground(world, &self.flight.effects, self.view);
@@ -1010,6 +1012,7 @@ impl Duel {
         render::arrows_in_animals(world, &arrows, &self.cfg, px);
         fire::arrows(world, &self.flight.arrow_flames(&arrows), px);
         hills::foreground(world, &self.flight.effects, self.view);
+        isles::front(world, &self.flight.effects.depths, self.view);
         if dream::is_here(world) {
             let archers = (0..world.archers.len()).filter(|&i| !self.hidden(i));
             let cast = dream::Cast {
@@ -1599,6 +1602,9 @@ impl Duel {
                     "Ta fleche a touche une chauve-souris",
                     "Your arrow hit a bat",
                 ),
+                AnimalKind::Gull => {
+                    tr("Ta fleche a touche une mouette", "Your arrow hit a seagull")
+                }
                 AnimalKind::Fish => tr(
                     "Ta fleche a touche un poisson volant",
                     "Your arrow hit a flying fish",

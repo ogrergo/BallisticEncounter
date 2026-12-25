@@ -190,7 +190,7 @@ pub fn world(world: &World, view: View) {
         for (i, body) in world.bodies.iter().enumerate() {
             if let ballistic_core::Shape::Poly(points) = &body.shape {
                 let points: Vec<Vec2> = points.iter().map(|&p| v(p)).collect();
-                islet(pen, &points, salt + i as i32 * 17, t);
+                islet(pen, &points, salt + i as i32 * 17, t, &SOIL);
                 if let Some(x) = falls {
                     basin(pen, &points, x, t);
                 }
@@ -288,9 +288,26 @@ fn lawn(points: &[Vec2]) -> Option<(f32, f32, f32)> {
     Some((flat().reduce(f32::min)?, flat().reduce(f32::max)?, top))
 }
 
+/// Couleurs d'un îlot.
+pub struct Soil {
+    pub earth: Color,
+    pub spot: Color,
+    pub turf: Color,
+    pub dark: Color,
+    pub flower: Color,
+}
+
+const SOIL: Soil = Soil {
+    earth: EARTH,
+    spot: EARTH_SPOT,
+    turf: TURF,
+    dark: TURF_DARK,
+    flower: rgb(0xf6d18e),
+};
+
 /// Un îlot : la terre, exactement là où se plantent les flèches, l'herbe qui
 /// déborde un peu, et des lianes.
-fn islet(pen: Pen, points: &[Vec2], salt: i32, t: f32) {
+pub fn islet(pen: Pen, points: &[Vec2], salt: i32, t: f32, soil: &Soil) {
     let Some((left, right, top)) = lawn(points) else {
         return;
     };
@@ -310,16 +327,16 @@ fn islet(pen: Pen, points: &[Vec2], salt: i32, t: f32) {
             foot + vec2(sway, -long * k)
         };
         let vine: Vec<Vec2> = (0..=5).map(|i| at(i as f32 / 5.0)).collect();
-        pen.stroke(&vine, 0.07_f32.max(pen.px), TURF_DARK);
+        pen.stroke(&vine, 0.07_f32.max(pen.px), soil.dark);
         for i in 1..=4 {
             let side = if i % 2 == 0 { 0.1 } else { -0.1 };
-            pen.dot(at(i as f32 / 4.0) + vec2(side, 0.0), 0.11, TURF_DARK);
+            pen.dot(at(i as f32 / 4.0) + vec2(side, 0.0), 0.11, soil.dark);
         }
     }
-    pen.shape(&rounded(points), EARTH, 0.25);
+    pen.shape(&rounded(points), soil.earth, 0.25);
     for (u, k, size) in [(0.36, 0.42, 0.2), (0.62, 0.34, 0.26), (0.5, 0.68, 0.17)] {
         let at = vec2(left + wide * (u + 0.06 * (r(138) - 0.5)), top - deep * k);
-        pen.dot(at, size * (0.8 + 0.4 * r(139)), EARTH_SPOT);
+        pen.dot(at, size * (0.8 + 0.4 * r(139)), soil.spot);
     }
     // L'herbe : plate dessus, en festons dessous.
     let waves = (wide / 0.95).round().max(3.0);
@@ -333,19 +350,19 @@ fn islet(pen: Pen, points: &[Vec2], salt: i32, t: f32) {
         let y = top - 0.28 - (0.12 + 0.3 * drip) * edge;
         turf.push(vec2(left - 0.05 + (wide + 0.1) * u, y));
     }
-    pen.shape(&turf, TURF, 0.0);
-    let dark = pen.ink(TURF_DARK);
+    pen.shape(&turf, soil.turf, 0.0);
+    let dark = pen.ink(soil.dark);
     let blades = (wide / 0.42) as i32;
     for i in 0..blades {
         let x = left + 0.25 + (wide - 0.5) * (i as f32 + r(140)) / blades as f32;
         let tall = 0.22 + 0.3 * hash(salt + i, 141);
         let sway = 0.08 * (t * 1.6 + x).sin();
         let foot = vec2(x, top);
-        let color = if i % 3 == 0 { TURF } else { TURF_DARK };
+        let color = if i % 3 == 0 { soil.turf } else { soil.dark };
         let blade = [foot, foot + vec2(sway + 0.05, tall)];
         dark.stroke(&blade, 0.07_f32.max(pen.px), color);
         if hash(salt + i, 142) < 0.14 {
-            let color = if i % 2 == 0 { CREAM } else { rgb(0xf6d18e) };
+            let color = if i % 2 == 0 { CREAM } else { soil.flower };
             pen.dot(blade[1], 0.11, color);
         }
     }

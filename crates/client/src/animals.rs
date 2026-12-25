@@ -6,6 +6,7 @@
 
 use crate::dream;
 use crate::hills;
+use crate::isles;
 use crate::style::{mix, rgb, shade, Pen, OUTLINE};
 use ballistic_core::{Animal, AnimalKind, AnimalState, Vec2 as V, World, MOUSE_BODY, SHEEP_BODY};
 use macroquad::prelude::*;
@@ -23,6 +24,8 @@ const WOOL: Color = rgb(0xfffaf0);
 const TIN: [Color; 2] = [rgb(0xa9b8cf), rgb(0xd9b3b9)];
 const BRASS: Color = rgb(0xefc777);
 const SCALES: [Color; 3] = [rgb(0xf4a28e), rgb(0x8fcdd0), rgb(0xf6d18e)];
+const FEATHER: Color = rgb(0xfffdf8);
+const GULL_WING: Color = rgb(0xc9d8e2);
 const FIN: Color = rgb(0xfff7f3);
 const SHEEP_FACE: Color = rgb(0x6b6480);
 const BELLY: Color = rgb(0xead9bf);
@@ -159,6 +162,7 @@ pub fn draw(world: &World, shown: &[Shown], px: f32) {
             AnimalKind::Marmot => marmot(world, a, s, MARMOT_FUR[i % 3], px, t + own),
             AnimalKind::Bat => bat(a, s, px, t + own),
             AnimalKind::Sheep => sheep(a, s, px, t + own),
+            AnimalKind::Gull => gull(a, s, px, t + own),
             AnimalKind::Fish => fish(a, s, SCALES[i % 3], px, t + own),
             AnimalKind::Mouse => mouse(a, s, TIN[i % 2], px, t + own),
         }
@@ -171,6 +175,7 @@ pub fn draw(world: &World, shown: &[Shown], px: f32) {
                 AnimalKind::Sheep => WOOL,
                 AnimalKind::Mouse => BRASS,
                 AnimalKind::Fish => dream::foam(),
+                AnimalKind::Gull => FEATHER,
             };
             fluff(vec2(s.at.x, s.at.y), color, s.dead_for, px);
         }
@@ -490,6 +495,52 @@ fn sheep(a: &Animal, s: &Shown, px: f32, t: f32) {
         ..pose
     };
     eye(pen, &look, 0.57, head + 0.03, 0.032, dead);
+}
+
+/// Une mouette, qui plane et bat des ailes en montant. `t` : temps propre à
+/// cette mouette (s).
+fn gull(a: &Animal, s: &Shown, px: f32, t: f32) {
+    let dead = !a.is_alive();
+    let pen = Pen::world(px).thin(0.85).ink(isles::LINE);
+    let tilt = if dead {
+        -(TAU + 0.5) * (1.0 - (-2.5 * s.dead_for).exp())
+    } else {
+        (s.climb * 0.12).clamp(-0.35, 0.35)
+    };
+    let pose = Pose::new(vec2(s.at.x, s.at.y), BIRD, s.facing, tilt);
+    let all = |points: &[(f32, f32)]| -> Vec<Vec2> {
+        points.iter().map(|&(x, y)| pose.at(x, y)).collect()
+    };
+    let beat = match a.state {
+        AnimalState::Alive if s.climb > -0.3 => (t * 7.0).sin(),
+        AnimalState::Alive => 0.35 + 0.1 * (t * 2.0).sin(),
+        AnimalState::Falling => 0.9,
+        AnimalState::Down => -0.1,
+    };
+    // L'aile du fond, puis le corps, puis l'aile de devant.
+    let wing = |x: f32, k: f32| {
+        all(&[
+            (x + 0.1, 0.05),
+            (x + 0.03, 0.1 + 0.2 * beat * k),
+            (x - 0.18, 0.12 + 0.42 * beat * k),
+            (x - 0.4, 0.06 + 0.5 * beat * k),
+            (x - 0.2, 0.02 + 0.2 * beat * k),
+            (x - 0.12, -0.02),
+        ])
+    };
+    pen.shape(&wing(0.1, 0.85), GULL_WING, 0.0);
+    pen.shape(&all(&[(0.29, 0.13), (0.43, 0.07), (0.28, 0.05)]), BEAK, 0.0);
+    let tail = [(-0.15, 0.07), (-0.42, 0.07), (-0.4, -0.03), (-0.12, -0.07)];
+    pen.shape(&all(&tail), FEATHER, 0.0);
+    let r = |k: f32| k * BIRD;
+    let body = [
+        (pose.at(-0.1, 0.0), r(0.105)),
+        (pose.at(0.04, 0.01), r(0.13)),
+        (pose.at(0.22, 0.09), r(0.1)),
+    ];
+    pen.blob(&body, FEATHER, 0.05);
+    eye(pen, &pose, 0.25, 0.11, r(0.022), dead);
+    pen.shape(&wing(0.0, 1.0), GULL_WING, 0.0);
 }
 
 /// Un poisson volant, qui bat de ses nageoires. `t` : temps propre à ce

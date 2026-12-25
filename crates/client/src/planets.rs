@@ -7,6 +7,7 @@
 //! simulation, rien ici n'y touche.
 
 use crate::hills::hash;
+use crate::isles;
 use crate::mountain::strip;
 use crate::scene::paint::{fade, glowing};
 use crate::sky::{layer, middle, HORIZON};
@@ -94,16 +95,17 @@ fn discs(world: &World) -> impl Iterator<Item = (Vec2, f32)> + '_ {
     })
 }
 
-/// Les planètes touchées s'enfoncent un peu, puis reviennent.
+/// Les planètes et les îles flottantes touchées s'enfoncent un peu, puis
+/// reviennent.
 #[derive(Clone, Default)]
 pub struct Sinking {
-    /// Écart et vitesse de chaque planète.
+    /// Écart et vitesse de chaque planète ou île.
     all: Vec<(Vec2, Vec2)>,
 }
 
 impl Sinking {
     pub fn add(&mut self, event: &Event, world: &World) {
-        if !is_here(world) {
+        if !is_here(world) && !isles::is_here(world) {
             return;
         }
         let (at, push) = match *event {
@@ -112,12 +114,18 @@ impl Sinking {
             _ => return,
         };
         self.all.resize(world.bodies.len(), Default::default());
-        let near = |&(_, (c, r)): &(usize, (Vec2, f32))| (at.distance(c) - r).abs() < 2.0;
-        if let Some((i, (c, r))) = discs(world).enumerate().find(near) {
+        let p = V::new(at.x, at.y);
+        let near = |&i: &usize| (world.bodies[i].surface(p).0 - p).length() < 2.0;
+        let Some(i) = (0..world.bodies.len()).find(near) else {
+            return;
+        };
+        self.all[i].1 += match world.bodies[i].shape {
             // Une petite planète recule davantage.
-            let push = push * (8.0 / r).clamp(0.7, 1.8);
-            self.all[i].1 += (c - at).normalize_or_zero() * push;
-        }
+            Shape::Disc { center, radius } => {
+                (v(center) - at).normalize_or_zero() * push * (8.0 / radius).clamp(0.7, 1.8)
+            }
+            Shape::Poly(_) => vec2(0.0, -push * 1.4),
+        };
     }
 
     pub fn update(&mut self, dt: f32) {
@@ -128,8 +136,8 @@ impl Sinking {
         }
     }
 
-    /// De combien est déplacée la planète `i`.
-    fn body(&self, i: usize) -> Vec2 {
+    /// De combien est déplacée la planète ou l'île `i`.
+    pub fn body(&self, i: usize) -> Vec2 {
         self.all.get(i).map_or(Vec2::ZERO, |b| b.0)
     }
 
@@ -138,8 +146,12 @@ impl Sinking {
         if self.all.is_empty() {
             return V::ZERO;
         }
-        let on = |&(_, (c, r)): &(usize, (Vec2, f32))| v(p).distance(c) < r + 1.5;
-        let off = (discs(world).enumerate().find(on)).map_or(Vec2::ZERO, |(i, _)| self.body(i));
+        let on = |&i: &usize| {
+            let body = &world.bodies[i];
+            body.contains(p) || (body.surface(p).0 - p).length() < 1.5
+        };
+        let off = (0..world.bodies.len()).find(on);
+        let off = off.map_or(Vec2::ZERO, |i| self.body(i));
         V::new(off.x, off.y)
     }
 }

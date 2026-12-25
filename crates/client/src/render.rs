@@ -6,6 +6,7 @@ use crate::effects::Effects;
 use crate::fire;
 use crate::hills;
 use crate::house;
+use crate::isles;
 use crate::mountain;
 use crate::offscreen::{self, Bubble};
 use crate::planets;
@@ -14,8 +15,8 @@ use crate::toybox;
 use crate::trees;
 use crate::view::View;
 use ballistic_core::{
-    Aabb, Archer, Arrow, ArrowKind, ArrowState, Character, Config, Obstacle, ObstacleLook, Shape,
-    Shot, Side, Vec2 as V, World, BLACK_HOLE_SWALLOW,
+    Aabb, Archer, Arrow, ArrowKind, ArrowState, Character, Config, Obstacle, ObstacleLook, Shot,
+    Side, Vec2 as V, World, BLACK_HOLE_SWALLOW,
 };
 use macroquad::prelude::*;
 use std::f32::consts::PI;
@@ -128,7 +129,7 @@ pub fn ground(world: &World, effects: &Effects, view: View) {
         } else if dream::is_here(world) {
             dream::world(world, view);
         } else {
-            bodies(world, px);
+            isles::world(world, &effects.depths, &effects.sinking, view);
         }
     }
     cave::ceiling(world, view);
@@ -164,32 +165,6 @@ fn wrap_copies(wrap: Option<Aabb>, p: V, reach: f32) -> Vec<V> {
         }
     }
     out
-}
-
-/// Planètes, îles : formes pleines bordées d'un trait.
-fn bodies(world: &World, px: f32) {
-    let line = (LINE * 2.0).max(px * 2.0);
-    for body in &world.bodies {
-        match &body.shape {
-            Shape::Disc { center, radius } => {
-                let c = v(*center);
-                draw_poly(c.x, c.y, 64, *radius, 0.0, GROUND);
-                draw_poly_lines(c.x, c.y, 64, *radius, 0.0, line, INK);
-            }
-            Shape::Poly(points) => {
-                let pts: Vec<Vec2> = points.iter().map(|&p| v(p)).collect();
-                // Polygone convexe : un éventail de triangles depuis le premier sommet.
-                for i in 1..pts.len().saturating_sub(1) {
-                    draw_triangle(pts[0], pts[i], pts[i + 1], GROUND);
-                }
-                for i in 0..pts.len() {
-                    let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
-                    draw_line(a.x, a.y, b.x, b.y, line, INK);
-                    draw_circle(a.x, a.y, line / 2.0, INK);
-                }
-            }
-        }
-    }
 }
 
 fn terrain(world: &World, effects: &Effects, view: View) {
@@ -403,6 +378,8 @@ pub fn trail(world: &World, arrow: usize, points: &[V], px: f32) {
         toybox::TRAIL
     } else if dream::is_here(world) {
         dream::TRAIL
+    } else if isles::is_here(world) {
+        isles::TRAIL
     } else {
         Color::new(0.62, 0.62, 0.59, 1.0)
     };
@@ -869,7 +846,9 @@ const FULL_WIND: f32 = 4.2;
 /// petit souffle sur les cartes à ciel ouvert, même sans vent dans la partie.
 pub fn breeze(world: &World) -> f32 {
     let w = (world.wind / FULL_WIND).clamp(-1.0, 1.0);
-    let open = world.bodies.is_empty() && !cave::is_here(world) && !toybox::is_here(world);
+    let open = (world.bodies.is_empty() || isles::is_here(world))
+        && !cave::is_here(world)
+        && !toybox::is_here(world);
     if open && w.abs() < 0.25 {
         return if w < 0.0 { -0.25 } else { 0.25 };
     }

@@ -6,6 +6,7 @@ use crate::cave::{self, Cavern};
 use crate::dream::Passages;
 use crate::fire;
 use crate::hills::{self, hash};
+use crate::isles::Depths;
 use crate::mountain::Snow;
 use crate::planets::Sinking;
 use crate::render;
@@ -63,6 +64,8 @@ pub struct Effects {
     pub toys: Toys,
     /// Anneaux de la Boucle.
     pub passages: Passages,
+    /// Mer de nuages des Îles flottantes.
+    pub depths: Depths,
     /// Nuages, brume.
     pub sky: Sky,
     /// Coups reçus par les arbres : où, et depuis combien de temps (s).
@@ -153,6 +156,7 @@ impl Effects {
         self.sinking.update(dt);
         self.toys.update(dt, world);
         self.passages.update(dt, world);
+        self.depths.update(dt, world);
         // Le feu suit la simulation pendant le vol, puis continue seul.
         let since = |at: u64| (world.tick as f32 - at as f32) / TICK_RATE;
         fn track(ages: &mut Vec<f32>, dt: f32, starts: impl Iterator<Item = f32>) {

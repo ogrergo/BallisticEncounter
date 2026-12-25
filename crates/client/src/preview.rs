@@ -5,6 +5,7 @@ use crate::animals;
 use crate::dream;
 use crate::effects::{self, Effects};
 use crate::insects;
+use crate::isles;
 use crate::render;
 use crate::scene::paint::{Paint, TEXT};
 use crate::scene::vignette;
@@ -105,6 +106,7 @@ impl Preview {
         render::extras(&self.world, px);
         let shown = animals::resting(&self.world);
         animals::draw(&self.world, &shown, px);
+        isles::front(&self.world, &still.depths, view);
         let archers: Vec<_> = (0..self.world.archers.len())
             .map(|i| self.portrait(i))
             .collect();

@@ -15,6 +15,7 @@ mod hills;
 mod house;
 mod i18n;
 mod insects;
+mod isles;
 mod lobby;
 mod mobile;
 mod mountain;
