@@ -1892,6 +1892,11 @@ impl World {
                     // le bas pour sortir du plafond).
                     let speed = dv.length();
                     let dv = Vec2::new(dv.x, up * (up * dv.y).max(0.5 * speed));
+                    if arrow.kind == ArrowKind::Explosive {
+                        // Elle a déjà explosé : sinon, deux explosives plantées
+                        // côte à côte s'arrachent et éclatent sans fin.
+                        arrow.kind = ArrowKind::Normal;
+                    }
                     arrow.pos += Vec2::new(0.0, 0.05 * up);
                     arrow.vel = dv;
                     arrow.spin = if dv.x >= 0.0 { -BLAST_SPIN } else { BLAST_SPIN };
