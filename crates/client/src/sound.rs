@@ -69,7 +69,6 @@ const WHISTLE: f32 = 5.0;
 /// Force des sons qui durent, de 0 (silence) à 1.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Ambience {
-    pub wind: f32,
     pub leaves: f32,
     pub birds: f32,
     pub fire: f32,
@@ -212,10 +211,9 @@ pub fn surroundings(world: &World, effects: &Effects, calm: f32) -> Ambience {
     if !hills::is_here(world) {
         return a;
     }
-    a.wind = 0.4 + 0.6 * breeze(world).abs();
     let tree = |o: &ballistic_core::Obstacle| o.look == ObstacleLook::Foliage;
     if world.obstacles.iter().any(tree) {
-        a.leaves = a.wind;
+        a.leaves = 0.4 + 0.6 * breeze(world).abs();
     }
     // Les oiseaux se taisent un moment après un tir, et sous la pluie.
     let bird = |a: &ballistic_core::Animal| a.kind == AnimalKind::Bird && a.is_alive();
@@ -232,7 +230,7 @@ mod imp {
     #[link(wasm_import_module = "env")]
     extern "C" {
         fn sound_play(name: *const u8, len: u32, pan: f32, tone: f32);
-        fn sound_ambience(wind: f32, leaves: f32, birds: f32, fire: f32, hole: f32);
+        fn sound_ambience(leaves: f32, birds: f32, fire: f32, hole: f32);
         fn sound_muted() -> u32;
         fn sound_set_muted(on: u32);
     }
@@ -242,7 +240,7 @@ mod imp {
     }
 
     pub fn ambience(a: Ambience) {
-        unsafe { sound_ambience(a.wind, a.leaves, a.birds, a.fire, a.black_hole) }
+        unsafe { sound_ambience(a.leaves, a.birds, a.fire, a.black_hole) }
     }
 
     pub fn muted() -> bool {
@@ -256,7 +254,7 @@ mod imp {
     /// Version attendue par `web/sound.js` (vérifiée au chargement par gl.js).
     #[no_mangle]
     pub extern "C" fn ballistic_sound_crate_version() -> u32 {
-        1
+        2
     }
 }
 

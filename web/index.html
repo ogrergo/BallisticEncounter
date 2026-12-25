@@ -91,8 +91,9 @@
   <script src="net.js"></script>
   <!-- Téléphones : taille d'affichage, clavier, plein écran. -->
   <script src="mobile.js"></script>
-  <!-- Sons, fabriqués dans le navigateur. -->
-  <script src="sound.js"></script>
-  <script>load("client.wasm");</script>
+  <!-- Sons, fabriqués dans le navigateur. Le « ?2 » évite qu'un navigateur
+       mélange une ancienne copie de l'un avec la nouvelle de l'autre. -->
+  <script src="sound.js?2"></script>
+  <script>load("client.wasm?2");</script>
 </body>
 </html>
