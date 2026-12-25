@@ -339,6 +339,8 @@ fn arrows_come_back_from_the_other_side_on_the_loop() {
             1
         };
         let mut w = start.clone();
+        // Un poisson volant arrêterait la flèche.
+        w.animals.clear();
         w.fire(
             left,
             Shot {

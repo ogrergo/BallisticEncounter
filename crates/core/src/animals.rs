@@ -2,14 +2,14 @@
 //! et oiseaux en l'air ou posés sur un arbre ou un toit ; sur Montagne,
 //! marmottes qui plongent dans la neige ; dans la Grotte, chauves-souris qui
 //! dorment au plafond ; sur Planètes, moutons qui font le tour de la leur ; dans
-//! le Cube, souris mécaniques.
+//! le Cube, souris mécaniques ; sur Boucle, un banc de poissons volants.
 //!
 //! Touchés, ils meurent et arrêtent la flèche : elle reste plantée dedans et
 //! ils tombent ensemble. Ils font donc partie de la simulation, au bit près
 //! comme le reste. Ils ne bougent que pendant qu'elle tourne : entre deux
 //! tours, c'est le client qui les anime.
 
-use crate::geom::{segment_aabb_hit, segment_circle};
+use crate::geom::{segment_aabb_hit, segment_circle, Aabb};
 use crate::world::ObstacleLook;
 use crate::{Climate, Config, Event, Rng, Shape, Vec2, World, FIRE_RADIUS};
 use core::f32::consts::TAU;
@@ -82,6 +82,24 @@ const MOUSE_GAIT: Gait = Gait {
     walk: (90.0, 240.0),
     flee: 90,
 };
+
+/// Poissons volants du banc, et écart entre deux au départ (m).
+const FISH: usize = 5;
+const FISH_GAP: f32 = 1.7;
+const FISH_RADIUS: f32 = 0.42;
+/// Vitesse du banc, et la plus grande d'un poisson qui fuit (m/s).
+const FISH_CRUISE: f32 = 2.1;
+const FISH_DART: f32 = 6.0;
+/// Une flèche qui passe plus près que ça éparpille le banc (m).
+const FISH_NEAR_MISS: f32 = 3.0;
+/// Fuite d'un poisson effrayé (pas), et sa poussée (m/s²).
+const FISH_FLEE: u32 = 48;
+const FISH_BURST: f32 = 14.0;
+/// Écarts gardés avec un îlot et avec un archer (m).
+const FISH_SHORE: f32 = 2.4;
+const FISH_ARCHER_GAP: f32 = 4.0;
+/// Un poisson touché ne refait le tour par le haut qu'une fois.
+const FISH_FALLS: u32 = 1;
 
 /// Demi-largeur et demi-hauteur du huit que vole un oiseau (m).
 const ROUND: Vec2 = Vec2::new(3.2, 0.7);
@@ -156,6 +174,8 @@ pub enum AnimalKind {
     Sheep,
     /// Elle file sur le parquet et se retourne aux murs.
     Mouse,
+    /// Il traverse la carte en banc et revient par l'autre bord.
+    Fish,
 }
 
 impl AnimalKind {
@@ -191,7 +211,7 @@ pub struct Animal {
     /// Pas avant le prochain bond du lapin, ou avant que l'oiseau ne se pose
     /// ou ne s'envole.
     rest: u32,
-    /// Bonds de fuite qui restent au lapin, ou pas de fuite au mouton et à la souris.
+    /// Bonds de fuite qui restent au lapin, ou pas de fuite au mouton, à la souris et au poisson.
     pub fear: u32,
     /// Pas que le lapin passera encore dans son terrier, ou la marmotte sous
     /// la neige, où rien ne les touche.
@@ -306,8 +326,14 @@ impl Animal {
             AnimalKind::Bird | AnimalKind::Bat => BIRD_RADIUS,
             AnimalKind::Sheep => SHEEP_RADIUS,
             AnimalKind::Mouse => MOUSE_RADIUS,
+            AnimalKind::Fish => FISH_RADIUS,
         }
     }
+}
+
+/// Écart de hauteur du poisson `i` avec le milieu du banc (m).
+fn fish_row(i: usize) -> f32 {
+    (i % 3) as f32 * 1.3 - 1.3
 }
 
 impl World {
@@ -467,6 +493,100 @@ impl World {
                 }
             }
         }
+    }
+
+    /// Hauteur où nage le banc, au milieu de la carte.
+    fn fish_lane(&self, b: &Aabb) -> f32 {
+        let u = Rng::new(self.seed ^ 0xF154_5C40_01A2_93BE).range(0.35, 0.6);
+        b.min.y + (b.max.y - b.min.y) * u
+    }
+
+    /// Lâche le banc de poissons volants, loin des îlots et des archers.
+    pub(crate) fn place_fish(&mut self) {
+        let Some(b) = self.wrap else {
+            return;
+        };
+        let mut rng = Rng::new(self.seed ^ 0x0F15_4B0C_6E27_D8A5);
+        let lane = self.fish_lane(&b);
+        let side = if rng.next_f32() < 0.5 { -1.0 } else { 1.0 };
+        for _ in 0..60 {
+            let head = rng.range(b.min.x, b.max.x);
+            let school: Vec<Vec2> = (0..FISH)
+                .map(|i| {
+                    let back = i as f32 * FISH_GAP * side;
+                    b.wrap(Vec2::new(head - back, lane + fish_row(i)))
+                })
+                .collect();
+            let free = |p: &Vec2| {
+                (self.bodies.iter())
+                    .all(|o| !o.contains(*p) && (o.surface(*p).0 - *p).length() > 1.5)
+                    && (self.archers.iter()).all(|a| (a.pos - *p).length() > FISH_ARCHER_GAP + 2.0)
+            };
+            if school.iter().all(free) {
+                for at in school {
+                    let mut fish = Animal::new(AnimalKind::Fish, at);
+                    fish.facing = side;
+                    fish.vel = Vec2::new(side * FISH_CRUISE, 0.0);
+                    self.animals.push(fish);
+                }
+                return;
+            }
+        }
+    }
+
+    /// Un poisson suit le banc, contourne les îlots et les archers, et file
+    /// loin d'une flèche qui passe près de lui.
+    fn step_fish(&mut self, k: usize, cfg: &Config) {
+        let Some(b) = self.wrap else {
+            return;
+        };
+        let mut a = self.animals[k];
+        let dt = cfg.dt;
+        let row = k % FISH;
+        let wave = libm::sinf(self.tick as f32 * dt * 0.5 + row as f32 * 0.35) * 2.5;
+        let goal = self.fish_lane(&b) + fish_row(row) + wave;
+        let climb = ((goal - a.pos.y) * 0.9).clamp(-3.0, 3.0);
+        // Un banc qui se retourne garde son sens de départ.
+        a.vel.x += (a.facing * FISH_CRUISE - a.vel.x) * 1.2 * dt;
+        a.vel.y += (climb - a.vel.y) * 1.6 * dt;
+        for arrow in self.arrows.iter().filter(|w| w.is_moving()) {
+            let away = b.shortest(a.pos - arrow.pos);
+            if away.length() < FISH_NEAR_MISS {
+                a.fear = FISH_FLEE;
+                a.vel += away.normalized() * (FISH_BURST * dt);
+            }
+        }
+        a.fear = a.fear.saturating_sub(1);
+        // Il passe au-dessus ou au-dessous de ce qu'il a devant lui.
+        let mut avoid = |away: Vec2, gap: f32| {
+            let d = away.length();
+            if d < gap {
+                let up = if away.y >= 0.0 { 1.0 } else { -1.0 };
+                let push = away.normalized() + Vec2::new(0.0, up);
+                a.vel += push * ((1.0 - d / gap) * 22.0 * dt);
+            }
+        };
+        for body in &self.bodies {
+            let (near, _) = body.surface(a.pos);
+            avoid(a.pos - near, FISH_SHORE);
+        }
+        for archer in self.archers.iter().filter(|w| w.is_alive()) {
+            avoid(a.pos - archer.pos - archer.up, FISH_ARCHER_GAP);
+        }
+        let speed = a.vel.length();
+        if speed > FISH_DART {
+            a.vel = a.vel * (FISH_DART / speed);
+        }
+        let mut to = a.pos + a.vel * dt;
+        // Jamais dans un îlot.
+        for body in &self.bodies {
+            let (near, out) = body.surface(to);
+            if body.contains(to) || (to - near).length() < FISH_RADIUS {
+                to = near + out * FISH_RADIUS;
+            }
+        }
+        a.pos = b.wrap(to);
+        self.animals[k] = a;
     }
 
     /// Un mouton ou une souris s'arrête, repart, ou s'enfuit, le long du sol
@@ -762,6 +882,7 @@ impl World {
                 (AnimalState::Alive, AnimalKind::Marmot) => self.step_marmot(k),
                 (AnimalState::Alive, AnimalKind::Sheep) => self.step_walker(k, &SHEEP_GAIT, cfg),
                 (AnimalState::Alive, AnimalKind::Mouse) => self.step_walker(k, &MOUSE_GAIT, cfg),
+                (AnimalState::Alive, AnimalKind::Fish) => self.step_fish(k, cfg),
                 (AnimalState::Falling, _) => self.step_fall(k, cfg),
                 (AnimalState::Down, _) => {}
             }
@@ -883,7 +1004,31 @@ impl World {
                 a.state = AnimalState::Down;
             }
         }
-        to.x = to.x.clamp(self.terrain.min_x(), self.terrain.max_x());
+        // Sur Boucle, il se pose sur un îlot, ou repasse une fois par le haut
+        // avant de disparaître sous la carte.
+        if let Some(b) = self.wrap {
+            let hit = (self.bodies.iter())
+                .filter_map(|o| o.hit(from, to))
+                .min_by(|p, q| p.0.total_cmp(&q.0));
+            if let Some((t, n)) = hit {
+                if n.y > 0.5 {
+                    to = from.lerp(to, t) + n * LYING;
+                    a.state = AnimalState::Down;
+                } else {
+                    // Contre un côté : il s'en écarte et tombe.
+                    to = from + n * 0.02;
+                    a.vel = Vec2::new(n.x, a.vel.y.min(0.0));
+                }
+            }
+            if to.y >= b.min.y || a.rest < FISH_FALLS {
+                a.rest += u32::from(to.y < b.min.y);
+                to = b.wrap(to);
+            } else if to.y < b.min.y - 4.0 {
+                a.state = AnimalState::Down;
+            }
+        } else {
+            to.x = to.x.clamp(self.terrain.min_x(), self.terrain.max_x());
+        }
         // Dans la mare, il flotte.
         let ground = self.terrain.height_at(to.x);
         let floor = match self.pond {
@@ -1009,6 +1154,10 @@ impl World {
                     a.rest = DIVE;
                 }
                 AnimalKind::Marmot => {}
+                AnimalKind::Fish => {
+                    a.fear = FISH_FLEE;
+                    a.vel += (a.pos - at).normalized() * (FISH_DART / 2.0);
+                }
                 AnimalKind::Sheep | AnimalKind::Mouse => {
                     let right = Vec2::new(a.up.y, -a.up.x);
                     a.facing = if (a.pos - at).dot(right) < 0.0 {
@@ -1036,6 +1185,10 @@ impl World {
             }
             if let Some(perch) = &mut a.perch {
                 perch.since = perch.since.min(self.tick as i64 - i64::from(perch.glide));
+            }
+            if a.kind == AnimalKind::Fish {
+                a.fear = 0;
+                continue;
             }
             if matches!(a.kind, AnimalKind::Sheep | AnimalKind::Mouse) {
                 a.vel = Vec2::ZERO;

@@ -129,6 +129,22 @@ impl Aabb {
         )
     }
 
+    /// L'écart `d` entre deux points, par le chemin le plus court si les
+    /// bords de la boîte se rejoignent (voir [`Aabb::wrap`]).
+    pub fn shortest(&self, d: Vec2) -> Vec2 {
+        let size = self.max - self.min;
+        let one = |v: f32, size: f32| {
+            if v > size / 2.0 {
+                v - size
+            } else if v < -size / 2.0 {
+                v + size
+            } else {
+                v
+            }
+        };
+        Vec2::new(one(d.x, size.x), one(d.y, size.y))
+    }
+
     /// Distance du point `p` à la boîte (0 dedans).
     pub fn distance(&self, p: Vec2) -> f32 {
         let q = Vec2::new(

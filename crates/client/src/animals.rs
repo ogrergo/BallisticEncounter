@@ -4,6 +4,7 @@
 //! les animer. Entre deux tours, quand elle est arrêtée, les oiseaux
 //! continuent leur ronde et les lapins broutent sur place.
 
+use crate::dream;
 use crate::hills;
 use crate::style::{mix, rgb, shade, Pen, OUTLINE};
 use ballistic_core::{Animal, AnimalKind, AnimalState, Vec2 as V, World, MOUSE_BODY, SHEEP_BODY};
@@ -21,6 +22,8 @@ const BAT_WING: Color = rgb(0x8878a9);
 const WOOL: Color = rgb(0xfffaf0);
 const TIN: [Color; 2] = [rgb(0xa9b8cf), rgb(0xd9b3b9)];
 const BRASS: Color = rgb(0xefc777);
+const SCALES: [Color; 3] = [rgb(0xf4a28e), rgb(0x8fcdd0), rgb(0xf6d18e)];
+const FIN: Color = rgb(0xfff7f3);
 const SHEEP_FACE: Color = rgb(0x6b6480);
 const BELLY: Color = rgb(0xead9bf);
 const TAIL: Color = rgb(0xfffdf6);
@@ -66,6 +69,9 @@ impl Shown {
         };
         if a.is_hidden() && slide.x != 0.0 {
             shown.facing = slide.x.signum();
+        }
+        if a.kind == AnimalKind::Fish && a.is_alive() {
+            shown.facing = (a.vel.x / 0.8).clamp(-1.0, 1.0);
         }
         if a.kind.flies() && a.is_alive() {
             let heading = a.heading(tick, part) + slide;
@@ -153,6 +159,7 @@ pub fn draw(world: &World, shown: &[Shown], px: f32) {
             AnimalKind::Marmot => marmot(world, a, s, MARMOT_FUR[i % 3], px, t + own),
             AnimalKind::Bat => bat(a, s, px, t + own),
             AnimalKind::Sheep => sheep(a, s, px, t + own),
+            AnimalKind::Fish => fish(a, s, SCALES[i % 3], px, t + own),
             AnimalKind::Mouse => mouse(a, s, TIN[i % 2], px, t + own),
         }
         if !a.is_alive() && s.dead_for < FLUFF_TIME {
@@ -163,6 +170,7 @@ pub fn draw(world: &World, shown: &[Shown], px: f32) {
                 AnimalKind::Bat => BAT_FUR,
                 AnimalKind::Sheep => WOOL,
                 AnimalKind::Mouse => BRASS,
+                AnimalKind::Fish => dream::foam(),
             };
             fluff(vec2(s.at.x, s.at.y), color, s.dead_for, px);
         }
@@ -482,6 +490,45 @@ fn sheep(a: &Animal, s: &Shown, px: f32, t: f32) {
         ..pose
     };
     eye(pen, &look, 0.57, head + 0.03, 0.032, dead);
+}
+
+/// Un poisson volant, qui bat de ses nageoires. `t` : temps propre à ce
+/// poisson (s).
+fn fish(a: &Animal, s: &Shown, scales: Color, px: f32, t: f32) {
+    let dead = !a.is_alive();
+    let pen = Pen::world(px).thin(0.9).ink(dream::LINE);
+    let tilt = if dead {
+        PI * (1.0 - (-5.0 * s.dead_for).exp())
+    } else {
+        (s.climb * 0.14).clamp(-0.6, 0.6)
+    };
+    let bob = if dead { 0.0 } else { 0.08 * (t * 1.8).sin() };
+    let pose = Pose::new(vec2(s.at.x, s.at.y + bob), RABBIT, s.facing, tilt);
+    let at = |x: f32, y: f32| pose.at(x, y);
+    // Il bat plus vite quand il fuit.
+    let beat = if a.fear > 0 { 16.0 } else { 9.0 };
+    let flap = if dead { 0.0 } else { (t * beat).sin() };
+    let tail = [
+        at(-0.36, 0.0),
+        at(-0.82, 0.3 + 0.09 * flap),
+        at(-0.7, 0.04 * flap),
+        at(-0.82, -0.3 + 0.09 * flap),
+    ];
+    pen.shape(&tail, scales, 0.0);
+    let body: Vec<Vec2> = (0..24)
+        .map(|i| i as f32 / 24.0 * TAU)
+        .map(|a| at(0.52 * a.cos(), 0.35 * a.sin()))
+        .collect();
+    pen.shape(&body, scales, 0.07);
+    let fin = [
+        at(0.08, 0.02),
+        at(0.0, 0.16 + 0.24 * flap),
+        at(-0.42, 0.26 + 0.42 * flap),
+        at(-0.32, 0.08 + 0.16 * flap),
+        at(-0.12, -0.06),
+    ];
+    pen.thin(0.8).shape(&fin, FIN, 0.0);
+    eye(pen, &pose, 0.27, 0.07, 0.05 * RABBIT, dead);
 }
 
 /// Une souris mécanique, sa clé dans le dos. `t` : temps propre à cette souris

@@ -125,7 +125,7 @@ impl Flight {
                 AnimalKind::Rabbit | AnimalKind::Marmot | AnimalKind::Sheep | AnimalKind::Mouse => {
                     RUN
                 }
-                AnimalKind::Bird | AnimalKind::Bat => FLY,
+                AnimalKind::Bird | AnimalKind::Bat | AnimalKind::Fish => FLY,
             } * frame_dt;
             if idle && a.is_alive() && step.length() > fastest {
                 step = step.normalized() * fastest;
@@ -277,7 +277,7 @@ impl Flight {
                     // Plantée dans un animal, elle tombe avec lui ; dans une
                     // planète, elle recule avec elle.
                     let pos = match prev {
-                        Some(p) if p.in_animal.is_some() => p.pos.lerp(cur.pos, alpha),
+                        Some(p) if p.in_animal.is_some() => self.between(p.pos, cur.pos, alpha),
                         _ => cur.pos + self.effects.sinking.at(&self.world, cur.pos),
                     };
                     Arrow {
@@ -323,7 +323,7 @@ impl Flight {
                     let now = shown(i, a, tick, 0.0);
                     let from = self.prev_animals[i].center(tick.saturating_sub(1), 0.0);
                     return Shown {
-                        at: from.lerp(a.center(tick, 0.0), alpha) + self.drift[i],
+                        at: self.between(from, a.center(tick, 0.0), alpha) + self.drift[i],
                         ..now
                     };
                 }
@@ -343,6 +343,12 @@ impl Flight {
             .collect()
     }
 
+    /// Entre `a` et `b` ; sur Boucle, par-dessus le bord s'il le faut.
+    fn between(&self, a: V, b: V, alpha: f32) -> V {
+        let step = b - a;
+        a + self.world.wrap.map_or(step, |w| w.shortest(step)) * alpha
+    }
+
     /// Fait `change` sans que les animaux ne sautent à l'écran : ils glissent
     /// vers leur nouvelle place.
     fn smoothly(&mut self, change: impl FnOnce(&mut Self)) {
@@ -350,7 +356,8 @@ impl Flight {
         change(self);
         let after = self.displayed_animals();
         for (d, (b, a)) in self.drift.iter_mut().zip(before.iter().zip(&after)) {
-            *d += b.at - a.at;
+            let gap = b.at - a.at;
+            *d += self.world.wrap.map_or(gap, |w| w.shortest(gap));
         }
     }
 
