@@ -22,6 +22,7 @@ mod preview;
 mod render;
 mod scene;
 mod setup;
+mod sound;
 mod style;
 mod training;
 mod victory;
@@ -111,6 +112,13 @@ impl App {
     fn frame(&mut self) {
         let dt = get_frame_time();
         clear_background(render::BACKGROUND);
+        if matches!(self.screen, Screen::Training(_) | Screen::Duel(_)) {
+            if is_key_pressed(KeyCode::M) {
+                sound::set_muted(!sound::muted());
+            }
+        } else {
+            sound::ambience(sound::Ambience::default());
+        }
         match &mut self.screen {
             Screen::Menu => self.menu(dt),
             Screen::AiSetup(_) => self.ai_setup(dt),
@@ -144,6 +152,7 @@ impl App {
         let choice = self.scene.signs(labels, [true; 3], [false; 3]);
         if self.scene.at_post() {
             language_flags(&self.scene);
+            sound_switch(&self.scene);
         }
         self.scene.paint.end();
         match choice {
@@ -258,6 +267,19 @@ impl App {
                 self.ai_rules = rules;
                 self.cut_to(Screen::AiSetup(picker::Picker::new()));
             }
+        }
+    }
+}
+
+/// Le haut-parleur, à gauche des drapeaux : un clic coupe ou remet le son.
+fn sound_switch(scene: &Scene) {
+    let r = Rect::new(1046.0, 26.0, 54.0, 36.0);
+    let hover = r.contains(scene.mouse());
+    render::speaker(r, sound::muted());
+    if hover {
+        scene.paint.ring(r, 2.0, WHITE);
+        if is_mouse_button_pressed(MouseButton::Left) {
+            sound::set_muted(!sound::muted());
         }
     }
 }

@@ -3,6 +3,7 @@
 
 use crate::animals::Shown;
 use crate::effects::Effects;
+use crate::sound;
 use ballistic_core::{
     Animal, AnimalKind, Arrow, ArrowState, Config, Event, Shot, Vec2 as V, World, RABBIT_BODY,
 };
@@ -106,6 +107,11 @@ impl Flight {
     /// les flèches qui viennent de se planter, et vivre les animaux.
     pub fn animate(&mut self, frame_dt: f32) {
         self.effects.update(frame_dt, &self.world);
+        sound::ambience(sound::surroundings(
+            &self.world,
+            &self.effects,
+            self.resting,
+        ));
         let idle = self.world.is_idle();
         if idle {
             self.resting += frame_dt;
@@ -147,6 +153,7 @@ impl Flight {
             f.resting = 0.0;
             f.restart_clock();
         });
+        sound::shot(&self.world, known);
         self.prev = self.world.arrows.clone();
         // Une flèche shotgun en lance plusieurs : une trace pour chacune.
         for i in known..self.world.arrows.len() {
@@ -189,7 +196,11 @@ impl Flight {
             events.extend(self.world.step(cfg));
             for event in &events[known_events..] {
                 self.effects.add(event, &self.world);
+                sound::event(event, &self.world);
             }
+            sound::whistles(&self.prev, &self.world);
+            sound::take_offs(&self.prev_animals, &self.world);
+            sound::shot(&self.world, known);
             self.planted.resize(self.world.arrows.len(), f32::INFINITY);
             self.resting_for
                 .resize(self.world.arrows.len(), f32::INFINITY);
@@ -364,7 +375,9 @@ impl Flight {
 
     /// Fin du tour (voir `World::end_turn`).
     pub fn end_turn(&mut self, cfg: &Config) {
+        let archers = self.world.archers.clone();
         self.smoothly(|f| f.world.end_turn(cfg));
+        sound::teleports(&archers, &self.world);
     }
 
     /// Reprend le monde du match (vent, ballons, positions du tour suivant)

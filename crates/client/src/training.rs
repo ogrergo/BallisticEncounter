@@ -211,8 +211,8 @@ impl Training {
             );
             render::text(
                 tr(
-                    "N : nouvelle carte   R : retirer les fleches   D : debug   Echap : menu",
-                    "N: new map   R: clear arrows   D: debug   Esc: menu",
+                    "N : nouvelle carte   R : retirer les fleches   D : debug   M : son   Echap : menu",
+                    "N: new map   R: clear arrows   D: debug   M: sound   Esc: menu",
                 ),
                 20.0,
                 screen_height() - 18.0,

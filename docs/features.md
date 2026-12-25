@@ -145,7 +145,7 @@ Décor et identité visuelle de chaque carte : fichiers d'idées dans
 | Entraînement, contre l'IA | Par défaut dans le jeu | ✅ Implémenté |  |  |
 | Mobile (visée au doigt) | Par défaut dans le jeu | ✅ Implémenté | M | Jouable sur téléphone en paysage : visée au doigt, zoom adapté à l'écran, clavier virtuel pour le pseudo et le code du salon, écran gardé allumé. PR 48. |
 | Visuel amélioré (décor, animations) | Par défaut dans le jeu | 💡 Idée | M |  |
-| Sons | Par défaut dans le jeu | 💡 Idée | S |  |
+| Sons | Par défaut dans le jeu | ✅ Implémenté | M | Ambiance de Collines (vent, feuilles, oiseaux, feu), tir, flèche qui siffle près d'un archer, impacts, flèches spéciales, animaux, début de manche et victoire. Tout est fabriqué dans le navigateur. Peu de sons à la fois. On coupe le son au menu, dans la pause ou avec M. |
 | Mode à deux sur le même écran | À décider | ❌ Écarté |  | Décision : chaque joueur a son écran et sa souris. |
 | Mode développeur | À décider | ❌ Écarté | S | Fusionné dans le salon normal (demande de Louis) : toutes les cases et cartes pour tout le monde, « Contre l'IA » ouvre toujours le salon local. L'adresse ?dev ne fait plus rien. PR 27, retiré ensuite. |
 | Numéro de version | Par défaut dans le jeu | ✅ Implémenté | S | Discret, en bas à droite de l'écran. PR 19. |

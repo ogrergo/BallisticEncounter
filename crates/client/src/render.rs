@@ -1206,6 +1206,41 @@ pub fn flag(english: bool, r: Rect) {
     }
 }
 
+/// Un haut-parleur dans `r` : des ondes quand le son est actif, une croix
+/// quand il est coupé.
+pub fn speaker(r: Rect, muted: bool) {
+    let pen = Pen::screen(2.0);
+    let at = |x: f32, y: f32| r.center() + vec2(x, y) * r.h / 36.0;
+    pen.shape(
+        &style::round_rect(r.point(), r.point() + r.size(), 6.0),
+        WHITE,
+        0.0,
+    );
+    let ink = style::OUTLINE;
+    let cone = [
+        at(-16.0, -5.0),
+        at(-9.0, -5.0),
+        at(-1.0, -11.0),
+        at(-1.0, 11.0),
+        at(-9.0, 5.0),
+        at(-16.0, 5.0),
+    ];
+    pen.fill(&cone, ink);
+    if muted {
+        for k in [-1.0, 1.0] {
+            pen.stroke(&[at(6.0, -5.0 * k), at(16.0, 5.0 * k)], 3.0, ink);
+        }
+        return;
+    }
+    for radius in [6.0, 12.0] {
+        let wave: Vec<Vec2> = (-4..=4)
+            .map(|i| i as f32 * 0.22)
+            .map(|a| at(2.0 + radius * a.cos(), radius * a.sin()))
+            .collect();
+        pen.stroke(&wave, 2.6, ink);
+    }
+}
+
 /// Bande de demi-largeur `half` le long d'une diagonale de `r` (du coin haut
 /// gauche au coin bas droit, ou l'autre si `mirror`), coupée aux bords.
 fn diagonal_band(r: Rect, half: f32, mirror: bool, color: Color) {
