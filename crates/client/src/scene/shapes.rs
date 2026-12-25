@@ -442,19 +442,6 @@ pub fn arrow(tip: Vec2, angle: f32, s: f32, len: f32, stuck: bool) {
     }
 }
 
-/// L'arc tenu en `grip`, de direction `d` (en px) ; `pull` = corde tirée.
-pub fn bow(pen: Pen, at: impl Fn(f32, f32) -> Vec2, string: Vec2, s: f32) {
-    let wood: Vec<Vec2> = (0..=16)
-        .map(|i| (i as f32 - 8.0) / 8.0)
-        .map(|v| at(1.04 - 0.42 * v * v, v * 0.98))
-        .collect();
-    pen.limb(&wood, 0.09 * s, WOOD);
-    for v in [0.98, -0.98] {
-        let end = at(0.62, v);
-        draw_line(end.x, end.y, string.x, string.y, 1.8, OUTLINE);
-    }
-}
-
 /// Planche de bois à la verticale de laquelle on écrit ; `tip` = côté de la
 /// pointe (-1, 0 ou 1). `turn` incline le tout autour de `pivot`.
 pub fn plank(r: Rect, tip: f32, color: Color, turn: f32, pivot: Vec2) {

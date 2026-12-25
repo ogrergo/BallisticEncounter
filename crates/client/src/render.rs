@@ -883,8 +883,7 @@ pub fn archer(archer: &Archer, cfg: &Config, shot: Option<Shot>, look: Look, px:
         };
     let (angle, power) = shot.map_or((rest, 0.0), |s| (s.angle, s.power));
     let pose = archer.bow_pose(angle, power, cfg);
-    let (dir, grip, nock, bend) = (v(pose.dir), v(pose.grip), v(pose.nock), pose.bend);
-    let side = vec2(-dir.y, dir.x);
+    let (dir, grip, nock) = (v(pose.dir), v(pose.grip), v(pose.nock));
     // Il regarde du côté où il vise.
     let front = if dir.dot(right) < 0.0 { -right } else { right };
 
@@ -905,6 +904,9 @@ pub fn archer(archer: &Archer, cfg: &Config, shot: Option<Shot>, look: Look, px:
 
     me.scarf(pen, look.wind, t + archer.pos.x);
     me.legs(pen, 0.12);
+    // Arc et corde derrière la tête, comme au menu : le visage reste lisible.
+    let wood = if ghost { look.color } else { style::WOOD };
+    style::bow(pen, grip, dir, cfg.archer_height, power, Some(nock), wood);
     if me.scarecrow {
         // L'autre bout du bâton qui lui sert de bras, tout droit derrière.
         let back = shoulder - (grip - shoulder).normalize() * 0.6;
@@ -921,19 +923,6 @@ pub fn archer(archer: &Archer, cfg: &Config, shot: Option<Shot>, look: Look, px:
     }
     me.tunic(pen);
     me.head(pen);
-
-    // Arc : la courbure augmente avec la puissance, la corde recule.
-    let half = 0.55;
-    let bow: Vec<Vec2> = (0..=12)
-        .map(|i| i as f32 / 6.0 - 1.0)
-        .map(|k| grip + side * (half * k) - dir * (bend * k * k))
-        .collect();
-    let string = (LINE * 0.4).max(px);
-    for tip in [bow[0], bow[12]] {
-        draw_line(tip.x, tip.y, nock.x, nock.y, string, pen.ink);
-    }
-    let wood = if ghost { look.color } else { style::WOOD };
-    pen.limb(&bow, 0.06, wood);
     // Le bras avant tient l'arc.
     pen.limb(&[shoulder, grip], arm, skin);
 }

@@ -246,6 +246,34 @@ pub fn round_rect(lo: Vec2, hi: Vec2, radius: f32) -> Vec<Vec2> {
         .collect()
 }
 
+/// L'arc, le même partout (menu, salon, partie, victoire) : tenu en `grip`,
+/// tourné vers `dir` (unitaire), pour un archer de hauteur `height`. `draw` va
+/// de 0 (au repos) à 1 (bandé à fond) ; `nock` = où la corde est tirée.
+pub fn bow(
+    pen: Pen,
+    grip: Vec2,
+    dir: Vec2,
+    height: f32,
+    draw: f32,
+    nock: Option<Vec2>,
+    wood: Color,
+) {
+    // Nombre pair de segments : un point tombe sur la poignée.
+    const STEPS: usize = 32;
+    let (half, bend) = (0.4 * height, (0.108 + 0.144 * draw) * height);
+    let points: Vec<Vec2> = (0..=STEPS)
+        .map(|i| 2.0 * i as f32 / STEPS as f32 - 1.0)
+        .map(|k| grip + dir.perp() * (half * k) - dir * (bend * k * k))
+        .collect();
+    let (a, b) = (points[0], points[STEPS]);
+    let string = (0.01 * height).max(pen.px);
+    let nock = nock.unwrap_or(a.lerp(b, 0.5));
+    for tip in [a, b] {
+        draw_line(tip.x, tip.y, nock.x, nock.y, string, pen.ink);
+    }
+    pen.limb(&points, 0.038 * height, wood);
+}
+
 /// Un archer vu comme un petit personnage : tête ronde, tunique, membres
 /// épais. Le même sur toutes les cartes et sur l'écran de victoire.
 #[derive(Clone, Copy)]

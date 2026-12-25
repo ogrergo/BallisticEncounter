@@ -1,8 +1,8 @@
 //! L'archer de la scène : le même personnage que dans le jeu (`style`), avec
 //! les poses du menu et du salon. On passe d'une pose à l'autre en continu.
 
-use super::shapes::{arrow, bow, CREAM};
-use crate::style::{round_rect, Figure, Pen, WOOD};
+use super::shapes::{arrow, CREAM};
+use crate::style::{bow, round_rect, Figure, Pen, WOOD};
 use ballistic_core::Character;
 use macroquad::prelude::*;
 use std::f32::consts::PI;
@@ -94,18 +94,16 @@ impl Actor {
 
         body.scarf(pen, self.wind, t + self.feet.x * 0.01);
         let string = aim(0.7 - self.pull, 0.0);
+        let height = HEIGHT * s;
         if self.aim {
-            bow(pen, aim, string, s);
-        } else if sit < 0.5 {
-            // L'arc en bandoulière.
-            let wood = [
-                q(-0.36, 1.9),
-                q(-0.7, 1.55),
-                q(-0.76, 1.2),
-                q(-0.62, 0.8),
-                q(-0.4, 0.5),
-            ];
-            pen.limb(&wood, 0.09 * s, WOOD);
+            let (grip, ahead) = (aim(1.04, 0.0), vec2(ca * dir, -sa));
+            bow(pen, grip, ahead, height, self.pull, Some(string), WOOD);
+        } else {
+            // En bandoulière, le haut derrière l'épaule ; assis, il est
+            // remonté pour ne pas toucher le sol.
+            let grip = q(-0.6, 1.2 + 0.3 * sit);
+            let back = (q(-0.95, 0.35) - q(0.0, 0.0)).normalize();
+            bow(pen, grip, back, height, 0.0, None, WOOD);
         }
 
         for (side, phase) in [(-1.0, self.phase + PI), (1.0, self.phase)] {
