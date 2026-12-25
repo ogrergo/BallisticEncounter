@@ -79,8 +79,8 @@ const DICT: &[(&str, &str)] = &[
         "Walls and ceiling: arrows bounce off them",
     ),
     (
-        "Chaque planète attire les flèches, parfois en orbite",
-        "Each planet pulls arrows in, sometimes into orbit",
+        "Chaque planète attire les flèches : mets-les en orbite",
+        "Each planet pulls arrows in: put them into orbit",
     ),
     (
         "Des îlots en l'air : rien dessous, gare au vide",

@@ -7,6 +7,7 @@ use crate::hills;
 use crate::house;
 use crate::mountain;
 use crate::offscreen::{self, Bubble};
+use crate::planets;
 use crate::style::{self, Figure, Pen};
 use crate::trees;
 use crate::view::View;
@@ -119,7 +120,11 @@ pub fn ground(world: &World, effects: &Effects, view: View) {
     if world.bodies.is_empty() {
         terrain(world, effects, view);
     } else {
-        bodies(world, px);
+        if planets::is_here(world) {
+            planets::planets(world, &effects.sinking, px);
+        } else {
+            bodies(world, px);
+        }
     }
     cave::ceiling(world, view);
     cave::fireflies(world, px);
@@ -410,7 +415,12 @@ pub fn extras(world: &World, px: f32) {
 /// Trace du dernier tir : de petits tirets fins et discrets. La couleur est
 /// opaque, mélangée à la main entre le fond et le gris (une transparence
 /// laisserait voir le blanc de la page à travers le canevas WebGL).
-pub fn trail(world: &World, points: &[V], px: f32) {
+pub fn trail(world: &World, arrow: usize, points: &[V], px: f32) {
+    if planets::is_here(world) {
+        let moving = world.arrows.get(arrow).is_some_and(Arrow::is_moving);
+        planets::trail(points, moving, px);
+        return;
+    }
     const TRAIL_JUMP: f32 = 8.0;
     let color = if cave::is_here(world) {
         cave::TRAIL
@@ -466,11 +476,22 @@ pub fn target(world: &World, debug: bool, px: f32) {
     }
 }
 
+/// Fût clair des flèches et sombre qui le cerne, sur les cartes sombres.
+fn light_arrows(world: &World) -> Option<(Color, Color)> {
+    if cave::is_here(world) {
+        Some((cave::ARROW, cave::LINE))
+    } else if planets::is_here(world) {
+        Some((planets::ARROW, planets::LINE))
+    } else {
+        None
+    }
+}
+
 /// Les flèches ; sur la carte Boucle, une flèche près d'un bord est
 /// aussi dessinée de l'autre côté.
 pub fn arrows(world: &World, arrows: &[Arrow], cfg: &Config, px: f32) {
     let wrap = world.wrap;
-    let dark = cave::is_here(world);
+    let light = light_arrows(world);
     for arrow in arrows {
         if arrow.state == ArrowState::Gone || arrow.in_animal.is_some() {
             continue;
@@ -486,14 +507,14 @@ pub fn arrows(world: &World, arrows: &[Arrow], cfg: &Config, px: f32) {
         }
         for d in wrap_copies(wrap, tip, cfg.arrow_length + 0.2) {
             let (tail, tip) = (v(tail + d), v(tip + d));
-            if dark {
+            if let Some((shaft, line)) = light {
                 // Claire et cernée de sombre : lisible sur la roche comme
-                // devant la sortie de la grotte.
+                // devant la sortie de la grotte ou l'espace.
                 for turn in 0..4 {
                     let off = Vec2::from_angle(turn as f32 * PI / 2.0 + PI / 4.0) * px * 1.5;
-                    draw_inked_arrow(tail + off, tip + off, arrow.kind, cave::LINE, px, 1.0);
+                    draw_inked_arrow(tail + off, tip + off, arrow.kind, line, px, 1.0);
                 }
-                draw_inked_arrow(tail, tip, arrow.kind, cave::ARROW, px, 1.0);
+                draw_inked_arrow(tail, tip, arrow.kind, shaft, px, 1.0);
             } else {
                 draw_arrow_scaled(tail, tip, arrow.kind, px, 1.0);
             }
@@ -504,11 +525,7 @@ pub fn arrows(world: &World, arrows: &[Arrow], cfg: &Config, px: f32) {
 /// Les flèches plantées dans un animal, à dessiner après lui : la pointe est
 /// dans le corps, on ne la voit pas.
 pub fn arrows_in_animals(world: &World, arrows: &[Arrow], cfg: &Config, px: f32) {
-    let ink = if cave::is_here(world) {
-        cave::ARROW
-    } else {
-        arrow_ink()
-    };
+    let ink = light_arrows(world).map_or_else(arrow_ink, |(shaft, _)| shaft);
     for arrow in arrows.iter().filter(|a| a.in_animal.is_some()) {
         let end = arrow.pos - V::from_angle(arrow.angle) * 0.25;
         draw_shaft(v(arrow.tail(cfg)), v(end), arrow.kind, ink, px, 1.0);

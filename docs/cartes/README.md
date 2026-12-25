@@ -13,7 +13,7 @@ obstacles), sont codés.
 | Cube | [cube.md](cube.md) | Non (probablement) | 💡 En réflexion |
 | Boucle | [boucle.md](boucle.md) | Non (probablement) | 💡 En réflexion |
 | Îles flottantes | [iles-flottantes.md](iles-flottantes.md) | Oui (proposé) | 💡 En réflexion |
-| Planètes | [planetes.md](planetes.md) | Oui (proposé) | 💡 En réflexion |
+| Planètes | [planetes.md](planetes.md) | Oui | ✅ Dans le jeu |
 
 « Aléatoire » n'a pas de fichier : elle reprend le décor de la carte tirée.
 
@@ -79,8 +79,8 @@ La même logique sur toutes les cartes (demande de Louis, 2026-12-24) :
   flèches passent là où était le feuillage.
 - Un arbre du fond est pâle, sans contour, et on ne peut pas le toucher.
 - Seules la forme et les couleurs changent d'une carte à l'autre (arbre rond,
-  sapin, cerisier). Le cactus et les
-  gros champignons sont solides aussi, mais ils ne brûlent pas.
+  sapin, cerisier). Les gros champignons sont solides aussi, mais ils ne
+  brûlent pas.
 - Dans le code : `crates/core/src/trees.rs` (squelette, collision) et
   `crates/client/src/trees.rs` (dessin). Une nouvelle espèce s'ajoute dans
   `TreeKind`.

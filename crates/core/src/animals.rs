@@ -1,7 +1,7 @@
 //! Les animaux d'une carte : sur Collines, lapins au sol, avec leurs terriers,
 //! et oiseaux en l'air ou posés sur un arbre ou un toit ; sur Montagne,
 //! marmottes qui plongent dans la neige ; dans la Grotte, chauves-souris qui
-//! dorment au plafond.
+//! dorment au plafond ; sur Planètes, moutons qui font le tour de la leur.
 //!
 //! Touchés, ils meurent et arrêtent la flèche : elle reste plantée dedans et
 //! ils tombent ensemble. Ils font donc partie de la simulation, au bit près
@@ -10,7 +10,7 @@
 
 use crate::geom::{segment_aabb_hit, segment_circle};
 use crate::world::ObstacleLook;
-use crate::{Config, Event, Rng, Vec2, World, FIRE_RADIUS};
+use crate::{Climate, Config, Event, Rng, Shape, Vec2, World, FIRE_RADIUS};
 use core::f32::consts::TAU;
 
 /// Hauteur du centre d'un lapin au-dessus du sol (m).
@@ -33,6 +33,25 @@ const BAT_GAP: f32 = 9.0;
 const HANGING: f32 = 0.62;
 /// Une flèche qui passe plus près que ça la réveille (m).
 const BAT_NEAR_MISS: f32 = 4.0;
+
+/// Hauteur du centre d'un mouton au-dessus du sol (m). Il reste bas : une
+/// flèche en orbite passe au-dessus.
+pub const SHEEP_BODY: f32 = 0.5;
+const SHEEP_RADIUS: f32 = 0.55;
+/// Moutons d'une manche, et écarts au départ avec un autre et avec un archer (m).
+const SHEEP: usize = 3;
+const SHEEP_GAP: f32 = 2.5;
+const SHEEP_ARCHER_GAP: f32 = 4.0;
+/// Un mouton qui marche fait demi-tour à cette distance d'un autre ou d'un
+/// archer (m).
+const SHEEP_ROOM: f32 = 2.2;
+/// Vitesse d'un mouton qui se promène, puis qui fuit (m/s).
+const STROLL: f32 = 0.8;
+const BOLT: f32 = 2.6;
+/// Temps passé à brouter, à marcher, puis à fuir (pas).
+const GRAZE_TIME: (f32, f32) = (90.0, 240.0);
+const STROLL_TIME: (f32, f32) = (120.0, 260.0);
+const BOLT_TIME: u32 = 140;
 
 /// Demi-largeur et demi-hauteur du huit que vole un oiseau (m).
 const ROUND: Vec2 = Vec2::new(3.2, 0.7);
@@ -103,6 +122,8 @@ pub enum AnimalKind {
     Marmot,
     /// Elle dort accrochée au plafond, et vole comme un oiseau.
     Bat,
+    /// Il fait le tour de sa planète en broutant, la tête en bas s'il le faut.
+    Sheep,
 }
 
 impl AnimalKind {
@@ -129,6 +150,8 @@ pub struct Animal {
     /// même s'il est posé : voir [`Animal::center`].
     pub pos: Vec2,
     pub vel: Vec2,
+    /// Vers sa tête : elle tourne avec un mouton autour de sa planète.
+    pub up: Vec2,
     /// Où en est l'oiseau dans sa ronde au pas 0 (pas).
     phase: u32,
     /// Côté où regarde le lapin, ou l'oiseau posé (-1 ou 1).
@@ -136,7 +159,7 @@ pub struct Animal {
     /// Pas avant le prochain bond du lapin, ou avant que l'oiseau ne se pose
     /// ou ne s'envole.
     rest: u32,
-    /// Bonds de fuite qui restent au lapin.
+    /// Bonds de fuite qui restent au lapin, ou pas de fuite au mouton.
     pub fear: u32,
     /// Pas que le lapin passera encore dans son terrier, ou la marmotte sous
     /// la neige, où rien ne les touche.
@@ -186,6 +209,7 @@ impl Animal {
             state: AnimalState::Alive,
             pos,
             vel: Vec2::ZERO,
+            up: Vec2::new(0.0, 1.0),
             phase: 0,
             facing: 1.0,
             rest: 0,
@@ -248,6 +272,7 @@ impl Animal {
         match self.kind {
             AnimalKind::Rabbit | AnimalKind::Marmot => RABBIT_RADIUS,
             AnimalKind::Bird | AnimalKind::Bat => BIRD_RADIUS,
+            AnimalKind::Sheep => SHEEP_RADIUS,
         }
     }
 }
@@ -349,6 +374,101 @@ impl World {
                 }
             }
         }
+    }
+
+    /// Pose les moutons : deux sur la prairie, un ailleurs que dans le désert.
+    pub(crate) fn place_sheep(&mut self) {
+        let mut rng = Rng::new(self.seed ^ 0x5EE9_0B1E_A7D3_4C68);
+        let (mut meadows, mut others) = (Vec::new(), Vec::new());
+        for (i, climate) in self.climates.iter().enumerate() {
+            match climate {
+                Climate::Meadow => meadows.push(i),
+                Climate::Ice | Climate::Moon => others.push(i),
+                Climate::Desert => {}
+            }
+        }
+        for n in 0..SHEEP {
+            let homes = if n == 1 { &others } else { &meadows };
+            if homes.is_empty() {
+                continue;
+            }
+            let home = homes[(rng.next_u64() % homes.len() as u64) as usize];
+            let Shape::Disc { center, radius } = self.bodies[home].shape else {
+                continue;
+            };
+            for _ in 0..40 {
+                let up = Vec2::from_angle(rng.range(0.0, TAU));
+                let pos = center + up * (radius + SHEEP_BODY);
+                let far = |p: Vec2, gap: f32| (p - pos).length() > gap;
+                if self.animals.iter().all(|a| far(a.pos, SHEEP_GAP))
+                    && (self.archers.iter()).all(|a| far(a.pos, SHEEP_ARCHER_GAP))
+                {
+                    let mut sheep = Animal::new(AnimalKind::Sheep, pos);
+                    sheep.up = up;
+                    sheep.facing = if rng.next_f32() < 0.5 { -1.0 } else { 1.0 };
+                    sheep.rest = rng.range(0.0, GRAZE_TIME.1) as u32;
+                    self.animals.push(sheep);
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Un mouton broute, marche un peu, ou s'enfuit, le long de sa planète.
+    fn step_sheep(&mut self, k: usize, cfg: &Config) {
+        let mut a = self.animals[k];
+        let walking = a.vel != Vec2::ZERO;
+        let mut speed = if walking { STROLL } else { 0.0 };
+        if a.fear > 0 {
+            a.fear -= 1;
+            speed = BOLT;
+        } else if a.rest > 0 {
+            a.rest -= 1;
+        } else {
+            let mut rng = Rng::new(self.seed ^ self.salt(k));
+            let time = if walking { GRAZE_TIME } else { STROLL_TIME };
+            a.rest = rng.range(time.0, time.1) as u32;
+            if !walking && rng.next_f32() < 0.35 {
+                a.facing = -a.facing;
+            }
+            speed = STROLL - speed;
+        }
+        let right = Vec2::new(a.up.y, -a.up.x);
+        let blocked = |side: f32| {
+            let ahead = |p: Vec2| {
+                let d = p - a.pos;
+                d.length() < SHEEP_ROOM && d.dot(right) * side > 0.0
+            };
+            let archer = (self.archers.iter()).any(|b| b.is_alive() && ahead(b.pos));
+            let others = self.animals.iter().enumerate();
+            archer || others.into_iter().any(|(j, b)| j != k && ahead(b.pos))
+        };
+        if speed > 0.0 && blocked(a.facing) {
+            if blocked(-a.facing) {
+                speed = 0.0;
+            } else {
+                a.facing = -a.facing;
+            }
+        }
+        // La planète sous ses pieds est la plus proche.
+        let ground = self.nearest_ground(a.pos);
+        let dir = right * a.facing;
+        a.vel = dir * speed;
+        if let (Some((center, radius)), true) = (ground, speed > 0.0) {
+            a.up = (a.up + dir * (speed * cfg.dt / radius)).normalized();
+            a.pos = center + a.up * (radius + SHEEP_BODY);
+        }
+        self.animals[k] = a;
+    }
+
+    /// Centre et rayon de la planète la plus proche de `p`.
+    fn nearest_ground(&self, p: Vec2) -> Option<(Vec2, f32)> {
+        let discs = self.bodies.iter().filter_map(|b| match b.shape {
+            Shape::Disc { center, radius } => Some((center, radius)),
+            Shape::Poly(_) => None,
+        });
+        let height = |d: &(Vec2, f32)| (p - d.0).length() - d.1;
+        discs.min_by(|a, b| height(a).total_cmp(&height(b)))
     }
 
     /// Hauteur où une chauve-souris peut voler en rond autour de `x`, sous
@@ -578,6 +698,7 @@ impl World {
                 (AnimalState::Alive, AnimalKind::Rabbit) => self.step_rabbit(k, cfg),
                 (AnimalState::Alive, AnimalKind::Bird | AnimalKind::Bat) => self.step_bird(k),
                 (AnimalState::Alive, AnimalKind::Marmot) => self.step_marmot(k),
+                (AnimalState::Alive, AnimalKind::Sheep) => self.step_sheep(k, cfg),
                 (AnimalState::Falling, _) => self.step_fall(k, cfg),
                 (AnimalState::Down, _) => {}
             }
@@ -672,7 +793,7 @@ impl World {
     fn step_fall(&mut self, k: usize, cfg: &Config) {
         let mut a = self.animals[k];
         let from = a.pos;
-        a.vel.y -= cfg.gravity * cfg.dt;
+        a.vel += self.gravity.at(from, &self.bodies, cfg) * cfg.dt;
         let mut to = from + a.vel * cfg.dt;
         let hit = self
             .obstacles
@@ -688,6 +809,15 @@ impl World {
                 // Contre un côté : il glisse le long.
                 to.x = from.x;
                 a.vel.x = 0.0;
+            }
+        }
+        // Sur une planète, il retombe vers son centre.
+        if let Some((center, radius)) = self.nearest_ground(to) {
+            let up = (to - center).normalized();
+            if (to - center).length() <= radius + LYING {
+                to = center + up * (radius + LYING);
+                a.up = up;
+                a.state = AnimalState::Down;
             }
         }
         to.x = to.x.clamp(self.terrain.min_x(), self.terrain.max_x());
@@ -738,13 +868,15 @@ impl World {
 
     /// L'animal `k` est touché par une flèche de vitesse `vel`.
     pub(crate) fn kill_animal(&mut self, k: usize, vel: Vec2) {
-        let push = vel * CARRY;
-        self.drop_animal(k, Vec2::new(push.x, push.y.max(0.0) + JOLT));
+        self.drop_animal(k, vel * CARRY);
     }
 
-    fn drop_animal(&mut self, k: usize, vel: Vec2) {
+    /// L'animal `k`, poussé de `push`, saute un peu et tombe.
+    fn drop_animal(&mut self, k: usize, push: Vec2) {
         let tick = self.tick;
         let a = &mut self.animals[k];
+        // Jamais poussé vers le sol.
+        let vel = push + a.up * (JOLT - push.dot(a.up).min(0.0));
         if a.kind.flies() {
             let ahead = a.heading(tick, 0.0).x;
             a.facing = if ahead < 0.0 { -1.0 } else { 1.0 };
@@ -760,8 +892,7 @@ impl World {
             let a = self.animals[k];
             let r = a.center(self.tick, 0.0) - at;
             if a.is_alive() && !a.is_hidden() && r.length() <= FIRE_RADIUS + a.radius() {
-                let away = r.normalized() * BLOWN;
-                self.drop_animal(k, Vec2::new(away.x, away.y.max(0.0) + JOLT));
+                self.drop_animal(k, r.normalized() * BLOWN);
             }
         }
     }
@@ -815,6 +946,15 @@ impl World {
                     a.rest = DIVE;
                 }
                 AnimalKind::Marmot => {}
+                AnimalKind::Sheep => {
+                    let right = Vec2::new(a.up.y, -a.up.x);
+                    a.facing = if (a.pos - at).dot(right) < 0.0 {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+                    a.fear = BOLT_TIME;
+                }
             }
         }
     }
@@ -829,6 +969,11 @@ impl World {
             }
             if let Some(perch) = &mut a.perch {
                 perch.since = perch.since.min(self.tick as i64 - i64::from(perch.glide));
+            }
+            if a.kind == AnimalKind::Sheep {
+                a.vel = Vec2::ZERO;
+                a.fear = 0;
+                continue;
             }
             if a.kind == AnimalKind::Marmot && a.fear > 0 {
                 self.dive(k);
