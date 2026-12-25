@@ -232,8 +232,7 @@ fn cheer(
             let grip = reach(-PI / 2.0 + facing * (0.95 + wave));
             pen.limb(&[shoulder, grip], width, skin);
             // Arc debout, tourné vers l'avant, tenu au bout du bras.
-            let ahead = if facing > 0.0 { 0.0 } else { PI };
-            bow(pen, grip, ahead, size);
+            style::bow(pen, grip, vec2(facing, 0.0), size, 0.0, None, style::WOOD);
             let hand = reach(-PI / 2.0 - facing * 0.95);
             pen.limb(&[shoulder, hand], width, skin);
         }
@@ -248,20 +247,6 @@ fn cheer(
         }
         Mood::Crowd => {}
     }
-}
-
-/// Un arc tenu en `grip`, pointé dans la direction `angle`.
-fn bow(pen: Pen, grip: Vec2, angle: f32, size: f32) {
-    let dir = Vec2::from_angle(angle);
-    let side = vec2(-dir.y, dir.x);
-    let (half, bend) = (size * 0.28, size * 0.1);
-    let points: Vec<Vec2> = (0..=12)
-        .map(|i| i as f32 / 6.0 - 1.0)
-        .map(|k| grip + side * (half * k) - dir * (bend * k * k))
-        .collect();
-    let (a, b) = (points[0], points[12]);
-    draw_line(a.x, a.y, b.x, b.y, pen.line, pen.ink);
-    pen.limb(&points, size * 0.035, style::WOOD);
 }
 
 /// Des flèches qui montent et éclatent en étoiles, l'une après l'autre.
