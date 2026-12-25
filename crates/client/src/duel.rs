@@ -14,6 +14,7 @@ use crate::hills;
 use crate::i18n::{tr, tr_fr};
 use crate::insects;
 use crate::mobile;
+use crate::mountain;
 use crate::net::{Net, NetState};
 use crate::offscreen;
 use crate::render;
@@ -944,10 +945,12 @@ impl Duel {
         }
         let world = &self.flight.world;
         hills::background(world, self.view);
+        mountain::background(world, self.view);
         set_camera(&self.view.camera());
         let px = self.view.px();
         render::ground(world, &self.flight.effects, self.view);
         effects::pond(world, &self.flight.effects, self.view);
+        self.flight.effects.snow.draw(world, self.view);
         animals::burrows(world, px);
         insects::draw(world, &self.flight.effects, self.view);
         render::extras(world, px);

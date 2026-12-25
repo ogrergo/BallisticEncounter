@@ -4,6 +4,7 @@
 
 use crate::fire;
 use crate::hills::{self, hash};
+use crate::mountain::Snow;
 use crate::render;
 use crate::style::{mix, rgb, Pen, OUTLINE};
 use crate::view::View;
@@ -46,11 +47,14 @@ pub struct Effects {
     /// `World::fire` (s) ; négatif si le feu n'y est pas encore.
     grass: Vec<f32>,
     trees: Vec<f32>,
+    /// Neige et brouillard de la Montagne.
+    pub snow: Snow,
 }
 
 impl Effects {
     /// Lance ce que montre un événement de la simulation.
     pub fn add(&mut self, event: &Event, world: &World) {
+        self.snow.add(event, world);
         match *event {
             Event::Splash { at, .. } => self.splashes.push(Splash {
                 at: vec2(at.x, at.y),
@@ -95,6 +99,7 @@ impl Effects {
     }
 
     pub fn update(&mut self, dt: f32, world: &World) {
+        self.snow.update(dt, world);
         // Le feu suit la simulation pendant le vol, puis continue seul.
         let since = |at: u64| (world.tick as f32 - at as f32) / TICK_RATE;
         fn track(ages: &mut Vec<f32>, dt: f32, starts: impl Iterator<Item = f32>) {

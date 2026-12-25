@@ -2,12 +2,13 @@
 
 Un fichier d'idées par carte, pour designer chaque carte avant de
 l'implémenter. Ce sont des fichiers de travail : seuls le décor et les animaux de
-Collines, et le style commun (archers, flèches, obstacles), sont codés.
+Collines, le fond de Montagne et le style commun (archers, flèches,
+obstacles), sont codés.
 
 | Carte | Fichier | Parallaxe | Statut du design |
 | --- | --- | --- | --- |
 | Collines | [collines.md](collines.md) | Oui | 🔨 En cours |
-| Montagne | [montagne.md](montagne.md) | Oui | 💡 En réflexion |
+| Montagne | [montagne.md](montagne.md) | Oui | 🔨 En cours |
 | Grotte | [grotte.md](grotte.md) | Oui (proposé) | 💡 En réflexion |
 | Cube | [cube.md](cube.md) | Non (probablement) | 💡 En réflexion |
 | Boucle | [boucle.md](boucle.md) | Non (probablement) | 💡 En réflexion |
@@ -68,6 +69,17 @@ Ce qu'on devra construire une fois pour toutes les cartes.
   les joueurs, et un autre à chaque manche), ou dessinées à la main : à décider.
 - Rappel rendu : pas de couleurs semi-transparentes sur le canevas (on voit le
   blanc de la page à travers). Mélanger les couleurs à la main.
+
+### Les arbres : une seule règle pour toutes les cartes [jeu]
+Demande de Louis (2026-12-25) : un arbre se comporte de la même façon partout.
+Règle proposée par Claude, déjà celle de Collines :
+- Un arbre avec un contour est solide et toujours opaque : le tronc et le
+  feuillage arrêtent les flèches, qui s'y plantent.
+- Il brûle (flèche en feu, explosion). Il reste un tronc noir, et les flèches
+  passent là où était le feuillage.
+- Un arbre du fond est pâle, sans contour, et on ne peut jamais le toucher.
+- D'une carte à l'autre, seules la forme et les couleurs changent (arbre rond,
+  sapin, cerisier). Le cactus suit la même règle, mais il ne brûle pas.
 
 ### Décor du terrain qui réagit aux flèches [cosmétique]
 - Petits éléments posés sur le sol (touffes d'herbe, cailloux, neige, etc.)

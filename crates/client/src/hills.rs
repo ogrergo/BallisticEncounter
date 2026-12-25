@@ -134,7 +134,7 @@ pub fn tint(world: &World, c: Color) -> Color {
 
 /// Vue d'une couche lointaine : elle glisse et grossit `k` fois moins que le
 /// premier plan, et son horizon reste à la hauteur du vrai sol.
-fn layer(world: &World, view: View, k: f32) -> View {
+pub fn layer(world: &World, view: View, k: f32) -> View {
     let middle = (world.terrain.min_x() + world.terrain.max_x()) / 2.0;
     let width = REFERENCE * (view.width / REFERENCE).powf(k);
     View {
