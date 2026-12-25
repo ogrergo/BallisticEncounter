@@ -1,4 +1,5 @@
 use crate::bodies::{self, Body, Gravity, VOID_DEPTH};
+use crate::cave::{Mushroom, Stalactite};
 use crate::fire::Fire;
 use crate::geom::{
     closest_on_segment, closest_points, segment_aabb, segment_aabb_hit, segment_circle,
@@ -124,6 +125,8 @@ pub const WALL_BREAK_SPEED: f32 = 22.0;
 const WALL_BLAST: f32 = 2.5;
 /// Part de la vitesse gardée par la flèche qui traverse les pierres.
 const WALL_KEEP: f32 = 0.3;
+/// Part de la vitesse rendue par le chapeau d'un gros champignon.
+const SPRING_RESTITUTION: f32 = 0.95;
 /// Une flèche qui tombe se plante si sa pointe arrive dans l'axe (à moins
 /// de 45° environ) et assez vite ; sinon elle se couche sur le sol.
 const PLANT_ALIGNMENT: f32 = 0.7;
@@ -327,6 +330,9 @@ pub enum ObstacleLook {
     BurntThatch,
     /// Mur ou plafond du cube : les flèches y rebondissent comme sur la roche.
     CubeWall,
+    /// Pied d'un gros champignon, et un rang de son chapeau.
+    Stem,
+    Cap,
 }
 
 impl ObstacleLook {
@@ -339,8 +345,10 @@ impl ObstacleLook {
             | ObstacleLook::BurntFoliage
             | ObstacleLook::House
             | ObstacleLook::Thatch
-            | ObstacleLook::BurntThatch => Material::Wood,
+            | ObstacleLook::BurntThatch
+            | ObstacleLook::Stem => Material::Wood,
             ObstacleLook::CubeWall => Material::Elastic,
+            ObstacleLook::Cap => Material::Spring,
         }
     }
 }
@@ -358,6 +366,9 @@ pub enum Material {
     Wood,
     /// Parois du cube : ricochet propre, comme la roche au sol.
     Elastic,
+    /// Chapeau de champignon : il renvoie toutes les flèches, sauf
+    /// l'explosive, qui y éclate.
+    Spring,
 }
 
 /// Obstacle de la carte : les flèches s'y plantent (ou y rebondissent).
@@ -592,6 +603,17 @@ pub enum Event {
         at: Vec2,
         top: f32,
     },
+    /// Une stalactite tombe sur un archer : un PV en moins.
+    Crushed {
+        archer: usize,
+        at: Vec2,
+    },
+    /// La stalactite `stalactite` (indice dans `World::stalactites`) se brise,
+    /// la pointe en `at`.
+    StalactiteBroken {
+        stalactite: usize,
+        at: Vec2,
+    },
     /// Un archer aspiré jusqu'au bord d'un trou noir qui vient de se
     /// planter en `at` : un PV en moins.
     Sucked {
@@ -660,7 +682,7 @@ pub struct World {
     /// Torches, herbe et arbres qui brûlent.
     pub fire: Fire,
     pub balloons: Vec<Balloon>,
-    /// Lapins et oiseaux (carte Collines) ; jamais retirés de la liste.
+    /// Les animaux de la carte (voir `animals`) ; jamais retirés de la liste.
     pub animals: Vec<Animal>,
     /// Entrées des terriers, au ras du sol.
     pub burrows: Vec<Vec2>,
@@ -693,6 +715,11 @@ pub struct World {
     /// Plafond rocheux de la grotte (polyligne, comme le sol) : les flèches
     /// s'y plantent.
     pub ceiling: Option<Terrain>,
+    /// Le même sans ses stalactites, et les stalactites (voir `cave`).
+    pub vault: Option<Terrain>,
+    pub stalactites: Vec<Stalactite>,
+    /// Les gros champignons de la grotte.
+    pub mushrooms: Vec<Mushroom>,
 }
 
 impl World {
@@ -801,7 +828,8 @@ impl World {
         }
         if cfg.map == MapKind::Cave {
             let mut rng = Rng::new(map_seed ^ 0x0CA7_E5CA);
-            world.ceiling = Some(Terrain::cave_ceiling(&mut rng, cfg, &world.terrain, &xs));
+            let (vault, spikes) = Terrain::cave_vault(&mut rng, cfg, &world.terrain, &xs);
+            world.hang_stalactites(vault, &spikes);
         }
         world.map = cfg.map;
         world.pond = pond;
@@ -910,6 +938,9 @@ impl World {
             max_flight: None,
             wrap: None,
             ceiling: None,
+            vault: None,
+            stalactites: Vec::new(),
+            mushrooms: Vec::new(),
         }
     }
 
@@ -958,6 +989,7 @@ impl World {
         match cfg.map {
             MapKind::Hills => self.place_animals(cfg),
             MapKind::Mountain => self.place_marmots(cfg),
+            MapKind::Cave => self.place_bats(cfg),
             _ => {}
         }
         if cfg.has_torches() {
@@ -1008,14 +1040,18 @@ impl World {
         const POND_GAP: f32 = 2.5;
         for _ in 0..count {
             let look = match rng.next_u64() % 3 {
+                // Sous terre, rien que de gros champignons.
+                _ if self.map == MapKind::Cave => ObstacleLook::Stem,
                 0 => ObstacleLook::Rock,
                 1 => ObstacleLook::Wall,
                 _ => ObstacleLook::Trunk,
             };
             let tree = self.draw_tree(rng);
+            let mushroom = Mushroom::draw(rng);
             let (half, height) = match look {
                 ObstacleLook::Rock => (rng.range(1.0, 1.75), rng.range(1.0, 2.0)),
                 ObstacleLook::Wall => (rng.range(0.75, 1.15), rng.range(2.2, 3.6)),
+                ObstacleLook::Stem => (mushroom.radius, 0.0),
                 _ => {
                     // Autour du pied : le feuillage peut pencher d'un côté.
                     let reach = |(c, r): &(Vec2, f32)| c.x.abs() + r;
@@ -1056,6 +1092,10 @@ impl World {
             }
             if look == ObstacleLook::Trunk {
                 self.plant(tree, x);
+                continue;
+            }
+            if look == ObstacleLook::Stem {
+                self.plant_mushroom(mushroom, x);
                 continue;
             }
             let base = self.lowest_ground(x - half, x + half) - 0.3;
@@ -1180,12 +1220,14 @@ impl World {
     }
 
     /// Vrai quand plus aucune flèche ne bouge ni n'attend de partir, et
-    /// qu'aucun animal touché ne tombe ni aucun feuillage ou toit ne brûle encore.
+    /// qu'aucun animal touché ni aucune stalactite ne tombe, ni aucun feuillage
+    /// ou toit ne brûle encore.
     pub fn is_idle(&self) -> bool {
         self.volleys.is_empty()
             && self.arrows.iter().all(|a| !a.is_moving())
             && self.animals.iter().all(|a| a.state != AnimalState::Falling)
             && !self.still_burning()
+            && !self.stalactites.iter().any(Stalactite::is_moving)
     }
 
     /// Retire les flèches qui ne bougent plus.
@@ -1854,6 +1896,7 @@ impl World {
                 self.pull_archers(j, cfg, &mut events);
             }
         }
+        self.step_stalactites(cfg, &mut events);
         self.scare_animals(&events);
         self.step_fire(&events);
         events
@@ -2319,11 +2362,20 @@ impl World {
             // La roche est au sol : pas sur le plafond de la grotte.
             Hit::Ground(n) if bouncy || (n.y > 0.0 && self.on_rock(at.x)) => n,
             Hit::Obstacle(n, look) if look.material() == Material::Elastic => n,
+            Hit::Obstacle(n, look) if look.material() == Material::Spring => {
+                if arrow.kind == ArrowKind::Explosive {
+                    return false;
+                }
+                self.cap_normal(at, n)
+            }
             Hit::Arrow(_, n) | Hit::Obstacle(n, _) if bouncy => n,
             _ => return false,
         };
+        let springy = matches!(hit, Hit::Obstacle(_, look) if look.material() == Material::Spring);
         let (restitution, max_bounces) = if bouncy {
             (BOUNCY_RESTITUTION, BOUNCY_MAX_BOUNCES)
+        } else if springy {
+            (SPRING_RESTITUTION, MAX_BOUNCES)
         } else {
             (RESTITUTION, MAX_BOUNCES)
         };

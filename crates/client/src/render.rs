@@ -1,5 +1,6 @@
 //! Dessin du monde, en formes simples. Unités : mètres.
 
+use crate::cave;
 use crate::effects::Effects;
 use crate::fire;
 use crate::hills;
@@ -14,6 +15,7 @@ use ballistic_core::{
     Shot, Side, Vec2 as V, World, BLACK_HOLE_SWALLOW,
 };
 use macroquad::prelude::*;
+use std::f32::consts::PI;
 
 pub const BACKGROUND: Color = Color::new(0.92, 0.92, 0.89, 1.0);
 pub const INK: Color = Color::new(0.12, 0.12, 0.12, 1.0);
@@ -25,8 +27,6 @@ pub const GHOST: Color = Color::new(0.72, 0.72, 0.69, 1.0);
 const GROUND: Color = Color::new(0.62, 0.60, 0.52, 1.0);
 const ROCK: Color = Color::new(0.45, 0.45, 0.47, 1.0);
 const BALLOON: Color = style::rgb(0xf5c95c);
-/// Roche du plafond de la grotte.
-const CAVE: Color = Color::new(0.50, 0.48, 0.45, 1.0);
 /// Hors de la boîte de la carte Boucle : le fond, assombri (opaque).
 const OUTSIDE: Color = Color::new(0.80, 0.80, 0.77, 1.0);
 
@@ -112,6 +112,7 @@ const DEPTH: f32 = 500.0;
 /// Les obstacles et l'herbe passent avant, pour que leur pied soit dans la terre.
 pub fn ground(world: &World, effects: &Effects, view: View) {
     let px = view.px();
+    cave::crystals_and_glow(world, &effects.cavern, px);
     obstacles(world, effects, px);
     fire::torches(world, px);
     hills::grass(world, effects, view);
@@ -120,30 +121,10 @@ pub fn ground(world: &World, effects: &Effects, view: View) {
     } else {
         bodies(world, px);
     }
-    ceiling(world);
+    cave::ceiling(world, view);
+    cave::fireflies(world, px);
     fire::blazes(world, effects, px);
     trees::leaves(world, effects, px);
-}
-
-/// Plafond de la grotte : de la roche pleine au-dessus de la polyligne.
-fn ceiling(world: &World) {
-    let Some(c) = &world.ceiling else {
-        return;
-    };
-    let first = c.points[0];
-    let last = c.points[c.points.len() - 1];
-    let left = V::new(first.x - HORIZON, first.y);
-    let right = V::new(last.x + HORIZON, last.y);
-    let segments = std::iter::once((left, first))
-        .chain(c.segments())
-        .chain(std::iter::once((last, right)));
-    for (a, b) in segments {
-        let (a, b) = (v(a), v(b));
-        let top = a.y.max(b.y) + DEPTH;
-        draw_triangle(a, b, vec2(b.x, top), CAVE);
-        draw_triangle(a, vec2(b.x, top), vec2(a.x, top), CAVE);
-        draw_line(a.x, a.y, b.x, b.y, LINE * 2.0, INK);
-    }
 }
 
 /// Carte Boucle : on assombrit tout ce qui est hors de la boîte et on borde
@@ -237,10 +218,13 @@ fn terrain(world: &World, effects: &Effects, view: View) {
     let t = &world.terrain;
     let hills = hills::is_here(world);
     let snowy = mountain::is_here(world);
+    let dark = cave::is_here(world);
     let (fill, ink) = if hills {
         (hills::ground_color(world), style::OUTLINE)
     } else if snowy {
         (mountain::ROCK, mountain::LINE)
+    } else if dark {
+        (cave::DEEP, cave::LINE)
     } else {
         (GROUND, INK)
     };
@@ -264,6 +248,9 @@ fn terrain(world: &World, effects: &Effects, view: View) {
     }
     if snowy {
         mountain::slopes(world, view);
+    }
+    if dark {
+        cave::floor(world, view);
     }
     let line = (LINE * 2.0).max(view.px() * 2.0);
     for (a, b) in segments() {
@@ -297,9 +284,12 @@ fn obstacles(world: &World, effects: &Effects, px: f32) {
             ObstacleLook::Thatch | ObstacleLook::BurntThatch => {}
             // Les arbres sont dessinés en entier dans `trees`.
             ObstacleLook::Trunk | ObstacleLook::Foliage | ObstacleLook::BurntFoliage => {}
+            // Les champignons, dans `cave`.
+            ObstacleLook::Stem | ObstacleLook::Cap => {}
         }
     }
     trees::draw(world, effects, px);
+    cave::mushrooms(world, &effects.cavern, px);
 }
 
 /// Les pierres du rang `j` d'un muret : bord gauche, bord droit, couleur.
@@ -420,9 +410,13 @@ pub fn extras(world: &World, px: f32) {
 /// Trace du dernier tir : de petits tirets fins et discrets. La couleur est
 /// opaque, mélangée à la main entre le fond et le gris (une transparence
 /// laisserait voir le blanc de la page à travers le canevas WebGL).
-pub fn trail(points: &[V], px: f32) {
+pub fn trail(world: &World, points: &[V], px: f32) {
     const TRAIL_JUMP: f32 = 8.0;
-    const TRAIL: Color = Color::new(0.62, 0.62, 0.59, 1.0);
+    let color = if cave::is_here(world) {
+        cave::TRAIL
+    } else {
+        Color::new(0.62, 0.62, 0.59, 1.0)
+    };
     let w = px * 1.2;
     // Tirets et espaces de longueur fixe à l'écran, quelle que soit la vitesse.
     let (dash, gap) = (px * 5.0, px * 6.0);
@@ -443,7 +437,7 @@ pub fn trail(points: &[V], px: f32) {
             let step = if phase < dash {
                 let end = (s + dash - phase).min(len);
                 let (p, q) = (a + dir * s, a + dir * end);
-                draw_line(p.x, p.y, q.x, q.y, w, TRAIL);
+                draw_line(p.x, p.y, q.x, q.y, w, color);
                 end - s
             } else {
                 (period - phase).min(len - s)
@@ -472,9 +466,11 @@ pub fn target(world: &World, debug: bool, px: f32) {
     }
 }
 
-/// Les flèches ; sur la carte Boucle (`wrap`), une flèche près d'un bord est
+/// Les flèches ; sur la carte Boucle, une flèche près d'un bord est
 /// aussi dessinée de l'autre côté.
-pub fn arrows(arrows: &[Arrow], cfg: &Config, wrap: Option<Aabb>, px: f32) {
+pub fn arrows(world: &World, arrows: &[Arrow], cfg: &Config, px: f32) {
+    let wrap = world.wrap;
+    let dark = cave::is_here(world);
     for arrow in arrows {
         if arrow.state == ArrowState::Gone || arrow.in_animal.is_some() {
             continue;
@@ -489,17 +485,33 @@ pub fn arrows(arrows: &[Arrow], cfg: &Config, wrap: Option<Aabb>, px: f32) {
             }
         }
         for d in wrap_copies(wrap, tip, cfg.arrow_length + 0.2) {
-            draw_arrow(v(tail + d), v(tip + d), arrow.kind, px);
+            let (tail, tip) = (v(tail + d), v(tip + d));
+            if dark {
+                // Claire et cernée de sombre : lisible sur la roche comme
+                // devant la sortie de la grotte.
+                for turn in 0..4 {
+                    let off = Vec2::from_angle(turn as f32 * PI / 2.0 + PI / 4.0) * px * 1.5;
+                    draw_inked_arrow(tail + off, tip + off, arrow.kind, cave::LINE, px, 1.0);
+                }
+                draw_inked_arrow(tail, tip, arrow.kind, cave::ARROW, px, 1.0);
+            } else {
+                draw_arrow_scaled(tail, tip, arrow.kind, px, 1.0);
+            }
         }
     }
 }
 
 /// Les flèches plantées dans un animal, à dessiner après lui : la pointe est
 /// dans le corps, on ne la voit pas.
-pub fn arrows_in_animals(arrows: &[Arrow], cfg: &Config, px: f32) {
+pub fn arrows_in_animals(world: &World, arrows: &[Arrow], cfg: &Config, px: f32) {
+    let ink = if cave::is_here(world) {
+        cave::ARROW
+    } else {
+        arrow_ink()
+    };
     for arrow in arrows.iter().filter(|a| a.in_animal.is_some()) {
         let end = arrow.pos - V::from_angle(arrow.angle) * 0.25;
-        draw_shaft(v(arrow.tail(cfg)), v(end), arrow.kind, px, 1.0);
+        draw_shaft(v(arrow.tail(cfg)), v(end), arrow.kind, ink, px, 1.0);
     }
 }
 
@@ -543,20 +555,19 @@ fn draw_black_hole(c: Vec2, well: bool, px: f32, t: f32) {
     draw_circle(c.x, c.y, core, INK);
 }
 
-/// Flèche de la queue à la pointe ; le trait garde au moins 2 pixels de large.
-/// L'empennage prend la couleur du pouvoir de la flèche.
-fn draw_arrow(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32) {
-    draw_arrow_scaled(tail, tip, kind, px, 1.0);
+/// Flèche de la queue à la pointe, avec les détails (pointe, empennage,
+/// épaisseurs) multipliés par `k` : sert à dessiner une flèche en grand, à
+/// l'écran. Le trait garde au moins 2 pixels de large.
+fn draw_arrow_scaled(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32, k: f32) {
+    draw_inked_arrow(tail, tip, kind, arrow_ink(), px, k);
 }
 
-/// Comme `draw_arrow`, avec les détails (pointe, empennage, épaisseurs)
-/// multipliés par `k` : sert à dessiner une flèche en grand, à l'écran.
-fn draw_arrow_scaled(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32, k: f32) {
+/// La même, d'encre `ink`. L'empennage prend la couleur du pouvoir.
+fn draw_inked_arrow(tail: Vec2, tip: Vec2, kind: ArrowKind, ink: Color, px: f32, k: f32) {
     let dir = (tip - tail).normalize_or_zero();
     let side = vec2(-dir.y, dir.x);
     // Le fût s'arrête dans la pointe, qui reste bien fine.
-    draw_shaft(tail, tip - dir * (0.15 * k), kind, px, k);
-    let ink = arrow_ink();
+    draw_shaft(tail, tip - dir * (0.15 * k), kind, ink, px, k);
     // Pointe : sombre, ou de la couleur du pouvoir, cernée de sombre.
     let long = (0.27 * k).max(px * 4.0);
     let head = |grow: f32, c: Color| {
@@ -584,22 +595,22 @@ fn arrow_ink() -> Color {
 }
 
 /// Couleur de l'empennage : celle du trait, ou celle du pouvoir de la flèche.
-fn feather_color(kind: ArrowKind) -> Color {
+fn feather_color(kind: ArrowKind, ink: Color) -> Color {
     if kind == ArrowKind::Normal {
-        arrow_ink()
+        ink
     } else {
         kind_color(kind)
     }
 }
 
 /// Le fût et l'empennage d'une flèche, sans sa pointe.
-fn draw_shaft(tail: Vec2, tip: Vec2, kind: ArrowKind, px: f32, k: f32) {
+fn draw_shaft(tail: Vec2, tip: Vec2, kind: ArrowKind, ink: Color, px: f32, k: f32) {
     let shaft = (ARROW_SHAFT * k).max(px * 1.5);
-    draw_line(tail.x, tail.y, tip.x, tip.y, shaft, arrow_ink());
+    draw_line(tail.x, tail.y, tip.x, tip.y, shaft, ink);
     let dir = (tip - tail).normalize_or_zero();
     let side = vec2(-dir.y, dir.x);
     // Empennage : deux chevrons aussi fins que le fût.
-    let color = feather_color(kind);
+    let color = feather_color(kind, ink);
     let feather = (0.045 * k).max(px * 1.1);
     let size = k.max(px * 7.0);
     for back in [0.0, 0.15] {
@@ -672,7 +683,7 @@ pub fn offscreen_bubble(b: &Bubble) {
 /// l'empennage dans la couleur du pouvoir `kind`. Renvoie la largeur occupée.
 pub fn arrow_count(count: u32, kind: ArrowKind, top_left: Vec2, height: f32) -> f32 {
     let step = height * 0.45;
-    let fletch = feather_color(kind);
+    let fletch = feather_color(kind, arrow_ink());
     for i in 0..count {
         let x = top_left.x + height * 0.2 + i as f32 * step;
         let (tip, tail) = (vec2(x, top_left.y), vec2(x, top_left.y + height));
@@ -862,7 +873,8 @@ const FULL_WIND: f32 = 4.2;
 /// petit souffle sur les cartes à ciel ouvert, même sans vent dans la partie.
 pub fn breeze(world: &World) -> f32 {
     let w = (world.wind / FULL_WIND).clamp(-1.0, 1.0);
-    if world.bodies.is_empty() && w.abs() < 0.25 {
+    let open = world.bodies.is_empty() && !cave::is_here(world);
+    if open && w.abs() < 0.25 {
         return if w < 0.0 { -0.25 } else { 0.25 };
     }
     w
@@ -919,7 +931,7 @@ pub fn archer(archer: &Archer, cfg: &Config, shot: Option<Shot>, look: Look, px:
     // Flèche encochée pendant la visée ; elle passe derrière la tête, pour
     // que le visage reste lisible.
     if shot.is_some() {
-        draw_arrow(nock, v(pose.tip), look.kind, px);
+        draw_arrow_scaled(nock, v(pose.tip), look.kind, px, 1.0);
     }
     me.tunic(pen);
     me.head(pen);

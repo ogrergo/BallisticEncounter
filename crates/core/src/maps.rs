@@ -28,7 +28,7 @@ pub enum MapKind {
     /// bas (et inversement).
     Loop,
     /// Des collines sous un plafond rocheux irrégulier, avec des
-    /// stalactites où les flèches se plantent.
+    /// stalactites qui tombent quand on les touche (voir `cave`).
     Cave,
     /// Un autre type tiré au sort à chaque manche (voir [`MapKind::pick`]).
     Random,
@@ -99,7 +99,9 @@ impl MapKind {
             MapKind::Planets => "Chaque planète attire les flèches, parfois en orbite",
             MapKind::Islands => "Des îlots en l'air : rien dessous, gare au vide",
             MapKind::Loop => "Pas de bord : sors à gauche, reviens par la droite",
-            MapKind::Cave => "Un plafond à stalactites : les flèches s'y plantent",
+            MapKind::Cave => {
+                "Des stalactites à faire tomber, des champignons qui renvoient les flèches"
+            }
             MapKind::Random => "Une autre carte au hasard à chaque manche",
         }
     }

@@ -2,6 +2,7 @@
 //! `web/sound.js` fabrique les sons dans le navigateur (aucun fichier audio)
 //! et veille à ce qu'ils ne se marchent pas dessus. Rien en version native.
 
+use crate::cave;
 use crate::effects::Effects;
 use crate::fire;
 use crate::hills;
@@ -130,23 +131,24 @@ fn heard(event: &Event, world: &World) -> Option<(Sound, f32, f32)> {
         Event::ArrowsCollided { at, .. } | Event::Knock { at, .. } => (Sound::Stone, at),
         Event::Bounce { arrow, at } => {
             let a = &world.arrows[arrow];
-            if a.kind == ArrowKind::Bouncy {
+            if a.kind == ArrowKind::Bouncy || cave::cap_at(world, at).is_some() {
                 return Some((Sound::Bounce, at.x, a.bounces as f32));
             }
             (Sound::Stone, at)
         }
-        Event::HitArcher { at, .. } | Event::Burned { at, .. } | Event::Sucked { at, .. } => {
-            (Sound::Hurt, at)
-        }
+        Event::HitArcher { at, .. }
+        | Event::Crushed { at, .. }
+        | Event::Burned { at, .. }
+        | Event::Sucked { at, .. } => (Sound::Hurt, at),
         Event::HitAnimal { animal, at, .. } => match world.animals[animal].kind {
-            AnimalKind::Bird => (Sound::BirdHit, at),
+            AnimalKind::Bird | AnimalKind::Bat => (Sound::BirdHit, at),
             AnimalKind::Rabbit | AnimalKind::Marmot => (Sound::RabbitHit, at),
         },
         Event::Slide { at, .. } => (Sound::Stone, at),
         Event::Explosion { at, .. } => (Sound::Explosion, at),
         Event::Lit { at, .. } => (Sound::Ignite, at),
         Event::Splash { at, .. } => (Sound::Splash, at),
-        Event::WallBroken { at, .. } => (Sound::WallFalls, at),
+        Event::WallBroken { at, .. } | Event::StalactiteBroken { at, .. } => (Sound::WallFalls, at),
         Event::Pushed { .. }
         | Event::BalloonPopped { .. }
         | Event::OutOfBounds { .. }

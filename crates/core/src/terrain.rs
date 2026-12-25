@@ -42,11 +42,16 @@ impl Terrain {
     }
 
     /// Plafond de la grotte, au-dessus du sol `ground` : une voûte irrégulière
-    /// vers 20 à 24 m au-dessus du sol moyen, et des stalactites (pointes vers
-    /// le bas). Le plafond reste toujours à `CAVE_MIN_CLEAR` m au moins
-    /// au-dessus du sol, et plus haut au-dessus des archers (`archer_xs`).
+    /// vers 20 à 24 m au-dessus du sol moyen, et des stalactites (abscisse,
+    /// longueur, demi-largeur) à y accrocher. Le plafond reste toujours à
+    /// `CAVE_MIN_CLEAR` m au moins au-dessus du sol, et plus haut au-dessus des archers (`archer_xs`).
     /// Mêmes points que le sol mais plus serrés, pour des pointes nettes.
-    pub fn cave_ceiling(rng: &mut Rng, cfg: &Config, ground: &Terrain, archer_xs: &[f32]) -> Self {
+    pub fn cave_vault(
+        rng: &mut Rng,
+        cfg: &Config,
+        ground: &Terrain,
+        archer_xs: &[f32],
+    ) -> (Self, Vec<(f32, f32, f32)>) {
         let base = cfg.ground_base + rng.range(20.0, 23.0);
         let waves: Vec<(f32, f32, f32)> = (0..2)
             .map(|i| {
@@ -74,9 +79,14 @@ impl Terrain {
             }
         };
         let count = 6 + (rng.next_u64() % 5) as usize;
-        let spikes: Vec<(f32, f32, f32)> = (0..count)
-            .filter_map(|_| {
-                let x = rng.range(-5.0, cfg.map_width + 5.0);
+        // Une au-dessus de chaque archer, qu'on peut viser pour la faire
+        // tomber sur lui, et les autres n'importe où.
+        let spikes: Vec<(f32, f32, f32)> = (0..count + archer_xs.len())
+            .filter_map(|i| {
+                let x = match archer_xs.get(i) {
+                    Some(x) => x + rng.range(-0.6, 0.6),
+                    None => rng.range(-5.0, cfg.map_width + 5.0),
+                };
                 let length = rng.range(3.0, 9.0);
                 let half = length * rng.range(0.15, 0.25);
                 // Raccourcie si elle descendrait trop près du sol.
@@ -97,14 +107,10 @@ impl Terrain {
         let points = (0..=n)
             .map(|i| {
                 let x = (start + i as f32 * step).min(end);
-                let drop = spikes
-                    .iter()
-                    .map(|&(sx, len, half)| len * (1.0 - (x - sx).abs() / half).max(0.0))
-                    .fold(0.0, f32::max);
-                Vec2::new(x, vault(x) - drop)
+                Vec2::new(x, vault(x))
             })
             .collect();
-        Self { points }
+        (Self { points }, spikes)
     }
 
     /// Terrain plat à la hauteur `height` (utile pour les tests).

@@ -7,6 +7,7 @@
 
 use crate::aim::Aim;
 use crate::animals;
+use crate::cave;
 use crate::effects;
 use crate::fire;
 use crate::flight::Flight;
@@ -823,6 +824,11 @@ impl Duel {
                 }
                 // Brûlé par le feu : il clignote comme un archer touché.
                 Event::Burned { archer, .. } => self.flash[archer] = FLASH_DURATION,
+                // Une stalactite lui tombe dessus.
+                Event::Crushed { archer, at } => {
+                    self.flash[archer] = FLASH_DURATION;
+                    self.impacts.push((at, render::ACCENT, 0.0));
+                }
                 // Aspiré au bord d'un trou noir : il clignote aussi.
                 Event::Sucked { archer, .. } => self.flash[archer] = FLASH_DURATION,
                 Event::Pushed { archer, from } => {
@@ -952,6 +958,7 @@ impl Duel {
         let world = &self.flight.world;
         hills::background(world, &self.flight.effects, self.view);
         mountain::background(world, &self.flight.effects, self.view);
+        cave::background(world, self.view);
         set_camera(&self.view.camera());
         let px = self.view.px();
         render::ground(world, &self.flight.effects, self.view);
@@ -965,12 +972,12 @@ impl Duel {
             render::balloon_halos(world, px);
         }
         for (_, trail) in &self.flight.trails {
-            render::trail(trail, px);
+            render::trail(world, trail, px);
         }
         let arrows = self.flight.displayed_arrows(&self.cfg);
-        render::arrows(&arrows, &self.cfg, world.wrap, px);
+        render::arrows(world, &arrows, &self.cfg, px);
         animals::draw(world, &self.flight.displayed_animals(), px);
-        render::arrows_in_animals(&arrows, &self.cfg, px);
+        render::arrows_in_animals(world, &arrows, &self.cfg, px);
         fire::arrows(world, &self.flight.arrow_flames(&arrows), px);
         hills::foreground(world, &self.flight.effects, self.view);
         render::wrap_frame(world, px);
@@ -1567,6 +1574,10 @@ impl Duel {
             let text = match prey {
                 AnimalKind::Rabbit => tr("Ta fleche a touche un lapin", "Your arrow hit a rabbit"),
                 AnimalKind::Bird => tr("Ta fleche a touche un oiseau", "Your arrow hit a bird"),
+                AnimalKind::Bat => tr(
+                    "Ta fleche a touche une chauve-souris",
+                    "Your arrow hit a bat",
+                ),
                 AnimalKind::Marmot => {
                     tr("Ta fleche a touche une marmotte", "Your arrow hit a marmot")
                 }

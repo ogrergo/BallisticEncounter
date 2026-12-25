@@ -1,7 +1,7 @@
 //! IA simple : trouve un bon tir, puis ajoute une erreur qui diminue à chaque
 //! tour, comme un joueur qui corrige sa visée.
 
-use crate::{ArrowState, Config, Rng, Shot, World};
+use crate::{ArrowState, Config, Rng, Shot, Stalactite, World};
 
 /// Erreur de départ sur l'angle (radians, écart-type) : environ 6°.
 const START_ANGLE_NOISE: f32 = 0.105;
@@ -143,13 +143,18 @@ fn miss_distance(world: &World, me: usize, victim: usize, shot: Shot, cfg: &Conf
     let mut closest = f32::INFINITY;
     // Pas plus de 8 s de vol simulé : une flèche en orbite ne compte plus.
     let mut steps = 0;
-    while w.arrows[i].state == ArrowState::Flying && steps < (8.0 / cfg.dt) as u32 {
+    // Une stalactite décrochée peut encore toucher après la flèche.
+    let flying = |w: &World| w.arrows[i].state == ArrowState::Flying;
+    let falling = |w: &World| w.stalactites.iter().any(Stalactite::is_moving);
+    while (flying(&w) || falling(&w)) && steps < (8.0 / cfg.dt) as u32 {
         steps += 1;
         w.step(cfg);
         if w.pending_damage[victim] > 0 {
             return 0.0;
         }
-        closest = closest.min((w.arrows[i].pos - center).length());
+        if flying(&w) {
+            closest = closest.min((w.arrows[i].pos - center).length());
+        }
     }
     closest
 }

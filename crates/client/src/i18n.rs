@@ -91,8 +91,8 @@ const DICT: &[(&str, &str)] = &[
         "No edges: leave on the left, come back on the right",
     ),
     (
-        "Un plafond à stalactites : les flèches s'y plantent",
-        "A ceiling of stalactites: arrows stick into it",
+        "Des stalactites à faire tomber, des champignons qui renvoient les flèches",
+        "Stalactites to bring down, mushrooms that send arrows back",
     ),
     (
         "Une autre carte au hasard à chaque manche",

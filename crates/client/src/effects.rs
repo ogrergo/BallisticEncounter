@@ -2,6 +2,7 @@
 //! éclabousse. Pour les yeux seulement : la simulation ne connaît que la
 //! nouvelle hauteur du muret et l'endroit du plouf.
 
+use crate::cave::{self, Cavern};
 use crate::fire;
 use crate::hills::{self, hash};
 use crate::mountain::Snow;
@@ -51,6 +52,8 @@ pub struct Effects {
     trees: Vec<f32>,
     /// Neige et brouillard de la Montagne.
     pub snow: Snow,
+    /// Cristaux et champignons de la Grotte.
+    pub cavern: Cavern,
     /// Nuages, brume.
     pub sky: Sky,
     /// Coups reçus par les arbres : où, et depuis combien de temps (s).
@@ -61,6 +64,7 @@ impl Effects {
     /// Lance ce que montre un événement de la simulation.
     pub fn add(&mut self, event: &Event, world: &World) {
         self.snow.add(event, world);
+        self.cavern.add(event, world);
         match *event {
             Event::HitObstacle { at, .. } | Event::Explosion { at, .. } => {
                 let at = vec2(at.x, at.y);
@@ -108,12 +112,33 @@ impl Effects {
                 let extra = self.stones.len().saturating_sub(MAX_STONES);
                 self.stones.drain(..extra);
             }
+            Event::StalactiteBroken { stalactite, at } => {
+                let s = &world.stalactites[stalactite];
+                let salt = (s.x * 31.0) as i32;
+                for i in 0..12 {
+                    let up = hash(salt + i, 111);
+                    let side = 2.0 * hash(salt + i, 112) - 1.0;
+                    let size = 0.12 + 0.16 * hash(salt + i, 113);
+                    self.stones.push(Stone {
+                        at: vec2(at.x + side * s.half * up, at.y + 0.2 + up * s.length * 0.8),
+                        vel: vec2(side * 3.0, 1.0 + 3.0 * hash(salt + i, 114)),
+                        half: vec2(size * 1.2, size),
+                        turn: side,
+                        spin: side * 6.0,
+                        color: if i % 3 == 0 { cave::DEEP } else { cave::EARTH },
+                        still: false,
+                    });
+                }
+                let extra = self.stones.len().saturating_sub(MAX_STONES);
+                self.stones.drain(..extra);
+            }
             _ => {}
         }
     }
 
     pub fn update(&mut self, dt: f32, world: &World) {
         self.snow.update(dt, world);
+        self.cavern.update(dt, world);
         // Le feu suit la simulation pendant le vol, puis continue seul.
         let since = |at: u64| (world.tick as f32 - at as f32) / TICK_RATE;
         fn track(ages: &mut Vec<f32>, dt: f32, starts: impl Iterator<Item = f32>) {

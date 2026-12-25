@@ -2,6 +2,7 @@
 
 use super::paint::{Paint, TEXT};
 use super::shapes::{curve, ellipse, leaf, tree, CREAM, HONEY, WALL};
+use crate::cave;
 use crate::style::{mix, rgb, round_rect, Pen, LEAVES, STONE, WOOD};
 use ballistic_core::MapKind;
 use macroquad::prelude::*;
@@ -19,7 +20,7 @@ pub fn sky(map: MapKind) -> Color {
     match map {
         MapKind::Mountain => rgb(0xc3d3e6),
         MapKind::Planets => rgb(0x8f9fc0),
-        MapKind::Cave => rgb(0x8d8493),
+        MapKind::Cave => cave::BACKDROP,
         MapKind::Cube => rgb(0xe4ecdd),
         _ => SKY,
     }
@@ -141,7 +142,23 @@ pub fn draw(paint: &Paint, map: MapKind, r: Rect, t: f32) {
             land(18.0, 3.0, 0.09, 1.0, GROUND, true);
         }
         MapKind::Cave => {
-            land(13.0, 3.0, 0.12, 1.0, STONE, true);
+            for (x, color) in [(24.0, rgb(0x9beae0)), (32.0, rgb(0xf6b3cf))] {
+                let gem = [
+                    at(x - 4.0, 12.0),
+                    at(x - 3.5, 25.0),
+                    at(x, 32.0),
+                    at(x + 3.5, 25.0),
+                    at(x + 4.0, 12.0),
+                ];
+                pen.shape(&gem, color, 0.0);
+            }
+            pen.limb(&[at(68.0, 10.0), at(68.0, 27.0)], 5.0 * k, rgb(0xf6e6cf));
+            let cap: Vec<Vec2> = (0..=16)
+                .map(|i| i as f32 / 16.0 * std::f32::consts::PI)
+                .map(|a| at(68.0 + 14.0 * a.cos(), 26.0 + 11.0 * a.sin()))
+                .collect();
+            pen.shape(&cap, rgb(0xee9f7c), depth);
+            land(13.0, 3.0, 0.12, 1.0, cave::EARTH, true);
             // Le plafond : une bande de roche et ses stalactites.
             for (x, len) in [(17.0, 32.0), (50.0, 26.0), (81.0, 36.0)] {
                 pen.shape(
@@ -150,7 +167,7 @@ pub fn draw(paint: &Paint, map: MapKind, r: Rect, t: f32) {
                         at(x + 9.0, h - 6.0),
                         at(x + 1.0, h - len),
                     ],
-                    STONE,
+                    cave::EARTH,
                     depth,
                 );
             }
@@ -161,7 +178,7 @@ pub fn draw(paint: &Paint, map: MapKind, r: Rect, t: f32) {
                     at(104.0, h - 10.0),
                     at(-4.0, h - 11.0),
                 ],
-                STONE,
+                cave::EARTH,
                 0.0,
             );
         }

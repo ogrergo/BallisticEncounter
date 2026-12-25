@@ -426,6 +426,9 @@ fn arrows_stick_in_the_cave_ceiling() {
     let cfg = cfg_for(MapKind::Cave, 2);
     for seed in 0..20 {
         let mut w = World::duel(seed, &cfg);
+        // Sans les stalactites, qui tombent quand on les touche.
+        w.stalactites.clear();
+        w.ceiling = w.vault.clone();
         w.fire(
             0,
             Shot {
