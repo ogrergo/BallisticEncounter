@@ -17,6 +17,7 @@ use crate::mobile;
 use crate::net::{Net, NetState};
 use crate::offscreen;
 use crate::render;
+use crate::sound::{self, Sound};
 use crate::victory;
 use crate::view::View;
 use ballistic_core::{
@@ -319,6 +320,7 @@ impl Duel {
         characters: Vec<Character>,
         view: View,
     ) -> Self {
+        sound::play(Sound::Round, 0.0);
         let game = Match::new(seed, &cfg);
         let flight = Flight::new(game.world.clone());
         let n = game.players();
@@ -470,6 +472,7 @@ impl Duel {
                     // Nouvelle manche, nouvelle carte : la force du tir
                     // précédent ne veut plus rien dire.
                     self.prev_power = None;
+                    sound::play(Sound::Round, 0.0);
                     self.phase = Phase::Intro {
                         remaining: timing::INTRO,
                     };
@@ -872,7 +875,10 @@ impl Duel {
                 MatchPhase::RoundOver { .. } => Phase::Banner {
                     remaining: timing::BANNER,
                 },
-                MatchPhase::MatchOver { .. } => Phase::Over,
+                MatchPhase::MatchOver { .. } => {
+                    sound::play(Sound::Victory, 0.0);
+                    Phase::Over
+                }
             };
         }
     }
@@ -1148,7 +1154,7 @@ impl Duel {
         if self.phase == Phase::Aiming && !spectating {
             hint(mobile::pick(
                 tr("Pose le doigt et glisse vers l'arriere pour viser, leve-le pour tirer.", "Put your finger down and drag back to aim, lift it to shoot."),
-                tr("Clic + glisser vers l'arriere pour viser, relacher pour tirer.   Echap : pause", "Click and drag back to aim, release to shoot.   Esc: pause"),
+                tr("Clic + glisser vers l'arriere pour viser, relacher pour tirer.   M : son   Echap : pause", "Click and drag back to aim, release to shoot.   M: sound   Esc: pause"),
             ));
         }
         if self.phase == Phase::WaitTurn && !spectating {
@@ -1327,7 +1333,7 @@ impl Duel {
     fn draw_menu(&mut self) -> Outcome {
         let online = self.is_online();
         let c = vec2(screen_width() / 2.0, screen_height() * 0.5);
-        let rows = 3.0;
+        let rows = 4.0;
         // En ligne, une ligne de plus pour expliquer le retour au salon.
         let extra = if online { 34.0 } else { 0.0 };
         let (w, h) = (720.0, 150.0 + rows * 76.0 + extra);
@@ -1348,6 +1354,15 @@ impl Duel {
         let mut y = top + 140.0;
         if render::button(tr("Reprendre", "Resume"), vec2(c.x, y), 360.0) {
             self.menu = false;
+        }
+        y += 76.0;
+        let sound = if sound::muted() {
+            tr("Son : coupe", "Sound: off")
+        } else {
+            tr("Son : actif", "Sound: on")
+        };
+        if render::button(sound, vec2(c.x, y), 360.0) {
+            sound::set_muted(!sound::muted());
         }
         y += 76.0;
         let label = if self.room_asked {

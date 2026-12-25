@@ -15,7 +15,7 @@ Les lapins effrayés se cachent dans leurs terriers, et les oiseaux se posent su
 
 La mare, le muret qui casse, les torches, le feu et la petite maison sont aussi dans la partie (voir « Obstacles »).
 
-Pas encore : sons.
+Les sons sont dans le jeu (voir « Sons »).
 
 ## Identité en une phrase
 👍 Un monde paisible et vivant, où tout bouge un peu avec le vent (Louis, 2026-12-24).
@@ -88,6 +88,8 @@ Les obstacles sont une caractéristique de la carte, plus une option du salon (L
 
 ## Sons
 Grille des sons possibles, à écouter et à cocher : https://claude.ai/artifact/JUDz7MjNggFgGsRwCc78Yf (sélection à valider par Louis, qui ne veut pas de cacophonie).
+
+Dans le jeu (`crates/client/src/sound.rs` décide quoi jouer, `web/sound.js` fabrique les sons) : la présélection de la grille pour l'instant. Les sons de tir, d'impact et de flèches spéciales jouent sur toutes les cartes ; le vent, les feuilles, les oiseaux et la pluie seulement sur Collines. Un nombre limité de voix par son, six sons à la fois au plus sauf les forts, et un archer touché baisse le reste un instant (choix Claude, à valider).
 
 ## Captures et références
 - 

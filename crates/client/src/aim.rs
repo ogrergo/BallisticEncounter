@@ -1,5 +1,6 @@
 //! Visée par glisser-relâcher, comme un lance-pierre.
 
+use crate::sound::{self, Sound};
 use ballistic_core::Shot;
 use macroquad::prelude::*;
 
@@ -14,7 +15,12 @@ pub struct Aim {
     press: Option<Vec2>,
     /// Dernier réglage, gardé à l'écran entre deux tirs.
     last: Option<Shot>,
+    /// Puissance au dernier craquement de l'arc.
+    creaked: f32,
 }
+
+/// L'arc craque chaque fois que la puissance a changé de ça.
+const CREAK: f32 = 0.08;
 
 impl Aim {
     /// Met à jour la visée. Renvoie le tir quand le joueur relâche.
@@ -23,6 +29,7 @@ impl Aim {
 
         if is_mouse_button_pressed(MouseButton::Left) && !crate::mobile::on_back(mouse) {
             self.press = Some(mouse);
+            self.creaked = 0.0;
         }
         if is_mouse_button_pressed(MouseButton::Right) || is_key_pressed(KeyCode::Escape) {
             self.press = None;
@@ -31,6 +38,13 @@ impl Aim {
         let press = self.press?;
         let shot = shot_from_drag(press, mouse);
         self.last = Some(shot);
+        if (shot.power - self.creaked).abs() > CREAK {
+            // Seulement quand il se tend, pas quand on le relâche.
+            if shot.power > self.creaked {
+                sound::play(Sound::Draw, shot.power);
+            }
+            self.creaked = shot.power;
+        }
 
         if is_mouse_button_released(MouseButton::Left) {
             self.press = None;
