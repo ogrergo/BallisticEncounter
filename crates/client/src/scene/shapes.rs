@@ -3,7 +3,7 @@
 //! le haut, comme dans le jeu.
 
 use super::paint::{fade, Paint};
-use crate::style::{self, mix, rgb, shade, Pen, LEAVES, OUTLINE, SKIN, STONE, WOOD};
+use crate::style::{self, mix, rgb, shade, Pen, LEAVES, OUTLINE, STONE, WOOD};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
 
@@ -567,8 +567,16 @@ pub fn scarecrow(x: f32, y: f32, s: f32, color: Color, hat: ballistic_core::Char
     ]);
     pen.shape(&curve(&coat, true), cloth, 0.1 * s);
     let (up, front) = (vec2(0.0, -1.0), vec2(-1.0, 0.0));
-    let straw = mix(PLANK, SKIN, 0.3);
-    style::head(pen, l.at(w, 1.78), up, front, 0.36 * s, straw, cloth, hat);
+    style::head(
+        pen,
+        l.at(w, 1.78),
+        up,
+        front,
+        0.36 * s,
+        style::STRAW,
+        cloth,
+        hat,
+    );
     l.stroke([(-0.08 + w, 1.6), (-0.28 + w, 1.6)], 0.04, OUTLINE);
 }
 

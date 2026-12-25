@@ -832,6 +832,8 @@ pub struct Look {
     pub kind: ArrowKind,
     /// Vent dans l'écharpe, de -1 (vers la gauche) à 1 (vers la droite).
     pub wind: f32,
+    /// L'IA : un épouvantail.
+    pub scarecrow: bool,
 }
 
 impl Look {
@@ -841,6 +843,7 @@ impl Look {
             character,
             kind: ArrowKind::Normal,
             wind: breeze(world),
+            scarecrow: false,
         }
     }
 }
@@ -887,16 +890,23 @@ pub fn archer(archer: &Archer, cfg: &Config, shot: Option<Shot>, look: Look, px:
         color: look.color,
         character: look.character,
         ghost,
+        scarecrow: look.scarecrow,
     };
     let pen = me.pen(Pen::world(px));
-    let (arm, skin) = (me.limb_width() * 0.9, me.skin());
+    let (arm, skin) = (me.limb_width() * 0.9, me.arm());
     let shoulder = me.shoulder();
 
     me.scarf(pen, look.wind, t + archer.pos.x);
     me.legs(pen, 0.12);
-    // Le bras arrière tire la corde, coude vers le bas.
-    let elbow = nock - dir * 0.16 - up * 0.2;
-    pen.limb(&[shoulder, elbow, nock], arm, skin);
+    if me.scarecrow {
+        // L'autre bout du bâton qui lui sert de bras, tout droit derrière.
+        let back = shoulder - (grip - shoulder).normalize() * 0.6;
+        pen.limb(&[shoulder, back], arm, skin);
+    } else {
+        // Le bras arrière tire la corde, coude vers le bas.
+        let elbow = nock - dir * 0.16 - up * 0.2;
+        pen.limb(&[shoulder, elbow, nock], arm, skin);
+    }
     // Flèche encochée pendant la visée ; elle passe derrière la tête, pour
     // que le visage reste lisible.
     if shot.is_some() {

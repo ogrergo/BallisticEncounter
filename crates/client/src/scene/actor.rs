@@ -86,6 +86,7 @@ impl Actor {
             color: self.color,
             character: self.character,
             ghost: false,
+            scarecrow: false,
         };
         let pen = Pen::screen((0.055 * s).clamp(1.5, 3.4));
         let (skin, leg, arm) = (body.skin(), body.limb_width(), body.limb_width() * 0.9);

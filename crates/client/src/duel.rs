@@ -219,6 +219,11 @@ impl Duel {
         }
     }
 
+    /// L'archer `i` est joué par l'IA : on le dessine en épouvantail.
+    fn is_scarecrow(&self, i: usize) -> bool {
+        i != self.me && !self.is_online()
+    }
+
     /// Nombre d'archers du match.
     fn players(&self) -> usize {
         self.game.players()
@@ -1005,6 +1010,7 @@ impl Duel {
             let character = self.characters.get(i).copied().unwrap_or_default();
             let look = render::Look {
                 kind,
+                scarecrow: self.is_scarecrow(i),
                 ..render::Look::new(color, character, world)
             };
             render::archer(&archer, &self.cfg, shot, look, px);
@@ -1282,6 +1288,7 @@ impl Duel {
             color: render::player_color(i),
             character: self.characters.get(i).copied().unwrap_or_default(),
             name: self.name(i),
+            scarecrow: self.is_scarecrow(i),
         };
         let others: Vec<_> = (0..self.players())
             .filter(|&i| i != winner)
