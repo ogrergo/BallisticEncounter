@@ -2,7 +2,8 @@
 //! tombent avec elle.
 
 use ballistic_core::{
-    Animal, AnimalKind, AnimalState, ArrowKind, ArrowState, Config, Event, MapKind, Shot, World,
+    Animal, AnimalKind, AnimalState, ArrowKind, ArrowState, Config, Event, MapKind, Shot, Vec2,
+    World,
 };
 
 /// Une manche et un tir du joueur 0 qui touche un animal de ce genre.
@@ -162,4 +163,103 @@ fn birds_fly_smoothly_and_the_turn_replays_the_same() {
         b.end_turn(&cfg);
         assert_eq!(a, b);
     }
+}
+
+fn high(angle: f32) -> Option<Shot> {
+    Some(Shot { angle, power: 1.0 })
+}
+
+#[test]
+fn a_scared_rabbit_hides_and_nothing_touches_it() {
+    let cfg = Config::default();
+    let (mut hid, mut came_out) = (0, 0);
+    for seed in 0..60 {
+        let mut w = World::duel(seed, &cfg);
+        assert!(w.burrows.len() <= cfg.burrows as usize);
+        // Des tirs de plus en plus longs, jusqu'à faire peur à un lapin.
+        for p in 2..10 {
+            let shot = Shot {
+                angle: 0.9,
+                power: p as f32 * 0.1,
+            };
+            if !w.animals.iter().any(Animal::is_hidden) {
+                w.play_turn(&[Some(shot), None], &cfg);
+            }
+        }
+        let Some(k) = w.animals.iter().position(Animal::is_hidden) else {
+            continue;
+        };
+        hid += 1;
+        let at = w.animals[k].pos;
+        assert!(w.burrows.iter().any(|b| (b.x - at.x).abs() < 1e-3));
+        assert!(w.animals[k].is_alive());
+        // Jamais deux dans le même.
+        let inside = w.animals.iter().filter(|a| a.is_hidden());
+        assert!(inside.filter(|a| (a.pos.x - at.x).abs() < 1.0).count() == 1);
+        // Une explosion juste sur le terrier ne lui fait rien.
+        let mut quiet = w.clone();
+        w.arrows.clear();
+        w.arrow_kind = Some(ArrowKind::Explosive);
+        w.launch(0, high(1.57).unwrap(), &cfg);
+        w.arrows[0].pos = at + Vec2::new(0.0, 3.0);
+        w.arrows[0].vel = Vec2::new(0.0, -10.0);
+        let mut blown = false;
+        while !w.is_idle() {
+            let events = w.step(&cfg);
+            blown |= (events.iter()).any(|e| matches!(e, Event::Explosion { .. }));
+        }
+        assert!(blown && w.animals[k].is_alive());
+        // Quand rien ne tombe près de lui, il ressort.
+        for _ in 0..3 {
+            quiet.play_turn(&[high(1.57), None], &cfg);
+        }
+        came_out += usize::from(!quiet.animals[k].is_hidden());
+    }
+    assert!(hid > 15, "{hid} lapins cachés");
+    assert!(came_out > hid / 2, "{came_out} sortis sur {hid}");
+}
+
+#[test]
+fn birds_perch_on_what_stands_and_leave_when_disturbed() {
+    let cfg = Config {
+        obstacles: 3,
+        ..Config::default()
+    };
+    let (mut perched, mut left, mut landed) = (0, 0, 0);
+    for seed in 0..60 {
+        let mut w = World::duel(seed, &cfg);
+        for turn in 0..6 {
+            let before = w.animals.clone();
+            let end = w.tick;
+            w.play_turn(&[high(0.6 + 0.1 * turn as f32), high(2.4)], &cfg);
+            for (a, b) in before.iter().zip(&w.animals) {
+                if a.kind != AnimalKind::Bird || !b.is_alive() {
+                    continue;
+                }
+                match (a.perched_at(), b.perched_at()) {
+                    (Some(_), None) => left += 1,
+                    (None, Some(_)) => landed += 1,
+                    _ => {}
+                }
+                if let Some(at) = b.perched_at() {
+                    perched += 1;
+                    // À la fin du tour, il y est, posé sur du solide.
+                    assert_eq!(b.center(w.tick, 0.0), at);
+                    let on =
+                        |o: &ballistic_core::Obstacle| o.is_solid() && o.aabb.distance(at) < 0.4;
+                    assert!(w.obstacles.iter().any(on));
+                }
+                // En chemin, il ne traverse pas une colline.
+                for tick in end..w.tick {
+                    let at = b.center(tick, 0.0);
+                    assert!(at.y > w.terrain.height_at(at.x) + 1.0);
+                }
+            }
+        }
+    }
+    assert!(perched > 60, "{perched} fois posé");
+    assert!(
+        left > 15 && landed > 15,
+        "{left} départs, {landed} arrivées"
+    );
 }

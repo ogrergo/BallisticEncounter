@@ -11,9 +11,11 @@ Déjà en Carnet rond : ciel, soleil, nuages, deux rangs de collines et moulin e
 
 Les animaux sont dans la partie : trois lapins et deux oiseaux par manche (voir plus bas).
 
+Les lapins effrayés se cachent dans leurs terriers, et les oiseaux se posent sur les arbres et le toit de la maison. Des papillons vont de fleur en fleur et des abeilles tournent autour d'une ruche [cosmétique].
+
 La mare, le muret qui casse, les torches, le feu et la petite maison sont aussi dans la partie (voir « Obstacles »).
 
-Pas encore : terriers, oiseaux qui se posent, papillons et abeilles, sons. Ce sont des mécaniques [jeu], à faire dans `crates/core`.
+Pas encore : sons.
 
 ## Identité en une phrase
 👍 Un monde paisible et vivant, où tout bouge un peu avec le vent (Louis, 2026-12-24).
@@ -54,7 +56,7 @@ Maquette animée : https://claude.ai/artifact/CxrrWakSsj2pocyGHdHELQ (refaite en
 - 👍 Touchés, ils meurent : la flèche se plante dedans et ils tombent ensemble par terre (Louis).
 - 👍 Toucher un animal annule la flèche, aussi en plein vol (Louis).
 - Dans le jeu (`crates/core/src/animals.rs`, dessin dans `crates/client/src/animals.rs`) : la flèche reste dans l'animal et ne gêne plus les tirs suivants. Une téléportation est annulée, un trou noir se referme, une explosive explose quand même et son feu tue les animaux proches. Les lapins fuient ce qui tombe à moins de 8 m. Un animal mort reste par terre jusqu'à la fin de la manche. L'IA voit les animaux quand elle cherche son tir (choix Claude, à valider).
-- Les oiseaux volent en rond entre les archers, 8 à 15 m au-dessus du sol. Se poser sur les arbres et s'envoler reste à faire.
+- Les oiseaux volent en rond entre les archers, 8 à 15 m au-dessus du sol. Ils se posent aussi en haut d'un arbre ou sur le faîte du toit (un sur trois environ au début d'une manche), et repartent au bout d'un ou deux tours. Ils s'envolent tout de suite si une flèche les frôle (1,8 m), si quelque chose tombe à moins de 8 m ou si leur arbre prend feu, et ne se posent plus sur ce qui a brûlé (choix Claude, à valider).
 - 💡 Ils ont peur des flèches ou sont poussés par les souffles (idée Louis, toutes cartes). Dans la maquette : les lapins fuient les flèches et le feu, les oiseaux s'envolent de leur branche et vont se poser sur un arbre qui n'a pas brûlé.
 
 ## Matrice des interactions
@@ -78,8 +80,9 @@ Les obstacles sont une caractéristique de la carte, plus une option du salon (L
 
 ## Détails d'ambiance [cosmétique]
 - 👍 Moulin au loin, dont les ailes suivent le vent (Louis).
-- 👍 Papillons et abeilles (Louis).
+- 👍 Papillons et abeilles (Louis). Dans le jeu (`crates/client/src/insects.rs`) : trois papillons, et trois abeilles avec une ruche accrochée au premier arbre. Ils ne sortent pas sous la pluie, et la ruche disparaît si l'arbre brûle (choix Claude, à valider).
 - 👍 Terriers où les lapins se cachent (Louis). Un lapin caché ne peut pas être touché, donc c'est aussi [jeu].
+  Dans le jeu (`crates/core/src/animals.rs`) : jusqu'à deux terriers par manche, chacun près d'un lapin. Un lapin effrayé court vers un terrier libre à moins de 8 m, y reste un tour ou deux, et rien ne l'y touche, même une explosion. Un seul lapin par terrier. Entre deux tours, il pointe parfois les oreilles. La butte n'arrête pas les flèches (choix Claude, à valider).
 - 👍 Ombre des nuages qui glisse sur les collines (Louis).
 - 👍 Lumière qui change à chaque manche (Louis). Maquette : plein jour, fin d'après-midi, petite pluie, matin brumeux.
 

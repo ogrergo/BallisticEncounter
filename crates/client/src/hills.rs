@@ -108,6 +108,16 @@ pub fn is_here(world: &World) -> bool {
     world.map == MapKind::Hills
 }
 
+/// Pleut-il pendant cette manche ?
+pub fn is_rainy(world: &World) -> bool {
+    light(world).rain
+}
+
+/// La touffe numéro `i` porte-t-elle une fleur ?
+pub fn has_flower(i: i32) -> bool {
+    hash(i, 44) < 0.16
+}
+
 /// Couleur du sol.
 pub fn ground_color(world: &World) -> Color {
     light(world).on(rgb(0xb2c088))
@@ -313,7 +323,7 @@ pub fn grass(world: &World, effects: &Effects, view: View) {
                 top = tip;
             }
         }
-        if hash(i, 44) < 0.16 && burnt < 0.3 {
+        if has_flower(i) && burnt < 0.3 {
             let petal = PETALS[(hash(i, 45) * 3.0) as usize % 3];
             pen.blob(&[(top, 0.13)], light.on(petal), 0.0);
         }

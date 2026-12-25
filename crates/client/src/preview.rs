@@ -3,6 +3,7 @@
 
 use crate::animals;
 use crate::effects::{self, Effects};
+use crate::insects;
 use crate::render;
 use crate::scene::paint::{Paint, TEXT};
 use crate::scene::vignette;
@@ -76,6 +77,8 @@ impl Preview {
         let still = Effects::default();
         render::ground(&self.world, &still, view);
         effects::pond(&self.world, &still, view);
+        animals::burrows(&self.world, px);
+        insects::draw(&self.world, &still, view);
         render::extras(&self.world, px);
         animals::draw(&self.world, &animals::resting(&self.world), px);
         render::wrap_frame(&self.world, px);

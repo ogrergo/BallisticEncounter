@@ -3,14 +3,26 @@
 
 use crate::animals::Shown;
 use crate::effects::Effects;
-use ballistic_core::{Animal, Arrow, ArrowState, Config, Event, Shot, Vec2 as V, World};
+use ballistic_core::{
+    Animal, AnimalKind, Arrow, ArrowState, Config, Event, Shot, Vec2 as V, World, RABBIT_BODY,
+};
 use ballistic_proto::timing;
+use std::f32::consts::PI;
 
 /// Au-delà de ce déplacement (m) en un pas, c'est un saut d'un bord à l'autre.
 const WRAP_JUMP: f32 = 8.0;
 /// Un animal rejoint en douceur la place que lui donne la simulation : durée
 /// caractéristique (s).
 const CATCH_UP: f32 = 0.3;
+/// Entre deux tours, il y va à cette vitesse au plus (m/s) : un lapin court
+/// jusqu'à son terrier, un oiseau vole jusqu'à sa branche.
+const RUN: f32 = 5.0;
+const FLY: f32 = 9.0;
+/// Longueur et hauteur des bonds de ce lapin (m).
+const LEAP: f32 = 1.6;
+const LEAP_HEIGHT: f32 = 0.4;
+/// Temps que met un lapin à entrer dans son terrier ou à en sortir (s).
+const BURROW_TIME: f32 = 0.2;
 /// Pas de simulation par seconde.
 const TICK_RATE: f32 = 60.0;
 
@@ -40,6 +52,10 @@ pub struct Flight {
     /// Écart entre la place montrée de chaque animal et sa vraie place (m),
     /// qui s'efface : la simulation repart sans attendre où en est l'oiseau.
     drift: Vec<V>,
+    /// Vitesse que ça lui donne à l'écran (m par pas).
+    slide: Vec<V>,
+    /// À quel point chaque lapin est rentré dans son terrier (0 à 1).
+    hidden: Vec<f32>,
     /// Depuis combien de temps chaque animal est mort (s).
     dead_for: Vec<f32>,
     /// Pierres qui tombent, éclaboussures.
@@ -60,6 +76,10 @@ impl Flight {
         let prev = world.arrows.clone();
         let prev_animals = world.animals.clone();
         let drift = vec![V::ZERO; world.animals.len()];
+        let slide = drift.clone();
+        let hidden = (world.animals.iter())
+            .map(|a| if a.is_hidden() { 1.0 } else { 0.0 })
+            .collect();
         let dead_for = (world.animals.iter())
             .map(|a| if a.is_alive() { 0.0 } else { f32::INFINITY })
             .collect();
@@ -75,6 +95,8 @@ impl Flight {
             prev_animals,
             resting: 0.0,
             drift,
+            slide,
+            hidden,
             dead_for,
             effects: Effects::default(),
         }
@@ -84,12 +106,28 @@ impl Flight {
     /// les flèches qui viennent de se planter, et vivre les animaux.
     pub fn animate(&mut self, frame_dt: f32) {
         self.effects.update(frame_dt, &self.world);
-        if self.world.is_idle() {
+        let idle = self.world.is_idle();
+        if idle {
             self.resting += frame_dt;
         }
         let keep = (-frame_dt / CATCH_UP).exp();
-        for d in &mut self.drift {
-            *d = *d * keep;
+        for (i, a) in self.world.animals.iter().enumerate() {
+            let was = self.drift[i];
+            let mut step = was * (1.0 - keep);
+            let fastest = match a.kind {
+                AnimalKind::Rabbit => RUN,
+                AnimalKind::Bird => FLY,
+            } * frame_dt;
+            if idle && a.is_alive() && step.length() > fastest {
+                step = step.normalized() * fastest;
+            }
+            self.drift[i] = was - step;
+            self.slide[i] = step * (-1.0 / (frame_dt.max(1e-3) * TICK_RATE));
+            // Il ne rentre qu'une fois arrivé.
+            let inside = a.is_hidden() && self.drift[i].x.abs() < 0.2;
+            let toward = if inside { 1.0 } else { -1.0 };
+            let hidden = self.hidden[i] + toward * frame_dt / BURROW_TIME;
+            self.hidden[i] = hidden.clamp(0.0, 1.0);
         }
         for (age, a) in self.dead_for.iter_mut().zip(&self.world.animals) {
             if !a.is_alive() {
@@ -254,21 +292,33 @@ impl Flight {
         let tick = self.world.tick;
         let idle = self.world.is_idle();
         let alpha = (self.accumulator * TICK_RATE).clamp(0.0, 1.0);
+        let shown = |i: usize, a: &Animal, tick: u64, part: f32| Shown {
+            hidden: self.hidden[i],
+            dead_for: self.dead_for[i],
+            ..Shown::new(a, tick, part, self.drift[i], self.slide[i])
+        };
         (self.world.animals.iter().enumerate())
             .map(|(i, a)| {
-                let mut shown = if idle {
-                    let steps = self.resting * TICK_RATE;
-                    Shown::new(a, tick + steps as u64, steps.fract(), self.dead_for[i])
-                } else {
-                    let now = Shown::new(a, tick, 0.0, self.dead_for[i]);
+                if !idle {
+                    let now = shown(i, a, tick, 0.0);
                     let from = self.prev_animals[i].center(tick.saturating_sub(1), 0.0);
-                    Shown {
-                        at: from.lerp(now.at, alpha),
+                    return Shown {
+                        at: from.lerp(a.center(tick, 0.0), alpha) + self.drift[i],
                         ..now
-                    }
-                };
-                shown.at += self.drift[i];
-                shown
+                    };
+                }
+                let steps = self.resting * TICK_RATE;
+                let mut now = shown(i, a, tick + steps as u64, steps.fract());
+                if a.is_hidden() && self.hidden[i] == 0.0 {
+                    // Il court jusqu'à son terrier, en suivant le sol.
+                    let floor = self.world.terrain.height_at(now.at.x) + RABBIT_BODY;
+                    let leap = (now.at.x / LEAP * PI).sin().abs();
+                    // Le premier et le dernier bond sont plus petits.
+                    let near = (self.drift[i].x.abs() / LEAP).min(1.0);
+                    now.at.y = floor + LEAP_HEIGHT * leap * near;
+                    now.running = true;
+                }
+                now
             })
             .collect()
     }
@@ -308,8 +358,8 @@ impl Flight {
     }
 
     /// Entraînement, sans tour à finir : les lapins en plein bond se posent.
-    pub fn settle(&mut self) {
-        self.smoothly(|f| f.world.settle());
+    pub fn settle(&mut self, cfg: &Config) {
+        self.smoothly(|f| f.world.settle(cfg));
     }
 
     /// Fin du tour (voir `World::end_turn`).

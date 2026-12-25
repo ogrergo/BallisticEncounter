@@ -126,6 +126,7 @@ impl World {
             && self.archers.iter().all(|a| far(a.pos, 3.0))
             && self.target.iter().all(|t| far(t.pos, 3.0))
             && self.fire.torches.iter().all(|&t| far(t, 3.0))
+            && self.burrows.iter().all(|&b| far(b, 2.0))
     }
 
     /// Une flèche dont la pointe va de `p0` à `p1` traverse-t-elle une flamme ?
