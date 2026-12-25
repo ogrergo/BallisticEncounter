@@ -9,6 +9,7 @@ use crate::mountain;
 use crate::offscreen::{self, Bubble};
 use crate::planets;
 use crate::style::{self, Figure, Pen};
+use crate::toybox;
 use crate::trees;
 use crate::view::View;
 use ballistic_core::{
@@ -113,11 +114,14 @@ const DEPTH: f32 = 500.0;
 /// Les obstacles et l'herbe passent avant, pour que leur pied soit dans la terre.
 pub fn ground(world: &World, effects: &Effects, view: View) {
     let px = view.px();
+    toybox::room(world, &effects.toys, view);
     cave::crystals_and_glow(world, &effects.cavern, px);
     obstacles(world, effects, px);
     fire::torches(world, px);
     hills::grass(world, effects, view);
-    if world.bodies.is_empty() {
+    if toybox::is_here(world) {
+        toybox::front(world, &effects.toys, view);
+    } else if world.bodies.is_empty() {
         terrain(world, effects, view);
     } else {
         if planets::is_here(world) {
@@ -275,6 +279,8 @@ fn obstacles(world: &World, effects: &Effects, px: f32) {
         let (lo, hi) = (v(o.aabb.min), v(o.aabb.max));
         let (w, h) = (hi.x - lo.x, hi.y - lo.y);
         match o.look {
+            // Les coussins, dans `toybox`.
+            ObstacleLook::CubeWall if toybox::is_here(world) => {}
             ObstacleLook::CubeWall => {
                 draw_rectangle(lo.x, lo.y, w, h, ROCK);
                 draw_rectangle_lines(lo.x, lo.y, w, h, LINE.max(px * 1.5), INK);
@@ -424,6 +430,8 @@ pub fn trail(world: &World, arrow: usize, points: &[V], px: f32) {
     const TRAIL_JUMP: f32 = 8.0;
     let color = if cave::is_here(world) {
         cave::TRAIL
+    } else if toybox::is_here(world) {
+        toybox::TRAIL
     } else {
         Color::new(0.62, 0.62, 0.59, 1.0)
     };
@@ -890,7 +898,7 @@ const FULL_WIND: f32 = 4.2;
 /// petit souffle sur les cartes à ciel ouvert, même sans vent dans la partie.
 pub fn breeze(world: &World) -> f32 {
     let w = (world.wind / FULL_WIND).clamp(-1.0, 1.0);
-    let open = world.bodies.is_empty() && !cave::is_here(world);
+    let open = world.bodies.is_empty() && !cave::is_here(world) && !toybox::is_here(world);
     if open && w.abs() < 0.25 {
         return if w < 0.0 { -0.25 } else { 0.25 };
     }

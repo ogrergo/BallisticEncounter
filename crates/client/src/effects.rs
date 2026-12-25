@@ -10,6 +10,7 @@ use crate::planets::Sinking;
 use crate::render;
 use crate::sky::Sky;
 use crate::style::{mix, rgb, Pen, OUTLINE};
+use crate::toybox::Toys;
 use crate::trees;
 use crate::view::View;
 use ballistic_core::{Event, World};
@@ -57,6 +58,8 @@ pub struct Effects {
     pub cavern: Cavern,
     /// Planètes qui reculent sous un choc.
     pub sinking: Sinking,
+    /// Coussins et mobiles du Cube.
+    pub toys: Toys,
     /// Nuages, brume.
     pub sky: Sky,
     /// Coups reçus par les arbres : où, et depuis combien de temps (s).
@@ -69,6 +72,7 @@ impl Effects {
         self.snow.add(event, world);
         self.cavern.add(event, world);
         self.sinking.add(event, world);
+        self.toys.add(event, world);
         match *event {
             Event::HitObstacle { at, .. } | Event::Explosion { at, .. } => {
                 let at = vec2(at.x, at.y);
@@ -144,6 +148,7 @@ impl Effects {
         self.snow.update(dt, world);
         self.cavern.update(dt, world);
         self.sinking.update(dt);
+        self.toys.update(dt, world);
         // Le feu suit la simulation pendant le vol, puis continue seul.
         let since = |at: u64| (world.tick as f32 - at as f32) / TICK_RATE;
         fn track(ages: &mut Vec<f32>, dt: f32, starts: impl Iterator<Item = f32>) {

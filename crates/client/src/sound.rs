@@ -7,6 +7,7 @@ use crate::effects::Effects;
 use crate::fire;
 use crate::hills;
 use crate::render::breeze;
+use crate::toybox;
 use ballistic_core::{
     AnimalKind, Archer, Arrow, ArrowKind, ArrowState, Event, ObstacleLook, World,
 };
@@ -131,7 +132,11 @@ fn heard(event: &Event, world: &World) -> Option<(Sound, f32, f32)> {
         Event::ArrowsCollided { at, .. } | Event::Knock { at, .. } => (Sound::Stone, at),
         Event::Bounce { arrow, at } => {
             let a = &world.arrows[arrow];
-            if a.kind == ArrowKind::Bouncy || cave::cap_at(world, at).is_some() {
+            // Les coussins du Cube font « boing » aussi.
+            if a.kind == ArrowKind::Bouncy
+                || toybox::is_here(world)
+                || cave::cap_at(world, at).is_some()
+            {
                 return Some((Sound::Bounce, at.x, a.bounces as f32));
             }
             (Sound::Stone, at)
@@ -142,6 +147,7 @@ fn heard(event: &Event, world: &World) -> Option<(Sound, f32, f32)> {
         | Event::Sucked { at, .. } => (Sound::Hurt, at),
         Event::HitAnimal { animal, at, .. } => match world.animals[animal].kind {
             AnimalKind::Bird | AnimalKind::Bat => (Sound::BirdHit, at),
+            AnimalKind::Mouse => (Sound::Wood, at),
             AnimalKind::Rabbit | AnimalKind::Marmot | AnimalKind::Sheep => (Sound::RabbitHit, at),
         },
         Event::Slide { at, .. } => (Sound::Stone, at),

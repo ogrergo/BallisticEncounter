@@ -1581,6 +1581,10 @@ impl Duel {
                     "Ta fleche a touche une chauve-souris",
                     "Your arrow hit a bat",
                 ),
+                AnimalKind::Mouse => tr(
+                    "Ta fleche a touche une souris mecanique",
+                    "Your arrow hit a clockwork mouse",
+                ),
                 AnimalKind::Sheep => tr("Ta fleche a touche un mouton", "Your arrow hit a sheep"),
                 AnimalKind::Marmot => {
                     tr("Ta fleche a touche une marmotte", "Your arrow hit a marmot")

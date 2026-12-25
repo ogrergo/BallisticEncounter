@@ -122,7 +122,9 @@ impl Flight {
             let was = self.drift[i];
             let mut step = was * (1.0 - keep);
             let fastest = match a.kind {
-                AnimalKind::Rabbit | AnimalKind::Marmot | AnimalKind::Sheep => RUN,
+                AnimalKind::Rabbit | AnimalKind::Marmot | AnimalKind::Sheep | AnimalKind::Mouse => {
+                    RUN
+                }
                 AnimalKind::Bird | AnimalKind::Bat => FLY,
             } * frame_dt;
             if idle && a.is_alive() && step.length() > fastest {

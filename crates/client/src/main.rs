@@ -28,6 +28,7 @@ mod setup;
 mod sky;
 mod sound;
 mod style;
+mod toybox;
 mod training;
 mod trees;
 mod victory;

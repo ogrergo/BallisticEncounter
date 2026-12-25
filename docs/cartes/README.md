@@ -10,7 +10,7 @@ obstacles), sont codés.
 | Collines | [collines.md](collines.md) | Oui | 🔨 En cours |
 | Montagne | [montagne.md](montagne.md) | Oui | 🔨 En cours |
 | Grotte | [grotte.md](grotte.md) | Oui | ✅ Dans le jeu |
-| Cube | [cube.md](cube.md) | Non (probablement) | 💡 En réflexion |
+| Cube | [cube.md](cube.md) | Non | ✅ Dans le jeu |
 | Boucle | [boucle.md](boucle.md) | Non (probablement) | 💡 En réflexion |
 | Îles flottantes | [iles-flottantes.md](iles-flottantes.md) | Oui (proposé) | 💡 En réflexion |
 | Planètes | [planetes.md](planetes.md) | Oui | ✅ Dans le jeu |
