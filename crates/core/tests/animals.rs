@@ -72,6 +72,11 @@ fn each_map_has_its_own_animals() {
                 assert_eq!(w.animals.len(), 5);
                 continue;
             }
+            if map == MapKind::Islands {
+                // Des mouettes seulement, voir `islands.rs`.
+                assert!(w.animals.iter().all(|a| a.kind == AnimalKind::Gull));
+                continue;
+            }
             if map != MapKind::Hills {
                 assert!(w.animals.is_empty(), "{map:?}");
                 continue;

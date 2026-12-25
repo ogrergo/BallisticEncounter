@@ -12,7 +12,7 @@ obstacles), sont codés.
 | Grotte | [grotte.md](grotte.md) | Oui | ✅ Dans le jeu |
 | Cube | [cube.md](cube.md) | Non | ✅ Dans le jeu |
 | Boucle | [boucle.md](boucle.md) | Non | ✅ Dans le jeu |
-| Îles flottantes | [iles-flottantes.md](iles-flottantes.md) | Oui (proposé) | 💡 En réflexion |
+| Îles flottantes | [iles-flottantes.md](iles-flottantes.md) | Oui | ✅ Dans le jeu |
 | Planètes | [planetes.md](planetes.md) | Oui | ✅ Dans le jeu |
 
 « Aléatoire » n'a pas de fichier : elle reprend le décor de la carte tirée.

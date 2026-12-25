@@ -125,7 +125,7 @@ impl Flight {
                 AnimalKind::Rabbit | AnimalKind::Marmot | AnimalKind::Sheep | AnimalKind::Mouse => {
                     RUN
                 }
-                AnimalKind::Bird | AnimalKind::Bat | AnimalKind::Fish => FLY,
+                AnimalKind::Bird | AnimalKind::Bat | AnimalKind::Fish | AnimalKind::Gull => FLY,
             } * frame_dt;
             if idle && a.is_alive() && step.length() > fastest {
                 step = step.normalized() * fastest;

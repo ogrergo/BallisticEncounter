@@ -2,7 +2,8 @@
 //! et oiseaux en l'air ou posés sur un arbre ou un toit ; sur Montagne,
 //! marmottes qui plongent dans la neige ; dans la Grotte, chauves-souris qui
 //! dorment au plafond ; sur Planètes, moutons qui font le tour de la leur ; dans
-//! le Cube, souris mécaniques ; sur Boucle, un banc de poissons volants.
+//! le Cube, souris mécaniques ; sur Boucle, un banc de poissons
+//! volants ; sur Îles flottantes, des mouettes.
 //!
 //! Touchés, ils meurent et arrêtent la flèche : elle reste plantée dedans et
 //! ils tombent ensemble. Ils font donc partie de la simulation, au bit près
@@ -11,7 +12,7 @@
 
 use crate::geom::{segment_aabb_hit, segment_circle, Aabb};
 use crate::world::ObstacleLook;
-use crate::{Climate, Config, Event, Rng, Shape, Vec2, World, FIRE_RADIUS};
+use crate::{Body, Climate, Config, Event, Gravity, Rng, Shape, Vec2, World, FIRE_RADIUS};
 use core::f32::consts::TAU;
 
 /// Hauteur du centre d'un lapin au-dessus du sol (m).
@@ -109,6 +110,16 @@ const LAP: u32 = 270;
 /// passent les tirs en cloche.
 const BIRD_HEIGHT: (f32, f32) = (8.0, 15.0);
 
+/// La même chose pour une mouette, qui plane en grands ronds.
+const GLIDING: Vec2 = Vec2::new(6.5, 1.6);
+const GULL_LAP: u32 = 540;
+/// Mouettes d'une manche, et hauteur au-dessus de l'archer le plus haut (m).
+const GULLS: usize = 3;
+const GULL_HEIGHT: (f32, f32) = (-6.0, 7.0);
+/// Écart entre sa ronde et une île, puis un archer (m).
+const GULL_SHORE: f32 = 1.2;
+const GULL_ARCHER_GAP: f32 = 5.0;
+
 /// Hauteur d'un oiseau posé au-dessus de sa branche ou du faîte du toit (m).
 const PERCHED: f32 = 0.33;
 /// Chance de commencer la manche posé, s'il y a où se poser.
@@ -176,12 +187,14 @@ pub enum AnimalKind {
     Mouse,
     /// Il traverse la carte en banc et revient par l'autre bord.
     Fish,
+    /// Elle plane entre les îles, sans jamais se poser.
+    Gull,
 }
 
 impl AnimalKind {
     /// Vole-t-il en rond ?
     pub fn flies(self) -> bool {
-        matches!(self, AnimalKind::Bird | AnimalKind::Bat)
+        matches!(self, AnimalKind::Bird | AnimalKind::Bat | AnimalKind::Gull)
     }
 }
 
@@ -302,7 +315,8 @@ impl Animal {
             return p.at;
         }
         let a = self.turn(tick, part);
-        let round = self.pos + Vec2::new(ROUND.x * libm::cosf(a), ROUND.y * libm::sinf(2.0 * a));
+        let (size, _) = self.round();
+        let round = self.pos + Vec2::new(size.x * libm::cosf(a), size.y * libm::sinf(2.0 * a));
         match self.perch {
             Some(p) if aloft < 1.0 => p.at.lerp(round, aloft),
             _ => round,
@@ -316,14 +330,24 @@ impl Animal {
 
     /// Angle de l'oiseau dans sa ronde.
     fn turn(&self, tick: u64, part: f32) -> f32 {
-        let step = (tick + u64::from(self.phase)) % u64::from(LAP);
-        (step as f32 + part) * (TAU / LAP as f32)
+        let (_, lap) = self.round();
+        let step = (tick + u64::from(self.phase)) % u64::from(lap);
+        (step as f32 + part) * (TAU / lap as f32)
+    }
+
+    /// Demi-taille du huit que vole l'oiseau (m), et durée d'un tour (pas).
+    fn round(&self) -> (Vec2, u32) {
+        if self.kind == AnimalKind::Gull {
+            (GLIDING, GULL_LAP)
+        } else {
+            (ROUND, LAP)
+        }
     }
 
     fn radius(&self) -> f32 {
         match self.kind {
             AnimalKind::Rabbit | AnimalKind::Marmot => RABBIT_RADIUS,
-            AnimalKind::Bird | AnimalKind::Bat => BIRD_RADIUS,
+            AnimalKind::Bird | AnimalKind::Bat | AnimalKind::Gull => BIRD_RADIUS,
             AnimalKind::Sheep => SHEEP_RADIUS,
             AnimalKind::Mouse => MOUSE_RADIUS,
             AnimalKind::Fish => FISH_RADIUS,
@@ -489,6 +513,38 @@ impl World {
                     mouse.facing = if rng.next_f32() < 0.5 { -1.0 } else { 1.0 };
                     mouse.rest = rng.range(0.0, MOUSE_GAIT.rest.1) as u32;
                     self.animals.push(mouse);
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Lâche les mouettes entre les archers, là où leur ronde ne touche ni une
+    /// île ni un archer.
+    pub(crate) fn place_gulls(&mut self) {
+        let mut rng = Rng::new(self.seed ^ 0x6011_A5EA_2B7D_90C3);
+        let top = self.archers.iter().map(|a| a.pos.y).fold(0.0, f32::max);
+        let (lo, hi) = self.middle(GLIDING.x);
+        for _ in 0..GULLS {
+            for _ in 0..60 {
+                let at = Vec2::new(
+                    rng.range(lo, hi),
+                    top + rng.range(GULL_HEIGHT.0, GULL_HEIGHT.1),
+                );
+                let mut gull = Animal::new(AnimalKind::Gull, at);
+                gull.phase = (rng.next_u64() % u64::from(GULL_LAP)) as u32;
+                let clear = (0..u64::from(GULL_LAP)).step_by(15).all(|tick| {
+                    let p = gull.center(tick, 0.0);
+                    let shore = |o: &Body| (o.surface(p).0 - p).length();
+                    (self.bodies.iter()).all(|o| !o.contains(p) && shore(o) > GULL_SHORE)
+                        && (self.archers.iter()).all(|a| (a.pos - p).length() > GULL_ARCHER_GAP)
+                });
+                let apart = |a: &Animal| {
+                    let d = a.pos - at;
+                    d.x.abs() > GLIDING.x || d.y.abs() > 2.0 * GLIDING.y
+                };
+                if clear && self.animals.iter().all(apart) {
+                    self.animals.push(gull);
                     break;
                 }
             }
@@ -879,6 +935,7 @@ impl World {
             match (a.state, a.kind) {
                 (AnimalState::Alive, AnimalKind::Rabbit) => self.step_rabbit(k, cfg),
                 (AnimalState::Alive, AnimalKind::Bird | AnimalKind::Bat) => self.step_bird(k),
+                (AnimalState::Alive, AnimalKind::Gull) => {}
                 (AnimalState::Alive, AnimalKind::Marmot) => self.step_marmot(k),
                 (AnimalState::Alive, AnimalKind::Sheep) => self.step_walker(k, &SHEEP_GAIT, cfg),
                 (AnimalState::Alive, AnimalKind::Mouse) => self.step_walker(k, &MOUSE_GAIT, cfg),
@@ -1004,9 +1061,9 @@ impl World {
                 a.state = AnimalState::Down;
             }
         }
-        // Sur Boucle, il se pose sur un îlot, ou repasse une fois par le haut
-        // avant de disparaître sous la carte.
-        if let Some(b) = self.wrap {
+        // Entre des îles, il se pose sur l'une d'elles ou tombe dans le vide.
+        // Sur Boucle, il repasse d'abord une fois par le haut.
+        if self.gravity == Gravity::Down && !self.bodies.is_empty() {
             let hit = (self.bodies.iter())
                 .filter_map(|o| o.hit(from, to))
                 .min_by(|p, q| p.0.total_cmp(&q.0));
@@ -1020,11 +1077,15 @@ impl World {
                     a.vel = Vec2::new(n.x, a.vel.y.min(0.0));
                 }
             }
-            if to.y >= b.min.y || a.rest < FISH_FALLS {
-                a.rest += u32::from(to.y < b.min.y);
-                to = b.wrap(to);
-            } else if to.y < b.min.y - 4.0 {
-                a.state = AnimalState::Down;
+            let floor = self.bounds.map_or(f32::NEG_INFINITY, |b| b.min.y);
+            match self.wrap {
+                Some(b) if to.y >= floor || a.rest < FISH_FALLS => {
+                    a.rest += u32::from(to.y < floor);
+                    to = b.wrap(to);
+                }
+                Some(_) if to.y >= floor - 4.0 => {}
+                None if to.y >= floor => {}
+                _ => a.state = AnimalState::Down,
             }
         } else {
             to.x = to.x.clamp(self.terrain.min_x(), self.terrain.max_x());
@@ -1059,7 +1120,7 @@ impl World {
                 continue;
             }
             // Tri rapide, avant de calculer où en est l'oiseau.
-            let reach = ROUND.x + RABBIT_RADIUS;
+            let reach = a.round().0.x + RABBIT_RADIUS;
             let other = a.perch.map_or(a.pos.x, |p| p.at.x);
             let (lo, hi) = (a.pos.x.min(other) - reach, a.pos.x.max(other) + reach);
             if (p0.x < lo && p1.x < lo) || (p0.x > hi && p1.x > hi) {
@@ -1153,7 +1214,7 @@ impl World {
                     a.fear = 1;
                     a.rest = DIVE;
                 }
-                AnimalKind::Marmot => {}
+                AnimalKind::Marmot | AnimalKind::Gull => {}
                 AnimalKind::Fish => {
                     a.fear = FISH_FLEE;
                     a.vel += (a.pos - at).normalized() * (FISH_DART / 2.0);

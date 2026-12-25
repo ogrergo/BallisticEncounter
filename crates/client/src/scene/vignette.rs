@@ -1,11 +1,12 @@
 //! Un petit dessin par type de carte, pour le panneau de carte du salon.
 
 use super::paint::{Paint, TEXT};
-use super::shapes::{curve, ellipse, leaf, tree, CREAM};
+use super::shapes::{curve, leaf, tree, CREAM};
 use crate::cave;
 use crate::dream;
+use crate::isles;
 use crate::planets;
-use crate::style::{mix, rgb, round_rect, Pen, WOOD};
+use crate::style::{mix, rgb, round_rect, Pen};
 use crate::toybox;
 use ballistic_core::MapKind;
 use macroquad::prelude::*;
@@ -25,6 +26,7 @@ pub fn sky(map: MapKind) -> Color {
         MapKind::Cave => cave::BACKDROP,
         MapKind::Cube => toybox::PAPER,
         MapKind::Loop => dream::BACKDROP,
+        MapKind::Islands => isles::BACKDROP,
         _ => SKY,
     }
 }
@@ -150,24 +152,23 @@ pub fn draw(paint: &Paint, map: MapKind, r: Rect, t: f32) {
             }
         }
         MapKind::Islands => {
-            for (x, y, z) in [
-                (25.0, h * 0.52, 1.0),
-                (72.0, h * 0.72, 0.85),
-                (66.0, h * 0.27, 1.05),
-            ] {
-                shape(
-                    &[
-                        (x - 17.0 * z, y),
-                        (x - 9.0 * z, y - 10.0 * z),
-                        (x, y - 15.0 * z),
-                        (x + 10.0 * z, y - 9.0 * z),
-                        (x + 17.0 * z, y),
-                    ],
-                    WOOD,
-                );
-                let top = ellipse(at(x, y + z), vec2(19.0, 5.0) * z * k, 0.0);
-                pen.shape(&top, GROUND, depth * 0.6);
+            ball(80.0, h * 0.78, 8.0, rgb(0xfff6d8));
+            for (x, y, z) in [(27.0, h * 0.5, 1.05), (72.0, h * 0.66, 0.9)] {
+                let earth = [
+                    at(x + 18.0 * z, y),
+                    at(x - 18.0 * z, y),
+                    at(x - 11.0 * z, y - 11.0 * z),
+                    at(x, y - 19.0 * z),
+                    at(x + 11.0 * z, y - 11.0 * z),
+                ];
+                pen.shape(&earth, isles::SOIL.earth, depth);
+                let (lo, hi) = (at(x - 19.0 * z, y + 2.5), at(x + 19.0 * z, y - 3.0));
+                pen.shape(&round_rect(lo, hi, 2.5 * k), isles::SOIL.turf, 0.0);
             }
+            let sea = [(5.0, 4.0, 13.0), (27.0, 1.0, 14.0), (49.0, 5.0, 13.0)];
+            let sea = sea.iter().chain(&[(72.0, 2.0, 14.0), (95.0, 4.0, 13.0)]);
+            let sea: Vec<(Vec2, f32)> = sea.map(|&(x, y, r)| (at(x, y), r * k)).collect();
+            pen.blob(&sea, WHITE, 0.0);
         }
         MapKind::Loop => {
             let isle = |x: f32, y: f32, z: f32| {
