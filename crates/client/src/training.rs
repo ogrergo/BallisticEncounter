@@ -159,13 +159,13 @@ impl Training {
         insects::draw(world, &self.flight.effects, self.view);
         self.flight.effects.draw_stones(px);
         for (_, trail) in &self.flight.trails {
-            render::trail(trail, px);
+            render::trail(world, trail, px);
         }
         render::target(world, self.debug, px);
         let arrows = self.flight.displayed_arrows(&self.cfg);
-        render::arrows(&arrows, &self.cfg, None, px);
+        render::arrows(world, &arrows, &self.cfg, px);
         animals::draw(world, &self.flight.displayed_animals(), px);
-        render::arrows_in_animals(&arrows, &self.cfg, px);
+        render::arrows_in_animals(world, &arrows, &self.cfg, px);
         fire::arrows(world, &self.flight.arrow_flames(&arrows), px);
         hills::foreground(world, &self.flight.effects, self.view);
         let shot = match self.phase {

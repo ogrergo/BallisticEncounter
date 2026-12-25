@@ -53,7 +53,7 @@ fn the_foliage_stops_arrows_where_it_is_drawn() {
 
 #[test]
 fn trees_leave_room_around_the_archers() {
-    for map in [MapKind::Hills, MapKind::Cave] {
+    for map in [MapKind::Hills, MapKind::Cube] {
         let cfg = Config {
             map,
             obstacles: 2,

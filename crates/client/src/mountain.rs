@@ -63,7 +63,7 @@ fn peaks(world: &World) -> Vec<Vec2> {
 }
 
 /// Bande verticale par verticale, entre deux courbes.
-fn strip(x0: f32, x1: f32, step: f32, edges: impl Fn(f32) -> (f32, f32), color: Color) {
+pub fn strip(x0: f32, x1: f32, step: f32, edges: impl Fn(f32) -> (f32, f32), color: Color) {
     let count = ((x1 - x0) / step).ceil().max(1.0) as usize;
     let at = |i: usize| x0 + (x1 - x0) * i as f32 / count as f32;
     let mut last = (at(0), edges(at(0)));

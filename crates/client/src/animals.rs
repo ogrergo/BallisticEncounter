@@ -16,6 +16,8 @@ const HOLE: Color = rgb(0x6b5c4c);
 const FUR: [Color; 3] = [rgb(0xf7ecd9), rgb(0xd8c0a3), rgb(0xfffaf0)];
 const PLUMAGE: [Color; 3] = [rgb(0xe39a7f), rgb(0x8fb0d2), rgb(0xefc777)];
 const MARMOT_FUR: [Color; 3] = [rgb(0xb89878), rgb(0xa98a6c), rgb(0xc4a585)];
+const BAT_FUR: Color = rgb(0xa596c4);
+const BAT_WING: Color = rgb(0x8878a9);
 const BELLY: Color = rgb(0xead9bf);
 const TAIL: Color = rgb(0xfffdf6);
 const BEAK: Color = rgb(0xf0b45f);
@@ -61,7 +63,7 @@ impl Shown {
         if a.is_hidden() && slide.x != 0.0 {
             shown.facing = slide.x.signum();
         }
-        if a.kind == AnimalKind::Bird && a.is_alive() {
+        if a.kind.flies() && a.is_alive() {
             let heading = a.heading(tick, part) + slide;
             let near = |p: V| (1.0 - (at - p).length() / 0.6).max(0.0);
             let near = a.branch().map_or(0.0, near);
@@ -145,12 +147,14 @@ pub fn draw(world: &World, shown: &[Shown], px: f32) {
             AnimalKind::Rabbit => rabbit(world, a, s, FUR[i % 3], px, t + own),
             AnimalKind::Bird => bird(world, a, s, PLUMAGE[i % 3], px, t + own),
             AnimalKind::Marmot => marmot(world, a, s, MARMOT_FUR[i % 3], px, t + own),
+            AnimalKind::Bat => bat(a, s, px, t + own),
         }
         if !a.is_alive() && s.dead_for < FLUFF_TIME {
             let color = match a.kind {
                 AnimalKind::Rabbit => FUR[i % 3],
                 AnimalKind::Bird => PLUMAGE[i % 3],
                 AnimalKind::Marmot => MARMOT_FUR[i % 3],
+                AnimalKind::Bat => BAT_FUR,
             };
             fluff(vec2(s.at.x, s.at.y), color, s.dead_for, px);
         }
@@ -336,6 +340,69 @@ fn marmot(world: &World, a: &Animal, s: &Shown, fur: Color, px: f32, t: f32) {
         let snow = [(-0.25, 0.19), (0.0, 0.24), (0.27, 0.18)]
             .map(|(x, r)| (vec2(hole.x + x, world.terrain.height_at(hole.x + x)), r));
         pen.ink(crate::mountain::LINE).blob(&snow, WHITE, 0.0);
+    }
+}
+
+/// Une chauve-souris : la tête en bas, roulée dans ses ailes quand elle dort.
+/// `t` : temps propre à cette chauve-souris (s).
+fn bat(a: &Animal, s: &Shown, px: f32, t: f32) {
+    let dead = !a.is_alive();
+    let asleep = !dead && s.perched > 0.5;
+    let pen = Pen::world(px).thin(0.85).ink(crate::cave::LINE);
+    let tilt = if dead {
+        -(TAU + 0.6) * (1.0 - (-2.5 * s.dead_for).exp())
+    } else if asleep {
+        PI + 0.05 * (t * 0.9).sin()
+    } else {
+        (s.climb * 0.06).clamp(-0.25, 0.25)
+    };
+    const SIZE: f32 = 1.15;
+    let pose = Pose::new(vec2(s.at.x, s.at.y), SIZE, 1.0, tilt);
+    // Dessinée depuis les pattes, sous le milieu du corps.
+    let at = |x: f32, y: f32| pose.at(x, y - 0.42);
+    let r = |k: f32| k * SIZE;
+    let beat = if dead { -0.5 } else { (t * 15.0).sin() };
+    if !asleep {
+        for k in [-1.0, 1.0] {
+            let wing = [
+                (0.2, 0.55),
+                (0.65, 0.68 + beat * 0.35),
+                (1.15, 0.5 + beat * 0.5),
+                (0.8, 0.36 + beat * 0.24),
+                (0.48, 0.28 + beat * 0.1),
+                (0.18, 0.22),
+            ]
+            .map(|(x, y)| at(k * x, y));
+            pen.shape(&wing, BAT_WING, 0.0);
+        }
+    }
+    for k in [-1.0, 1.0] {
+        let ear = [at(k * 0.06, 0.72), at(k * 0.26, 1.04), at(k * 0.3, 0.62)];
+        pen.shape(&ear, BAT_FUR, 0.0);
+    }
+    let body = [(at(0.0, 0.3), r(0.24)), (at(0.0, 0.56), r(0.29))];
+    pen.blob(&body, BAT_FUR, 0.06);
+    if !asleep {
+        for x in [-0.1, 0.12] {
+            eye(pen, &pose, x, 0.18, r(0.045), dead);
+        }
+        return;
+    }
+    // Les ailes refermées devant elle, et les yeux clos.
+    for k in [-1.0, 1.0] {
+        let wing = [
+            (0.02, 0.44),
+            (0.3, 0.6),
+            (0.35, 0.3),
+            (0.2, 0.05),
+            (0.02, -0.02),
+        ]
+        .map(|(x, y)| at(k * x, y));
+        pen.shape(&wing, BAT_WING, 0.0);
+    }
+    for x in [-0.12, 0.12] {
+        let lid = [at(x - 0.06, 0.68), at(x + 0.06, 0.68)];
+        pen.stroke(&lid, (0.05_f32).max(px * 0.8), pen.ink);
     }
 }
 

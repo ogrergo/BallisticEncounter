@@ -50,6 +50,11 @@ fn each_map_has_its_own_animals() {
                 assert!(w.animals.iter().all(|a| a.kind == AnimalKind::Marmot));
                 continue;
             }
+            if map == MapKind::Cave {
+                // Des chauves-souris seulement, voir `cave.rs`.
+                assert!(w.animals.iter().all(|a| a.kind == AnimalKind::Bat));
+                continue;
+            }
             if map != MapKind::Hills {
                 assert!(w.animals.is_empty(), "{map:?}");
                 continue;
@@ -63,7 +68,7 @@ fn each_map_has_its_own_animals() {
                 match a.kind {
                     AnimalKind::Rabbit => assert!(floor(&w, a) < 1.0),
                     AnimalKind::Bird => assert!(floor(&w, a) > 7.0),
-                    AnimalKind::Marmot => panic!("une marmotte sur Collines"),
+                    AnimalKind::Marmot | AnimalKind::Bat => panic!("pas sur Collines"),
                 }
             }
         }

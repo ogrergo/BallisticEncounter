@@ -9,7 +9,7 @@ obstacles), sont codés.
 | --- | --- | --- | --- |
 | Collines | [collines.md](collines.md) | Oui | 🔨 En cours |
 | Montagne | [montagne.md](montagne.md) | Oui | 🔨 En cours |
-| Grotte | [grotte.md](grotte.md) | Oui (proposé) | 💡 En réflexion |
+| Grotte | [grotte.md](grotte.md) | Oui | ✅ Dans le jeu |
 | Cube | [cube.md](cube.md) | Non (probablement) | 💡 En réflexion |
 | Boucle | [boucle.md](boucle.md) | Non (probablement) | 💡 En réflexion |
 | Îles flottantes | [iles-flottantes.md](iles-flottantes.md) | Oui (proposé) | 💡 En réflexion |
@@ -79,7 +79,8 @@ La même logique sur toutes les cartes (demande de Louis, 2026-12-24) :
   flèches passent là où était le feuillage.
 - Un arbre du fond est pâle, sans contour, et on ne peut pas le toucher.
 - Seules la forme et les couleurs changent d'une carte à l'autre (arbre rond,
-  sapin, cerisier). Le cactus est solide aussi, mais il ne brûle pas.
+  sapin, cerisier). Le cactus et les
+  gros champignons sont solides aussi, mais ils ne brûlent pas.
 - Dans le code : `crates/core/src/trees.rs` (squelette, collision) et
   `crates/client/src/trees.rs` (dessin). Une nouvelle espèce s'ajoute dans
   `TreeKind`.

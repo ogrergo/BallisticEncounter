@@ -1,6 +1,7 @@
 //! Les animaux d'une carte : sur Collines, lapins au sol, avec leurs terriers,
 //! et oiseaux en l'air ou posés sur un arbre ou un toit ; sur Montagne,
-//! marmottes qui plongent dans la neige.
+//! marmottes qui plongent dans la neige ; dans la Grotte, chauves-souris qui
+//! dorment au plafond.
 //!
 //! Touchés, ils meurent et arrêtent la flèche : elle reste plantée dedans et
 //! ils tombent ensemble. Ils font donc partie de la simulation, au bit près
@@ -25,6 +26,14 @@ const MARMOT_GAP: f32 = 5.0;
 /// Temps qu'il leur faut pour plonger (pas).
 const DIVE: u32 = 8;
 
+/// Chauves-souris d'une manche, et écart entre deux au départ (m).
+const BATS: usize = 3;
+const BAT_GAP: f32 = 9.0;
+/// Distance entre le plafond et le corps d'une chauve-souris qui dort (m).
+const HANGING: f32 = 0.62;
+/// Une flèche qui passe plus près que ça la réveille (m).
+const BAT_NEAR_MISS: f32 = 4.0;
+
 /// Demi-largeur et demi-hauteur du huit que vole un oiseau (m).
 const ROUND: Vec2 = Vec2::new(3.2, 0.7);
 /// Durée d'un tour de ce huit (pas).
@@ -48,6 +57,8 @@ const PERCH_TIME: (f32, f32) = (300.0, 900.0);
 const AIR_TIME: (f32, f32) = (200.0, 600.0);
 /// Une flèche qui passe plus près que ça fait s'envoler un oiseau posé (m).
 const NEAR_MISS: f32 = 1.8;
+/// Ce qui porte une chauve-souris posée : aucun obstacle.
+const NOWHERE: usize = usize::MAX;
 
 /// Un terrier est creusé à cette distance d'un lapin (m).
 const BURROW_DISTANCE: (f32, f32) = (2.5, 6.0);
@@ -90,6 +101,15 @@ pub enum AnimalKind {
     Bird,
     /// Debout devant son trou, elle n'en bouge pas.
     Marmot,
+    /// Elle dort accrochée au plafond, et vole comme un oiseau.
+    Bat,
+}
+
+impl AnimalKind {
+    /// Vole-t-il en rond ?
+    pub fn flies(self) -> bool {
+        matches!(self, AnimalKind::Bird | AnimalKind::Bat)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,7 +218,7 @@ impl Animal {
     /// Centre du corps au pas `tick` (plus une fraction `part` de pas,
     /// pour l'affichage).
     pub fn center(&self, tick: u64, part: f32) -> Vec2 {
-        if self.kind != AnimalKind::Bird || !self.is_alive() {
+        if !self.kind.flies() || !self.is_alive() {
             return self.pos;
         }
         let aloft = self.perch.map_or(1.0, |p| p.aloft(tick, part));
@@ -227,7 +247,7 @@ impl Animal {
     fn radius(&self) -> f32 {
         match self.kind {
             AnimalKind::Rabbit | AnimalKind::Marmot => RABBIT_RADIUS,
-            AnimalKind::Bird => BIRD_RADIUS,
+            AnimalKind::Bird | AnimalKind::Bat => BIRD_RADIUS,
         }
     }
 }
@@ -302,6 +322,61 @@ impl World {
                 }
             }
         }
+    }
+
+    /// Accroche les chauves-souris au plafond, loin les unes des autres.
+    pub(crate) fn place_bats(&mut self, cfg: &Config) {
+        let mut rng = Rng::new(self.seed ^ 0x5BA7_0CA7_E1D3_2F96);
+        for _ in 0..BATS {
+            for _ in 0..40 {
+                let x = rng.range(EDGE_GAP, cfg.map_width - EDGE_GAP);
+                let round = self.under_ceiling(x);
+                let mut bat = Animal::new(AnimalKind::Bat, Vec2::new(x, round));
+                bat.phase = (rng.next_u64() % u64::from(LAP)) as u32;
+                bat.facing = if rng.next_f32() < 0.5 { -1.0 } else { 1.0 };
+                let Some(mut perch) = self.pick_perch(&bat, &mut rng) else {
+                    continue;
+                };
+                let apart = |a: &Animal| {
+                    let other = a.perched_at().unwrap_or(a.pos);
+                    (other.x - perch.at.x).abs() > BAT_GAP
+                };
+                if self.animals.iter().all(apart) {
+                    perch.since -= i64::from(perch.glide);
+                    bat.perch = Some(perch);
+                    self.animals.push(bat);
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Hauteur où une chauve-souris peut voler en rond autour de `x`, sous
+    /// les stalactites.
+    fn under_ceiling(&self, x: f32) -> f32 {
+        let floor = self.terrain.height_at(x);
+        let Some(ceiling) = &self.ceiling else {
+            return floor + BIRD_HEIGHT.0;
+        };
+        let lowest = (-8..=8)
+            .map(|i| ceiling.height_at(x + i as f32 * 0.5))
+            .fold(f32::INFINITY, f32::min);
+        (lowest - 1.5).clamp(floor + 5.0, floor + BIRD_HEIGHT.1)
+    }
+
+    /// Les endroits où dort une chauve-souris : la voûte, entre les
+    /// stalactites.
+    fn roosts(&self) -> Vec<(usize, Vec2)> {
+        let Some(vault) = &self.vault else {
+            return Vec::new();
+        };
+        let right = self.archers.iter().map(|a| a.pos.x).fold(0.0, f32::max) + 20.0;
+        let count = (right / 2.5) as usize;
+        (1..count)
+            .map(|i| i as f32 * 2.5)
+            .filter(|x| (self.stalactites.iter()).all(|s| (s.x - x).abs() > s.half + 0.8))
+            .map(|x| (NOWHERE, Vec2::new(x, vault.height_at(x) - HANGING)))
+            .collect()
     }
 
     /// Creuse les terriers, chacun près d'un lapin. Ils ont leur propre graine.
@@ -403,7 +478,10 @@ impl World {
 
     /// Choisit où `bird` va se poser, à partir de maintenant.
     fn pick_perch(&self, bird: &Animal, rng: &mut Rng) -> Option<Perch> {
-        let mut free = self.perches();
+        let mut free = match bird.kind {
+            AnimalKind::Bat => self.roosts(),
+            _ => self.perches(),
+        };
         free.retain(|&(_, at)| {
             (at - bird.pos).length() < PERCH_RANGE
                 && !(self.animals.iter()).any(|a| a.perched_at() == Some(at))
@@ -428,14 +506,17 @@ impl World {
         let mut a = self.animals[k];
         if let Some(perch) = a.perch.filter(|p| p.landing) {
             let here = a.center(self.tick, 0.0);
-            let grazed = |p: Vec2| (p - here).length() < NEAR_MISS;
+            // Une chauve-souris dort tant que rien ne la réveille.
+            let sleepy = a.kind == AnimalKind::Bat;
+            let near = if sleepy { BAT_NEAR_MISS } else { NEAR_MISS };
+            let grazed = |p: Vec2| (p - here).length() < near;
             let burning = (self.fire.trees.iter()).any(|&(j, t)| j == perch.on && t <= self.tick);
-            if a.rest == 0
+            if (a.rest == 0 && !sleepy)
                 || burning
                 || (self.arrows.iter()).any(|b| b.is_moving() && grazed(b.pos))
             {
                 self.take_off(k);
-            } else if perch.progress(self.tick, 0.0) == 1.0 {
+            } else if !sleepy && perch.progress(self.tick, 0.0) == 1.0 {
                 self.animals[k].rest -= 1;
             }
             return;
@@ -495,7 +576,7 @@ impl World {
             let a = self.animals[k];
             match (a.state, a.kind) {
                 (AnimalState::Alive, AnimalKind::Rabbit) => self.step_rabbit(k, cfg),
-                (AnimalState::Alive, AnimalKind::Bird) => self.step_bird(k),
+                (AnimalState::Alive, AnimalKind::Bird | AnimalKind::Bat) => self.step_bird(k),
                 (AnimalState::Alive, AnimalKind::Marmot) => self.step_marmot(k),
                 (AnimalState::Falling, _) => self.step_fall(k, cfg),
                 (AnimalState::Down, _) => {}
@@ -664,7 +745,7 @@ impl World {
     fn drop_animal(&mut self, k: usize, vel: Vec2) {
         let tick = self.tick;
         let a = &mut self.animals[k];
-        if a.kind == AnimalKind::Bird {
+        if a.kind.flies() {
             let ahead = a.heading(tick, 0.0).x;
             a.facing = if ahead < 0.0 { -1.0 } else { 1.0 };
         }
@@ -700,6 +781,7 @@ impl World {
                 | Event::Knock { at, .. }
                 | Event::Bounce { at, .. }
                 | Event::Slide { at, .. }
+                | Event::StalactiteBroken { at, .. }
                 | Event::Explosion { at, .. } => at,
                 _ => continue,
             };
@@ -717,7 +799,7 @@ impl World {
                 continue;
             }
             match a.kind {
-                AnimalKind::Bird => self.take_off(k),
+                AnimalKind::Bird | AnimalKind::Bat => self.take_off(k),
                 // Déjà caché, il attend que ça se calme.
                 AnimalKind::Rabbit | AnimalKind::Marmot if a.is_hidden() => {
                     a.hidden = a.hidden.max(HIDE_TIME.0 as u32);
