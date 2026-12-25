@@ -1,6 +1,7 @@
 //! Dessin du monde, en formes simples. Unités : mètres.
 
 use crate::cave;
+use crate::dream;
 use crate::effects::Effects;
 use crate::fire;
 use crate::hills;
@@ -29,8 +30,6 @@ pub const GHOST: Color = Color::new(0.72, 0.72, 0.69, 1.0);
 const GROUND: Color = Color::new(0.62, 0.60, 0.52, 1.0);
 const ROCK: Color = Color::new(0.45, 0.45, 0.47, 1.0);
 const BALLOON: Color = style::rgb(0xf5c95c);
-/// Hors de la boîte de la carte Boucle : le fond, assombri (opaque).
-const OUTSIDE: Color = Color::new(0.80, 0.80, 0.77, 1.0);
 
 /// Couleur propre à chaque joueur (stickman, nom au-dessus, score), selon son
 /// numéro : le joueur garde sa couleur même quand il change de place (flèche de
@@ -126,6 +125,8 @@ pub fn ground(world: &World, effects: &Effects, view: View) {
     } else {
         if planets::is_here(world) {
             planets::planets(world, &effects.sinking, px);
+        } else if dream::is_here(world) {
+            dream::world(world, view);
         } else {
             bodies(world, px);
         }
@@ -134,38 +135,6 @@ pub fn ground(world: &World, effects: &Effects, view: View) {
     cave::fireflies(world, px);
     fire::blazes(world, effects, px);
     trees::leaves(world, effects, px);
-}
-
-/// Carte Boucle : on assombrit tout ce qui est hors de la boîte et on borde
-/// la boîte d'un pointillé, pour montrer où la carte « se referme ». À
-/// dessiner après les flèches : une flèche à cheval sur un bord n'en montre
-/// que la partie dedans (l'autre est dessinée de l'autre côté).
-pub fn wrap_frame(world: &World, px: f32) {
-    let Some(b) = world.wrap else {
-        return;
-    };
-    let far = HORIZON;
-    let (lo, hi) = (v(b.min), v(b.max));
-    // Quatre bandes autour de la boîte.
-    draw_rectangle(lo.x - far, hi.y, 2.0 * far, far, OUTSIDE);
-    draw_rectangle(lo.x - far, lo.y - far, 2.0 * far, far, OUTSIDE);
-    draw_rectangle(lo.x - far, lo.y, far, hi.y - lo.y, OUTSIDE);
-    draw_rectangle(hi.x, lo.y, far, hi.y - lo.y, OUTSIDE);
-    let w = (LINE * 1.5).max(px * 2.0);
-    let corners = [lo, vec2(hi.x, lo.y), hi, vec2(lo.x, hi.y)];
-    for i in 0..4 {
-        let (a, c) = (corners[i], corners[(i + 1) % 4]);
-        let len = a.distance(c);
-        let dir = (c - a) / len;
-        let (dash, gap) = (px * 14.0, px * 10.0);
-        let mut s = 0.0;
-        while s < len {
-            let e = (s + dash).min(len);
-            let (p, q) = (a + dir * s, a + dir * e);
-            draw_line(p.x, p.y, q.x, q.y, w, QUIET);
-            s = e + gap;
-        }
-    }
 }
 
 /// Décalages où redessiner une flèche proche d'un bord de la boîte `wrap`
@@ -432,6 +401,8 @@ pub fn trail(world: &World, arrow: usize, points: &[V], px: f32) {
         cave::TRAIL
     } else if toybox::is_here(world) {
         toybox::TRAIL
+    } else if dream::is_here(world) {
+        dream::TRAIL
     } else {
         Color::new(0.62, 0.62, 0.59, 1.0)
     };

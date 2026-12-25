@@ -42,7 +42,11 @@ impl View {
         let b = world.overview(cfg);
         let (lo, hi) = (vec2(b.min.x, b.min.y), vec2(b.max.x, b.max.y));
         let size = hi - lo;
-        let width = size.x.max(size.y * aspect());
+        let mut width = size.x.max(size.y * aspect());
+        if world.wrap.is_some() {
+            // On voit un peu du monde répété autour de la boîte.
+            width *= 1.08;
+        }
         let mut center = (lo + hi) / 2.0;
         if world.bodies.is_empty() {
             // Le sol reste en bas de l'écran ; la place en plus va au ciel.

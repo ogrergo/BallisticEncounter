@@ -3,6 +3,7 @@
 //! nouvelle hauteur du muret et l'endroit du plouf.
 
 use crate::cave::{self, Cavern};
+use crate::dream::Passages;
 use crate::fire;
 use crate::hills::{self, hash};
 use crate::mountain::Snow;
@@ -60,6 +61,8 @@ pub struct Effects {
     pub sinking: Sinking,
     /// Coussins et mobiles du Cube.
     pub toys: Toys,
+    /// Anneaux de la Boucle.
+    pub passages: Passages,
     /// Nuages, brume.
     pub sky: Sky,
     /// Coups reçus par les arbres : où, et depuis combien de temps (s).
@@ -149,6 +152,7 @@ impl Effects {
         self.cavern.update(dt, world);
         self.sinking.update(dt);
         self.toys.update(dt, world);
+        self.passages.update(dt, world);
         // Le feu suit la simulation pendant le vol, puis continue seul.
         let since = |at: u64| (world.tick as f32 - at as f32) / TICK_RATE;
         fn track(ages: &mut Vec<f32>, dt: f32, starts: impl Iterator<Item = f32>) {

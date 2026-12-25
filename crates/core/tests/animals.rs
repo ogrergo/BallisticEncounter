@@ -66,6 +66,12 @@ fn each_map_has_its_own_animals() {
                 assert!(w.animals.len() >= 2);
                 continue;
             }
+            if map == MapKind::Loop {
+                // Un banc de poissons volants, voir `loop_map.rs`.
+                assert!(w.animals.iter().all(|a| a.kind == AnimalKind::Fish));
+                assert_eq!(w.animals.len(), 5);
+                continue;
+            }
             if map != MapKind::Hills {
                 assert!(w.animals.is_empty(), "{map:?}");
                 continue;

@@ -3,6 +3,7 @@
 use super::paint::{Paint, TEXT};
 use super::shapes::{curve, ellipse, leaf, tree, CREAM};
 use crate::cave;
+use crate::dream;
 use crate::planets;
 use crate::style::{mix, rgb, round_rect, Pen, WOOD};
 use crate::toybox;
@@ -15,7 +16,6 @@ const GROUND: Color = rgb(0xb2c088);
 const FAR: Color = rgb(0xb7ccb5);
 const ROCK: Color = rgb(0xb4b9c4);
 const RED: Color = rgb(0xe07a6c);
-const BLUE: Color = rgb(0x5b8fd0);
 
 /// Le fond de ciel d'une carte.
 pub fn sky(map: MapKind) -> Color {
@@ -24,6 +24,7 @@ pub fn sky(map: MapKind) -> Color {
         MapKind::Planets => planets::BACKDROP,
         MapKind::Cave => cave::BACKDROP,
         MapKind::Cube => toybox::PAPER,
+        MapKind::Loop => dream::BACKDROP,
         _ => SKY,
     }
 }
@@ -169,17 +170,33 @@ pub fn draw(paint: &Paint, map: MapKind, r: Rect, t: f32) {
             }
         }
         MapKind::Loop => {
-            let arc = [
-                (88.0, 30.0),
-                (84.0, h * 0.8),
-                (50.0, h * 0.9),
-                (17.0, h * 0.8),
-                (13.0, 33.0),
-            ];
-            let arc: Vec<Vec2> = arc.iter().map(|&(x, y)| at(x, y)).collect();
-            pen.limb(&curve(&arc, false), 2.4 * k, BLUE);
-            pen.shape(&[at(5.0, 35.0), at(21.0, 35.0), at(13.0, 24.0)], BLUE, 0.0);
-            land(18.0, 3.0, 0.09, 1.0, GROUND, true);
+            let isle = |x: f32, y: f32, z: f32| {
+                let earth = [
+                    at(x + 17.0 * z, y),
+                    at(x - 17.0 * z, y),
+                    at(x - 10.0 * z, y - 11.0 * z),
+                    at(x, y - 20.0 * z),
+                    at(x + 10.0 * z, y - 11.0 * z),
+                ];
+                pen.shape(&earth, dream::EARTH, depth);
+                let turf = round_rect(
+                    at(x - 18.0 * z, y + 2.5),
+                    at(x + 18.0 * z, y - 3.0),
+                    2.5 * k,
+                );
+                pen.shape(&turf, dream::TURF, 0.0);
+            };
+            let fall = [at(45.0, 0.0), at(55.0, 0.0), at(55.0, h), at(45.0, h)];
+            pen.shape(&fall, dream::WATER, 0.0);
+            isle(50.0, h * 0.72, 0.8);
+            isle(24.0, h * 0.42, 0.9);
+            isle(77.0, h * 0.5, 0.85);
+            for x in [2.5, 97.5] {
+                pen.limb(&[at(x, 0.0), at(x, h)], 3.0 * k, dream::SIDES);
+            }
+            for y in [2.5, h - 2.5] {
+                pen.limb(&[at(0.0, y), at(100.0, y)], 3.0 * k, dream::TOP);
+            }
         }
         MapKind::Cave => {
             for (x, color) in [(24.0, rgb(0x9beae0)), (32.0, rgb(0xf6b3cf))] {

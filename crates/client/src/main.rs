@@ -6,6 +6,7 @@
 mod aim;
 mod animals;
 mod cave;
+mod dream;
 mod duel;
 mod effects;
 mod fire;

@@ -2,6 +2,7 @@
 //! et sa roche : celle de la première manche.
 
 use crate::animals;
+use crate::dream;
 use crate::effects::{self, Effects};
 use crate::insects;
 use crate::render;
@@ -9,7 +10,7 @@ use crate::scene::paint::{Paint, TEXT};
 use crate::scene::vignette;
 use crate::style::{self, Pen};
 use crate::view::View;
-use ballistic_core::{Character, Config, Settings, World, MAX_PLAYERS};
+use ballistic_core::{Archer, Character, Config, Settings, World, MAX_PLAYERS};
 use macroquad::prelude::*;
 
 pub struct Preview {
@@ -61,6 +62,21 @@ impl Preview {
         View::whole_map(&self.world, &self.cfg)
     }
 
+    /// L'archer `i`, gris si sa place est libre.
+    fn portrait(&self, i: usize) -> (Archer, render::Look) {
+        let color = if i < self.present {
+            render::player_color(i)
+        } else {
+            render::GHOST
+        };
+        let character = self.characters.get(i).copied().unwrap_or_default();
+        let look = render::Look {
+            scarecrow: self.vs_ai && i == 1,
+            ..render::Look::new(color, character, &self.world)
+        };
+        (self.world.archers[i], look)
+    }
+
     /// Dessine la carte dans `r` (coordonnées de la scène).
     pub fn draw(&self, paint: &Paint, r: Rect) {
         let mut frame = style::round_rect(r.point(), r.point() + r.size(), 12.0);
@@ -87,21 +103,20 @@ impl Preview {
         animals::burrows(&self.world, px);
         insects::draw(&self.world, &still, view);
         render::extras(&self.world, px);
-        animals::draw(&self.world, &animals::resting(&self.world), px);
-        render::wrap_frame(&self.world, px);
-        for (i, archer) in self.world.archers.iter().enumerate() {
-            let color = if i < self.present {
-                render::player_color(i)
-            } else {
-                render::GHOST
-            };
-            let character = self.characters.get(i).copied().unwrap_or_default();
-            let look = render::Look {
-                scarecrow: self.vs_ai && i == 1,
-                ..render::Look::new(color, character, &self.world)
-            };
-            render::archer(archer, &self.cfg, None, look, px);
+        let shown = animals::resting(&self.world);
+        animals::draw(&self.world, &shown, px);
+        let archers: Vec<_> = (0..self.world.archers.len())
+            .map(|i| self.portrait(i))
+            .collect();
+        for (archer, look) in &archers {
+            render::archer(archer, &self.cfg, None, *look, px);
         }
+        let cast = dream::Cast {
+            animals: &shown,
+            arrows: &[],
+            archers,
+        };
+        dream::around(&self.world, &still.passages, &cast, &self.cfg, view);
         paint.stage_camera(0.0);
         paint.clip(None);
         frame.push(frame[0]);

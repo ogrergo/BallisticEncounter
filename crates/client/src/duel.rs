@@ -8,6 +8,7 @@
 use crate::aim::Aim;
 use crate::animals;
 use crate::cave;
+use crate::dream;
 use crate::effects;
 use crate::fire;
 use crate::flight::Flight;
@@ -24,7 +25,7 @@ use crate::sound::{self, Sound};
 use crate::victory;
 use crate::view::View;
 use ballistic_core::{
-    Ai, AnimalKind, Arrow, ArrowKind, ArrowState, Character, Config, Event, MapKind, Match,
+    Ai, AnimalKind, Archer, Arrow, ArrowKind, ArrowState, Character, Config, Event, MapKind, Match,
     Phase as MatchPhase, Settings, Shot, Vec2 as V, EXPLOSION_RADIUS, FIRE_RADIUS,
 };
 use ballistic_proto::{timing, ClientMsg, ServerMsg};
@@ -952,6 +953,32 @@ impl Duel {
         Some((arrow.pos.x - them.x) * toward)
     }
 
+    /// L'archer `i` à l'écran : sa place, qui peut glisser, et son allure.
+    fn portrait(&self, i: usize) -> (Archer, render::Look) {
+        let world = &self.flight.world;
+        let mut archer = world.archers[i];
+        let color = if !archer.is_alive() {
+            render::QUIET
+        } else if self.flash[i] > 0.0 && (self.flash[i] * 10.0) as i32 % 2 == 0 {
+            render::INK
+        } else {
+            render::player_color(i)
+        };
+        let kind = archer
+            .special
+            .or(world.arrow_kind)
+            .unwrap_or(ArrowKind::Normal);
+        archer.pos += self.slide_offset(i);
+        archer.pos += self.flight.effects.sinking.at(world, archer.pos);
+        let character = self.characters.get(i).copied().unwrap_or_default();
+        let look = render::Look {
+            kind,
+            scarecrow: self.is_scarecrow(i),
+            ..render::Look::new(color, character, world)
+        };
+        (archer, look)
+    }
+
     pub fn draw(&mut self) -> Outcome {
         if let Phase::Victory { age } = self.phase {
             return self.draw_victory(age);
@@ -978,11 +1005,21 @@ impl Duel {
         }
         let arrows = self.flight.displayed_arrows(&self.cfg);
         render::arrows(world, &arrows, &self.cfg, px);
-        animals::draw(world, &self.flight.displayed_animals(), px);
+        let shown = self.flight.displayed_animals();
+        animals::draw(world, &shown, px);
         render::arrows_in_animals(world, &arrows, &self.cfg, px);
         fire::arrows(world, &self.flight.arrow_flames(&arrows), px);
         hills::foreground(world, &self.flight.effects, self.view);
-        render::wrap_frame(world, px);
+        if dream::is_here(world) {
+            let archers = (0..world.archers.len()).filter(|&i| !self.hidden(i));
+            let cast = dream::Cast {
+                animals: &shown,
+                arrows: &arrows,
+                archers: archers.map(|i| self.portrait(i)).collect(),
+            };
+            let passages = &self.flight.effects.passages;
+            dream::around(world, passages, &cast, &self.cfg, self.view);
+        }
         for &(at, color, age) in &self.impacts {
             render::impact(at, color, age / IMPACT_GROW, px);
         }
@@ -997,7 +1034,7 @@ impl Duel {
                 render::preview(&path, px);
             }
         }
-        for (i, archer) in world.archers.iter().enumerate() {
+        for i in 0..world.archers.len() {
             if self.hidden(i) {
                 continue;
             }
@@ -1006,26 +1043,7 @@ impl Duel {
                 Phase::WaitTurn if i == self.me => self.game.shots[i],
                 _ => None,
             };
-            let color = if !archer.is_alive() {
-                render::QUIET
-            } else if self.flash[i] > 0.0 && (self.flash[i] * 10.0) as i32 % 2 == 0 {
-                render::INK
-            } else {
-                render::player_color(i)
-            };
-            let kind = archer
-                .special
-                .or(world.arrow_kind)
-                .unwrap_or(ArrowKind::Normal);
-            let mut archer = *archer;
-            archer.pos += self.slide_offset(i);
-            archer.pos += self.flight.effects.sinking.at(world, archer.pos);
-            let character = self.characters.get(i).copied().unwrap_or_default();
-            let look = render::Look {
-                kind,
-                scarecrow: self.is_scarecrow(i),
-                ..render::Look::new(color, character, world)
-            };
+            let (mut archer, look) = self.portrait(i);
             render::archer(&archer, &self.cfg, shot, look, px);
             // Un PV perdu disparaît au moment du coup, sans attendre la fin du tour.
             archer.hp = self.flight.displayed_hp(i);
@@ -1580,6 +1598,10 @@ impl Duel {
                 AnimalKind::Bat => tr(
                     "Ta fleche a touche une chauve-souris",
                     "Your arrow hit a bat",
+                ),
+                AnimalKind::Fish => tr(
+                    "Ta fleche a touche un poisson volant",
+                    "Your arrow hit a flying fish",
                 ),
                 AnimalKind::Mouse => tr(
                     "Ta fleche a touche une souris mecanique",
