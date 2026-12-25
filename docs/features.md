@@ -88,6 +88,7 @@ fichier à jour.
 | Lapins et oiseaux sur Collines | Par défaut dans le jeu | ✅ Implémenté | M | 3 lapins et 2 oiseaux par manche. Touché, l'animal meurt et arrête la flèche : ils tombent ensemble. Environ une flèche sur douze. |
 | Mare sur Collines | Par défaut dans le jeu | ✅ Implémenté | M | Deux manches sur trois, entre les archers. La flèche fait plouf et coule : elle ne rebondit plus et n'explose plus. |
 | Torches et feu sur Collines | Par défaut dans le jeu | ✅ Implémenté | L | Une flèche qui traverse une torche s'allume. Elle fait toujours 1 PV, mais l'herbe brûle là où elle tombe, et un arbre brûlé laisse passer les flèches. |
+| Petite maison sur Collines | Par défaut dans le jeu | ✅ Implémenté | M | Une manche sur deux, à la place d'un obstacle. Son toit de chaume brûle : les flèches passent ensuite entre les poutres, les murs restent. |
 | Muret qui casse | Par défaut dans le jeu | ✅ Implémenté | M | Une flèche forte (22 m/s ou plus) ou une explosion fait tomber le haut du muret pour le reste de la manche. Une flèche lente ricoche. Sur toutes les cartes qui ont des murets. |
 | Archers en hauteur (tours, falaises) | Option du salon (tout le monde) | 💡 Idée | M |  |
 | Terrain destructible | Option du salon (tout le monde) | 💡 Idée | L |  |

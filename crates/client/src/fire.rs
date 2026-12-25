@@ -3,9 +3,10 @@
 
 use crate::effects::Effects;
 use crate::hills::{self, hash};
+use crate::house;
 use crate::render::breeze;
 use crate::style::{self, mix, rgb, Pen};
-use ballistic_core::{Vec2 as V, World, TORCH_FLAME};
+use ballistic_core::{ObstacleLook, Vec2 as V, World, TORCH_FLAME};
 use macroquad::prelude::*;
 
 const OUTER: Color = rgb(0xec8f63);
@@ -19,7 +20,7 @@ const BRANCH_TIME: f32 = 4.5;
 
 /// Une flamme de pied `foot` et de hauteur `h`, penchée de `lean` ; `salt`
 /// décale son battement.
-fn flame(pen: Pen, foot: Vec2, h: f32, lean: f32, salt: f32) {
+pub fn flame(pen: Pen, foot: Vec2, h: f32, lean: f32, salt: f32) {
     if h < pen.px * 2.0 {
         return;
     }
@@ -48,7 +49,7 @@ fn flame(pen: Pen, foot: Vec2, h: f32, lean: f32, salt: f32) {
 
 /// Des bouffées qui montent de `from`, poussées par le vent, de plus en plus
 /// petites ; `strength` de 0 à 1.
-fn smoke(world: &World, pen: Pen, from: Vec2, strength: f32, salt: i32) {
+pub fn smoke(world: &World, pen: Pen, from: Vec2, strength: f32, salt: i32) {
     let (t, wind) = (get_time() as f32, breeze(world));
     let color = hills::tint(world, SMOKE);
     for n in 0..3 {
@@ -63,7 +64,7 @@ fn smoke(world: &World, pen: Pen, from: Vec2, strength: f32, salt: i32) {
 }
 
 /// De petites braises qui s'envolent.
-fn embers(world: &World, pen: Pen, from: Vec2, reach: f32, salt: i32) {
+pub fn embers(world: &World, pen: Pen, from: Vec2, reach: f32, salt: i32) {
     let (t, wind) = (get_time() as f32, breeze(world));
     for n in 0..3 {
         let s = salt * 5 + n;
@@ -100,7 +101,7 @@ pub fn torches(world: &World, px: f32) {
 }
 
 /// Monte vite, puis s'éteint doucement ; `k` de 0 à 1.
-fn rise(k: f32) -> f32 {
+pub fn rise(k: f32) -> f32 {
     if !(0.0..1.0).contains(&k) {
         return 0.0;
     }
@@ -128,6 +129,10 @@ pub fn blazes(world: &World, effects: &Effects, px: f32) {
         }
     }
     for (n, age) in effects.tree_fires(world) {
+        if n > 0 && world.obstacles[n - 1].look == ObstacleLook::House {
+            house::blaze(world, n - 1, age, pen);
+            continue;
+        }
         let k = age / BRANCH_TIME;
         if !(0.0..2.0).contains(&k) {
             continue;

@@ -15,6 +15,7 @@ mod config;
 mod fire;
 mod game;
 mod geom;
+mod house;
 mod maps;
 mod modes;
 mod pond;

@@ -319,6 +319,12 @@ pub enum ObstacleLook {
     Foliage,
     /// Un feuillage qui a brûlé : il n'arrête plus rien.
     BurntFoliage,
+    /// Les murs de la petite maison.
+    House,
+    /// Un rang de son toit de chaume, puis le même une fois brûlé : il
+    /// n'arrête plus rien.
+    Thatch,
+    BurntThatch,
     /// Mur ou plafond du cube : les flèches y rebondissent comme sur la roche.
     CubeWall,
 }
@@ -328,9 +334,12 @@ impl ObstacleLook {
     pub fn material(self) -> Material {
         match self {
             ObstacleLook::Rock | ObstacleLook::Wall | ObstacleLook::BrokenWall => Material::Stone,
-            ObstacleLook::Trunk | ObstacleLook::Foliage | ObstacleLook::BurntFoliage => {
-                Material::Wood
-            }
+            ObstacleLook::Trunk
+            | ObstacleLook::Foliage
+            | ObstacleLook::BurntFoliage
+            | ObstacleLook::House
+            | ObstacleLook::Thatch
+            | ObstacleLook::BurntThatch => Material::Wood,
             ObstacleLook::CubeWall => Material::Elastic,
         }
     }
@@ -345,7 +354,7 @@ pub enum Material {
     /// tape dessus comme sur une autre flèche (choc de tige rigide, voir
     /// `World::knock`) et retombe en tournoyant.
     Stone,
-    /// Bois (troncs, feuillage) : la flèche s'y plante.
+    /// Bois (troncs, feuillage, maison) : la flèche s'y plante.
     Wood,
     /// Parois du cube : ricochet propre, comme la roche au sol.
     Elastic,
@@ -361,7 +370,10 @@ pub struct Obstacle {
 impl Obstacle {
     /// Arrête-t-il encore les flèches ?
     pub fn is_solid(&self) -> bool {
-        self.look != ObstacleLook::BurntFoliage
+        !matches!(
+            self.look,
+            ObstacleLook::BurntFoliage | ObstacleLook::BurntThatch
+        )
     }
 
     pub fn is_wall(&self) -> bool {
@@ -681,6 +693,7 @@ impl World {
             .flatten();
         let mut world = Self::training_on(seed, terrain, left_x, right_x, cfg);
         world.pond = pond;
+        world.place_house(seed, cfg);
         world.place_animals(cfg);
         if cfg.has_torches() {
             world.place_torches(seed);
@@ -908,7 +921,10 @@ impl World {
             self.rock_zones.push((x, x + width));
         }
         if ground {
-            self.place_obstacles(&mut rng, cfg);
+            // La maison prend la place d'un obstacle.
+            let house = cfg.obstacles > 0 && self.place_house(map_seed, cfg);
+            let count = cfg.obstacles - u32::from(house);
+            self.place_obstacles(&mut rng, count);
         }
         if map_seed != self.seed {
             // Carte choisie : les ballons et le pouvoir des flèches changent
@@ -960,9 +976,9 @@ impl World {
         (lo + margin, (hi - margin).max(lo + margin))
     }
 
-    fn place_obstacles(&mut self, rng: &mut Rng, cfg: &Config) {
+    fn place_obstacles(&mut self, rng: &mut Rng, count: u32) {
         let (lo, hi) = self.middle(7.0);
-        for _ in 0..cfg.obstacles {
+        for _ in 0..count {
             // Quelques essais pour ne pas coller un archer ni un autre obstacle.
             let mut x = rng.range(lo, hi);
             for _ in 0..20 {
@@ -1012,7 +1028,7 @@ impl World {
     }
 
     /// Point le plus bas du sol entre `x0` et `x1`.
-    fn lowest_ground(&self, x0: f32, x1: f32) -> f32 {
+    pub(crate) fn lowest_ground(&self, x0: f32, x1: f32) -> f32 {
         self.terrain
             .segments_between(x0, x1)
             .flat_map(|(a, b)| [a, b])
@@ -1123,12 +1139,12 @@ impl World {
     }
 
     /// Vrai quand plus aucune flèche ne bouge ni n'attend de partir, et
-    /// qu'aucun animal touché ne tombe ni aucun feuillage ne brûle encore.
+    /// qu'aucun animal touché ne tombe ni aucun feuillage ou toit ne brûle encore.
     pub fn is_idle(&self) -> bool {
         self.volleys.is_empty()
             && self.arrows.iter().all(|a| !a.is_moving())
             && self.animals.iter().all(|a| a.state != AnimalState::Falling)
-            && !self.tree_burning()
+            && !self.still_burning()
     }
 
     /// Retire les flèches qui ne bougent plus.

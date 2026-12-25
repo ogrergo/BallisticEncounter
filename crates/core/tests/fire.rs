@@ -175,3 +175,69 @@ fn torches_stand_in_front_of_every_archer_or_of_none() {
     }
     assert!((200..330).contains(&with), "{with}");
 }
+
+#[test]
+fn the_house_loses_its_roof_and_keeps_its_walls() {
+    let (mut w, cfg) = field();
+    w.map = MapKind::Cave; // Sans herbe.
+    w.build_house(40.0);
+    let shot = |y: f32, w: &World| {
+        (0..400)
+            .map(|i| Shot {
+                angle: 0.05 + 0.002 * i as f32,
+                power: 0.7,
+            })
+            .find(|&s| {
+                let end = *w.predict(0, s, &cfg).last().unwrap();
+                (end.y - y).abs() < 0.2 && (end.x - 40.0).abs() < 2.0
+            })
+            .unwrap()
+    };
+    // Une flèche éteinte se plante dans le toit sans le brûler.
+    let high = shot(12.8, &w);
+    w.play_turn(&[Some(high), None], &cfg);
+    assert!(w.fire.trees.is_empty() && w.arrows[0].pos.y > 12.0);
+    // Une flèche en feu dans le mur brûle la maison ; l'autre tombe.
+    let low = shot(11.0, &w);
+    light(&mut w, low, &cfg);
+    let result = w.play_turn(&[Some(low), None], &cfg);
+    assert!(lit(&result.events));
+    let looks = |look| w.obstacles.iter().filter(|o| o.look == look).count();
+    assert_eq!(looks(ObstacleLook::House), 1);
+    assert_eq!(looks(ObstacleLook::Thatch), 0);
+    assert_eq!(looks(ObstacleLook::BurntThatch), 7);
+    assert_eq!(w.fire.trees.len(), 1);
+    assert!(w.arrows[0].state == ArrowState::Stuck && w.arrows[0].pos.y < 12.0);
+    // La place du toit est libre.
+    w.fire.torches.clear();
+    w.play_turn(&[Some(high), None], &cfg);
+    assert!(w.arrows[2].pos.x > 41.0, "{:?}", w.arrows[2]);
+}
+
+#[test]
+fn houses_stand_on_flat_ground_away_from_everything() {
+    let cfg = Config {
+        obstacles: 2,
+        ..Config::default()
+    };
+    let mut houses = 0;
+    for seed in 0..300 {
+        let w = World::duel(seed, &cfg);
+        let Some(k) = (w.obstacles.iter()).position(|o| o.look == ObstacleLook::House) else {
+            continue;
+        };
+        houses += 1;
+        let walls = w.obstacles[k].aabb;
+        assert!(!w
+            .pond
+            .is_some_and(|p| p.near(walls.min.x, 0.0) || p.near(walls.max.x, 0.0)));
+        for a in &w.archers {
+            assert!((a.pos.x - walls.center().x).abs() >= 8.0);
+        }
+        // Le sol ne monte jamais jusqu'au toit.
+        for x in [walls.min.x, walls.max.x] {
+            assert!(w.terrain.height_at(x) < walls.max.y - 0.7);
+        }
+    }
+    assert!((100..180).contains(&houses), "{houses}");
+}

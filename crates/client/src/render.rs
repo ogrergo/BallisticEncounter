@@ -3,6 +3,7 @@
 use crate::effects::Effects;
 use crate::fire;
 use crate::hills;
+use crate::house;
 use crate::offscreen::{self, Bubble};
 use crate::style::{self, Figure, Pen};
 use crate::view::View;
@@ -287,6 +288,9 @@ fn obstacles(world: &World, effects: &Effects, px: f32) {
                 pen.shape(&points, tint(style::STONE), 0.3);
             }
             ObstacleLook::Wall | ObstacleLook::BrokenWall => stone_wall(pen, o, tint),
+            // Les rangs du toit sont dessinés avec les murs.
+            ObstacleLook::House => house::draw(world, effects, i, pen),
+            ObstacleLook::Thatch | ObstacleLook::BurntThatch => {}
             ObstacleLook::Trunk => {
                 // Un pied évasé, puis trois branches qui vont dans le feuillage.
                 // Brûlé, il reste tout noir, avec ses branches nues.
