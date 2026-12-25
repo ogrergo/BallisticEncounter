@@ -994,6 +994,7 @@ impl World {
             MapKind::Hills => self.place_animals(cfg),
             MapKind::Mountain => self.place_marmots(cfg),
             MapKind::Cave => self.place_bats(cfg),
+            MapKind::Cube => self.place_mice(),
             MapKind::Planets => {
                 self.climates = planets::climates(map_seed, self.bodies.len());
                 self.place_sheep();

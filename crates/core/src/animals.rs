@@ -1,7 +1,8 @@
 //! Les animaux d'une carte : sur Collines, lapins au sol, avec leurs terriers,
 //! et oiseaux en l'air ou posés sur un arbre ou un toit ; sur Montagne,
 //! marmottes qui plongent dans la neige ; dans la Grotte, chauves-souris qui
-//! dorment au plafond ; sur Planètes, moutons qui font le tour de la leur.
+//! dorment au plafond ; sur Planètes, moutons qui font le tour de la leur ; dans
+//! le Cube, souris mécaniques.
 //!
 //! Touchés, ils meurent et arrêtent la flèche : elle reste plantée dedans et
 //! ils tombent ensemble. Ils font donc partie de la simulation, au bit près
@@ -42,16 +43,45 @@ const SHEEP_RADIUS: f32 = 0.55;
 const SHEEP: usize = 3;
 const SHEEP_GAP: f32 = 2.5;
 const SHEEP_ARCHER_GAP: f32 = 4.0;
-/// Un mouton qui marche fait demi-tour à cette distance d'un autre ou d'un
-/// archer (m).
+/// Un mouton ou une souris fait demi-tour à cette distance d'un autre ou
+/// d'un archer (m).
 const SHEEP_ROOM: f32 = 2.2;
-/// Vitesse d'un mouton qui se promène, puis qui fuit (m/s).
-const STROLL: f32 = 0.8;
-const BOLT: f32 = 2.6;
-/// Temps passé à brouter, à marcher, puis à fuir (pas).
-const GRAZE_TIME: (f32, f32) = (90.0, 240.0);
-const STROLL_TIME: (f32, f32) = (120.0, 260.0);
-const BOLT_TIME: u32 = 140;
+
+/// Hauteur du centre d'une souris mécanique au-dessus du sol (m).
+pub const MOUSE_BODY: f32 = 0.45;
+const MOUSE_RADIUS: f32 = 0.5;
+/// Souris d'une manche, et écarts au départ avec une autre et avec un archer (m).
+const MICE: usize = 3;
+const MOUSE_GAP: f32 = 6.0;
+const MOUSE_ARCHER_GAP: f32 = 5.0;
+/// Une souris fait demi-tour à cette distance d'un mur (m).
+const MOUSE_WALL_GAP: f32 = 1.5;
+
+/// Façon d'aller et venir d'un animal qui marche.
+struct Gait {
+    /// Vitesse quand il se promène, puis quand il fuit (m/s).
+    stroll: f32,
+    bolt: f32,
+    /// Temps passé arrêté, à marcher, puis à fuir (pas).
+    rest: (f32, f32),
+    walk: (f32, f32),
+    flee: u32,
+}
+
+const SHEEP_GAIT: Gait = Gait {
+    stroll: 0.8,
+    bolt: 2.6,
+    rest: (90.0, 240.0),
+    walk: (120.0, 260.0),
+    flee: 140,
+};
+const MOUSE_GAIT: Gait = Gait {
+    stroll: 2.4,
+    bolt: 6.0,
+    rest: (50.0, 130.0),
+    walk: (90.0, 240.0),
+    flee: 90,
+};
 
 /// Demi-largeur et demi-hauteur du huit que vole un oiseau (m).
 const ROUND: Vec2 = Vec2::new(3.2, 0.7);
@@ -124,6 +154,8 @@ pub enum AnimalKind {
     Bat,
     /// Il fait le tour de sa planète en broutant, la tête en bas s'il le faut.
     Sheep,
+    /// Elle file sur le parquet et se retourne aux murs.
+    Mouse,
 }
 
 impl AnimalKind {
@@ -159,7 +191,7 @@ pub struct Animal {
     /// Pas avant le prochain bond du lapin, ou avant que l'oiseau ne se pose
     /// ou ne s'envole.
     rest: u32,
-    /// Bonds de fuite qui restent au lapin, ou pas de fuite au mouton.
+    /// Bonds de fuite qui restent au lapin, ou pas de fuite au mouton et à la souris.
     pub fear: u32,
     /// Pas que le lapin passera encore dans son terrier, ou la marmotte sous
     /// la neige, où rien ne les touche.
@@ -273,6 +305,7 @@ impl Animal {
             AnimalKind::Rabbit | AnimalKind::Marmot => RABBIT_RADIUS,
             AnimalKind::Bird | AnimalKind::Bat => BIRD_RADIUS,
             AnimalKind::Sheep => SHEEP_RADIUS,
+            AnimalKind::Mouse => MOUSE_RADIUS,
         }
     }
 }
@@ -406,7 +439,7 @@ impl World {
                     let mut sheep = Animal::new(AnimalKind::Sheep, pos);
                     sheep.up = up;
                     sheep.facing = if rng.next_f32() < 0.5 { -1.0 } else { 1.0 };
-                    sheep.rest = rng.range(0.0, GRAZE_TIME.1) as u32;
+                    sheep.rest = rng.range(0.0, SHEEP_GAIT.rest.1) as u32;
                     self.animals.push(sheep);
                     break;
                 }
@@ -414,24 +447,47 @@ impl World {
         }
     }
 
-    /// Un mouton broute, marche un peu, ou s'enfuit, le long de sa planète.
-    fn step_sheep(&mut self, k: usize, cfg: &Config) {
+    /// Pose les souris mécaniques sur le parquet, entre les archers.
+    pub(crate) fn place_mice(&mut self) {
+        let mut rng = Rng::new(self.seed ^ 0x300C_E5A1_7B42_D06F);
+        let (lo, hi) = self.middle(MOUSE_ARCHER_GAP);
+        for _ in 0..MICE {
+            for _ in 0..40 {
+                let x = rng.range(lo, hi);
+                let far = |p: Vec2, gap: f32| (p.x - x).abs() > gap;
+                if self.animals.iter().all(|a| far(a.pos, MOUSE_GAP))
+                    && (self.archers.iter()).all(|a| far(a.pos, MOUSE_ARCHER_GAP))
+                {
+                    let at = Vec2::new(x, self.terrain.height_at(x) + MOUSE_BODY);
+                    let mut mouse = Animal::new(AnimalKind::Mouse, at);
+                    mouse.facing = if rng.next_f32() < 0.5 { -1.0 } else { 1.0 };
+                    mouse.rest = rng.range(0.0, MOUSE_GAIT.rest.1) as u32;
+                    self.animals.push(mouse);
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Un mouton ou une souris s'arrête, repart, ou s'enfuit, le long du sol
+    /// ou de sa planète.
+    fn step_walker(&mut self, k: usize, gait: &Gait, cfg: &Config) {
         let mut a = self.animals[k];
         let walking = a.vel != Vec2::ZERO;
-        let mut speed = if walking { STROLL } else { 0.0 };
+        let mut speed = if walking { gait.stroll } else { 0.0 };
         if a.fear > 0 {
             a.fear -= 1;
-            speed = BOLT;
+            speed = gait.bolt;
         } else if a.rest > 0 {
             a.rest -= 1;
         } else {
             let mut rng = Rng::new(self.seed ^ self.salt(k));
-            let time = if walking { GRAZE_TIME } else { STROLL_TIME };
+            let time = if walking { gait.rest } else { gait.walk };
             a.rest = rng.range(time.0, time.1) as u32;
             if !walking && rng.next_f32() < 0.35 {
                 a.facing = -a.facing;
             }
-            speed = STROLL - speed;
+            speed = gait.stroll - speed;
         }
         let right = Vec2::new(a.up.y, -a.up.x);
         let blocked = |side: f32| {
@@ -440,8 +496,10 @@ impl World {
                 d.length() < SHEEP_ROOM && d.dot(right) * side > 0.0
             };
             let archer = (self.archers.iter()).any(|b| b.is_alive() && ahead(b.pos));
+            let next = a.pos.x + side * MOUSE_WALL_GAP;
+            let wall = a.kind == AnimalKind::Mouse && (next < 0.0 || next > cfg.map_width);
             let others = self.animals.iter().enumerate();
-            archer || others.into_iter().any(|(j, b)| j != k && ahead(b.pos))
+            archer || wall || others.into_iter().any(|(j, b)| j != k && ahead(b.pos))
         };
         if speed > 0.0 && blocked(a.facing) {
             if blocked(-a.facing) {
@@ -450,13 +508,17 @@ impl World {
                 a.facing = -a.facing;
             }
         }
-        // La planète sous ses pieds est la plus proche.
-        let ground = self.nearest_ground(a.pos);
         let dir = right * a.facing;
         a.vel = dir * speed;
-        if let (Some((center, radius)), true) = (ground, speed > 0.0) {
-            a.up = (a.up + dir * (speed * cfg.dt / radius)).normalized();
-            a.pos = center + a.up * (radius + SHEEP_BODY);
+        if speed > 0.0 {
+            // La planète sous ses pieds est la plus proche.
+            if let Some((center, radius)) = self.nearest_ground(a.pos) {
+                a.up = (a.up + dir * (speed * cfg.dt / radius)).normalized();
+                a.pos = center + a.up * (radius + SHEEP_BODY);
+            } else {
+                a.pos.x += dir.x * speed * cfg.dt;
+                a.pos.y = self.terrain.height_at(a.pos.x) + MOUSE_BODY;
+            }
         }
         self.animals[k] = a;
     }
@@ -698,7 +760,8 @@ impl World {
                 (AnimalState::Alive, AnimalKind::Rabbit) => self.step_rabbit(k, cfg),
                 (AnimalState::Alive, AnimalKind::Bird | AnimalKind::Bat) => self.step_bird(k),
                 (AnimalState::Alive, AnimalKind::Marmot) => self.step_marmot(k),
-                (AnimalState::Alive, AnimalKind::Sheep) => self.step_sheep(k, cfg),
+                (AnimalState::Alive, AnimalKind::Sheep) => self.step_walker(k, &SHEEP_GAIT, cfg),
+                (AnimalState::Alive, AnimalKind::Mouse) => self.step_walker(k, &MOUSE_GAIT, cfg),
                 (AnimalState::Falling, _) => self.step_fall(k, cfg),
                 (AnimalState::Down, _) => {}
             }
@@ -946,14 +1009,18 @@ impl World {
                     a.rest = DIVE;
                 }
                 AnimalKind::Marmot => {}
-                AnimalKind::Sheep => {
+                AnimalKind::Sheep | AnimalKind::Mouse => {
                     let right = Vec2::new(a.up.y, -a.up.x);
                     a.facing = if (a.pos - at).dot(right) < 0.0 {
                         -1.0
                     } else {
                         1.0
                     };
-                    a.fear = BOLT_TIME;
+                    a.fear = if a.kind == AnimalKind::Sheep {
+                        SHEEP_GAIT.flee
+                    } else {
+                        MOUSE_GAIT.flee
+                    };
                 }
             }
         }
@@ -970,7 +1037,7 @@ impl World {
             if let Some(perch) = &mut a.perch {
                 perch.since = perch.since.min(self.tick as i64 - i64::from(perch.glide));
             }
-            if a.kind == AnimalKind::Sheep {
+            if matches!(a.kind, AnimalKind::Sheep | AnimalKind::Mouse) {
                 a.vel = Vec2::ZERO;
                 a.fear = 0;
                 continue;

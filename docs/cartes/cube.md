@@ -1,33 +1,34 @@
 # Cube
 
-**Statut du design :** 💡 En réflexion
+**Statut du design :** ✅ Dans le jeu
 
-**Parallaxe :** Non (proposé)
+**Parallaxe :** Non
 
 ## Aujourd'hui dans le jeu
-Un gros cube fermé : sol plat, deux murs et un plafond à 22 m sur lesquels les flèches rebondissent.
+Un coffre à jouets fermé : parquet plat, deux murs et un plafond à 22 m, en coussins sur lesquels les flèches rebondissent. Trois souris mécaniques courent sur le parquet et arrêtent la flèche qui les touche. Code : `client/src/toybox.rs` (décor), `core/src/animals.rs` (souris).
 
 ## Identité en une phrase
-💡 Un coffre à jouets fermé : les murs sont des coussins, tout rebondit. (proposition Claude)
+✅ Un coffre à jouets fermé : les murs sont des coussins, tout rebondit. (proposition Claude, validée par Louis le 2026-12-24)
 
 Maquette animée et jouable : https://claude.ai/artifact/359uvtotjkms5JCtjDrUBS#cube
 
 ## Palette et ambiance
-- 💡 Papier peint crème rayé, parquet miel, coussins turquoise, moutarde et corail, coffre brun. Trait `#553a3a`. (proposition Claude)
+- ✅ Papier peint crème rayé, parquet miel, coussins turquoise, moutarde et corail, coffre brun. Trait `#553a3a`. (proposition Claude)
 
 ## Fond en parallaxe
-- Probablement pas de parallaxe : fond uni ou motif. À confirmer.
-- 💡 Papier peint fixe, avec les dessins des autres cartes accrochés au mur. (proposition Claude, maquette du 2026-12-24)
+- ✅ Pas de parallaxe : papier peint fixe, avec les dessins des autres cartes accrochés au mur.
 
 ## Décor du terrain [cosmétique]
-- 💡 Coussins qui s’écrasent sous le choc puis regonflent, avec une petite étoile à l’endroit du rebond. (proposition Claude, maquette du 2026-12-24)
-- 💡 Mobile au plafond, toupie, ballon qui roule, cubes que l’explosive renverse, diable qui sort de sa boîte. (proposition Claude, maquette du 2026-12-24)
+- ✅ Coussins qui s’écrasent sous le choc puis regonflent, avec une petite étoile à l’endroit du rebond.
+- ✅ Deux mobiles au plafond, qui se balancent quand une flèche passe ou qu'une explosion les souffle.
+- ✅ Cubes, ballon, toupie et boîte du diable au fond, pâles et sans contour : les flèches passent devant. (décision de Louis, 2026-12-24)
+- 💡 Le diable qui sort de sa boîte. (proposition Claude)
 
 ## Nouvelles mécaniques [jeu]
-- 💡 Rien de nouveau pour les murs. Dans la maquette, les cubes arrêtent les flèches et le ballon les renvoie. (proposition Claude, maquette du 2026-12-24)
+- ✅ Aucune : les rebonds ne changent pas, et rien ne les gêne à part les souris.
 
 ## Animaux
-- 💡 Souris mécaniques, avec leur clé dans le dos. (proposition Claude, maquette du 2026-12-24)
+- ✅ Trois souris mécaniques, avec leur clé dans le dos : elles vont et viennent, font demi-tour aux murs et devant les archers, et filent quand une flèche tombe tout près.
 
 ## Matrice des interactions
 
@@ -40,8 +41,7 @@ Maquette animée et jouable : https://claude.ai/artifact/359uvtotjkms5JCtjDrUBS#
 | Shotgun | | | |
 
 ## Questions ouvertes
-- Quel décor pour une boîte fermée (salle d'entraînement, laboratoire, arène) ?
-- Les cubes et le ballon gênent-ils vraiment les flèches, ou sont-ils seulement du décor ?
+- Aucune.
 
 ## Idées en vrac
 - 

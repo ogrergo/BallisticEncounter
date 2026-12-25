@@ -1,10 +1,11 @@
 //! Un petit dessin par type de carte, pour le panneau de carte du salon.
 
 use super::paint::{Paint, TEXT};
-use super::shapes::{curve, ellipse, leaf, tree, CREAM, WALL};
+use super::shapes::{curve, ellipse, leaf, tree, CREAM};
 use crate::cave;
 use crate::planets;
-use crate::style::{mix, rgb, round_rect, Pen, STONE, WOOD};
+use crate::style::{mix, rgb, round_rect, Pen, WOOD};
+use crate::toybox;
 use ballistic_core::MapKind;
 use macroquad::prelude::*;
 
@@ -22,7 +23,7 @@ pub fn sky(map: MapKind) -> Color {
         MapKind::Mountain => rgb(0xc3d3e6),
         MapKind::Planets => planets::BACKDROP,
         MapKind::Cave => cave::BACKDROP,
-        MapKind::Cube => rgb(0xe4ecdd),
+        MapKind::Cube => toybox::PAPER,
         _ => SKY,
     }
 }
@@ -97,12 +98,33 @@ pub fn draw(paint: &Paint, map: MapKind, r: Rect, t: f32) {
             shape(&snow, CREAM);
         }
         MapKind::Cube => {
-            let half = (h * 0.39).min(30.0);
-            let c = at(50.0, h / 2.0);
-            for (grow, color) in [(5.0, STONE), (-3.0, WALL)] {
-                let d = Vec2::splat((half + grow) * k);
-                pen.shape(&round_rect(c - d, c + d, 5.0 * k), color, 0.0);
+            for i in 0..5 {
+                let x = 10.0 + i as f32 * 18.0;
+                let stripe = [at(x, 0.0), at(x + 9.0, 0.0), at(x + 9.0, h), at(x, h)];
+                pen.fill(&stripe, rgb(0xf6dcb9));
             }
+            let pad = |lo: Vec2, hi: Vec2, i: usize| {
+                pen.shape(&round_rect(lo, hi, 4.0 * k), toybox::FABRIC[i % 3], 0.0);
+            };
+            for i in 0..5 {
+                let x = i as f32 * 20.0;
+                pad(at(x + 0.5, h + 5.0), at(x + 19.5, h - 9.0), i);
+            }
+            for i in 0..3 {
+                let (y0, y1) = (8.0 + i as f32 * (h - 18.0) / 3.0, (h - 18.0) / 3.0);
+                pad(at(-5.0, y0 + y1), at(8.0, y0), i + 1);
+                pad(at(92.0, y0 + y1), at(105.0, y0), i + 2);
+            }
+            land(8.0, 0.0, 0.0, 0.0, rgb(0xdda574), true);
+            let cube = |x: f32, y: f32, i: usize| {
+                let (lo, hi) = (at(x, y + 13.0), at(x + 13.0, y));
+                pen.shape(&round_rect(lo, hi, 2.0 * k), toybox::FABRIC[i], depth);
+            };
+            cube(30.0, 8.5, 0);
+            cube(44.0, 8.5, 1);
+            cube(37.0, 22.5, 2);
+            ball(71.0, 17.5, 8.5, CREAM);
+            pen.dot(at(71.0, 17.5), 3.5 * k, toybox::FABRIC[2]);
         }
         MapKind::Planets => {
             for (x, y) in [

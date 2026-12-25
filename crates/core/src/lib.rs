@@ -29,7 +29,7 @@ mod trees;
 mod world;
 
 pub use ai::{best_shot, Ai};
-pub use animals::{Animal, AnimalKind, AnimalState, RABBIT_BODY, SHEEP_BODY};
+pub use animals::{Animal, AnimalKind, AnimalState, MOUSE_BODY, RABBIT_BODY, SHEEP_BODY};
 pub use bodies::{Body, Gravity, Shape};
 pub use cave::{Mushroom, Stalactite, StalactiteState, SHAKE};
 pub use characters::Character;

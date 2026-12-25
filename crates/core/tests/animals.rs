@@ -60,6 +60,12 @@ fn each_map_has_its_own_animals() {
                 assert!(w.animals.iter().all(|a| a.kind == AnimalKind::Sheep));
                 continue;
             }
+            if map == MapKind::Cube {
+                // Des souris mécaniques seulement.
+                assert!(w.animals.iter().all(|a| a.kind == AnimalKind::Mouse));
+                assert!(w.animals.len() >= 2);
+                continue;
+            }
             if map != MapKind::Hills {
                 assert!(w.animals.is_empty(), "{map:?}");
                 continue;
@@ -73,9 +79,7 @@ fn each_map_has_its_own_animals() {
                 match a.kind {
                     AnimalKind::Rabbit => assert!(floor(&w, a) < 1.0),
                     AnimalKind::Bird => assert!(floor(&w, a) > 7.0),
-                    AnimalKind::Marmot | AnimalKind::Bat | AnimalKind::Sheep => {
-                        panic!("pas sur Collines")
-                    }
+                    _ => panic!("pas sur Collines"),
                 }
             }
         }
@@ -280,4 +284,36 @@ fn birds_perch_on_what_stands_and_leave_when_disturbed() {
         left > 15 && landed > 15,
         "{left} départs, {landed} arrivées"
     );
+}
+
+#[test]
+fn clockwork_mice_run_between_the_walls_and_stop_arrows() {
+    let cfg = Config {
+        map: MapKind::Cube,
+        ..Config::default()
+    };
+    let mut ran = 0.0;
+    for seed in 0..10 {
+        let mut w = World::duel(seed, &cfg);
+        for _ in 0..1500 {
+            let before = w.animals.clone();
+            w.step(&cfg);
+            for (a, b) in before.iter().zip(&w.animals) {
+                let step = (b.pos.x - a.pos.x).abs();
+                assert!(step < 0.11);
+                ran += step;
+                assert!(b.pos.x > 0.5 && b.pos.x < cfg.map_width - 0.5);
+                assert!((floor(&w, b) - ballistic_core::MOUSE_BODY).abs() < 1e-3);
+                for archer in &w.archers {
+                    assert!((archer.pos.x - b.pos.x).abs() > 1.0);
+                }
+            }
+        }
+    }
+    assert!(ran > 200.0, "{ran} m");
+    let (mut w, shot, k) = shot_at(AnimalKind::Mouse, None, &cfg);
+    w.play_turn(&[Some(shot), None], &cfg);
+    assert_eq!(w.animals[k].state, AnimalState::Down);
+    assert_eq!(w.arrows[0].in_animal, Some(k));
+    assert!(floor(&w, &w.animals[k]) < 0.5);
 }

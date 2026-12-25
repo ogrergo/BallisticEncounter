@@ -6,7 +6,7 @@
 
 use crate::hills;
 use crate::style::{mix, rgb, shade, Pen, OUTLINE};
-use ballistic_core::{Animal, AnimalKind, AnimalState, Vec2 as V, World, SHEEP_BODY};
+use ballistic_core::{Animal, AnimalKind, AnimalState, Vec2 as V, World, MOUSE_BODY, SHEEP_BODY};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
 
@@ -19,6 +19,8 @@ const MARMOT_FUR: [Color; 3] = [rgb(0xb89878), rgb(0xa98a6c), rgb(0xc4a585)];
 const BAT_FUR: Color = rgb(0xa596c4);
 const BAT_WING: Color = rgb(0x8878a9);
 const WOOL: Color = rgb(0xfffaf0);
+const TIN: [Color; 2] = [rgb(0xa9b8cf), rgb(0xd9b3b9)];
+const BRASS: Color = rgb(0xefc777);
 const SHEEP_FACE: Color = rgb(0x6b6480);
 const BELLY: Color = rgb(0xead9bf);
 const TAIL: Color = rgb(0xfffdf6);
@@ -151,6 +153,7 @@ pub fn draw(world: &World, shown: &[Shown], px: f32) {
             AnimalKind::Marmot => marmot(world, a, s, MARMOT_FUR[i % 3], px, t + own),
             AnimalKind::Bat => bat(a, s, px, t + own),
             AnimalKind::Sheep => sheep(a, s, px, t + own),
+            AnimalKind::Mouse => mouse(a, s, TIN[i % 2], px, t + own),
         }
         if !a.is_alive() && s.dead_for < FLUFF_TIME {
             let color = match a.kind {
@@ -159,6 +162,7 @@ pub fn draw(world: &World, shown: &[Shown], px: f32) {
                 AnimalKind::Marmot => MARMOT_FUR[i % 3],
                 AnimalKind::Bat => BAT_FUR,
                 AnimalKind::Sheep => WOOL,
+                AnimalKind::Mouse => BRASS,
             };
             fluff(vec2(s.at.x, s.at.y), color, s.dead_for, px);
         }
@@ -478,6 +482,65 @@ fn sheep(a: &Animal, s: &Shown, px: f32, t: f32) {
         ..pose
     };
     eye(pen, &look, 0.57, head + 0.03, 0.032, dead);
+}
+
+/// Une souris mécanique, sa clé dans le dos. `t` : temps propre à cette souris
+/// (s).
+fn mouse(a: &Animal, s: &Shown, tin: Color, px: f32, t: f32) {
+    let dead = !a.is_alive();
+    let running = !dead && a.vel != V::ZERO;
+    let pen = Pen::world(px).thin(0.85).ink(crate::toybox::LINE);
+    let roll = if dead {
+        PI * (1.0 - (-5.0 * s.dead_for).exp())
+    } else if running {
+        0.03 * (t * 22.0).sin()
+    } else {
+        0.0
+    };
+    // Renversée, elle repose sur sa clé.
+    let lift = if dead { roll / PI * 0.4 } else { 0.0 };
+    let pose = Pose::new(vec2(s.at.x, s.at.y + lift), RABBIT, s.facing, roll);
+    let at = |x: f32, y: f32| pose.at(x, y - MOUSE_BODY / RABBIT);
+    let r = |k: f32| k * RABBIT;
+    let tail: Vec<Vec2> = (0..6)
+        .map(|i| i as f32)
+        .map(|i| at(-0.55 - i * 0.14, 0.2 + (t * 7.0 + i).sin() * 0.05 * i))
+        .collect();
+    pen.stroke(&tail, r(0.05).max(px), pen.ink);
+    // La clé tourne quand elle roule.
+    let speed = if a.fear > 0 { 16.0 } else { 7.0 };
+    let turn = if running { (t * speed).cos() } else { 0.8 };
+    pen.limb(&[at(-0.1, 0.62), at(-0.1, 0.9)], r(0.05), BRASS);
+    for side in [-1.0, 1.0] {
+        let ear = (at(-0.1 + side * 0.15 * turn, 0.98), r(0.12));
+        pen.blob(&[ear], BRASS, 0.0);
+    }
+    let back: Vec<Vec2> = [
+        (-0.58, 0.12),
+        (-0.56, 0.38),
+        (-0.42, 0.58),
+        (-0.2, 0.68),
+        (0.05, 0.66),
+        (0.32, 0.52),
+        (0.54, 0.34),
+        (0.68, 0.22),
+        (0.66, 0.13),
+    ]
+    .iter()
+    .map(|&(x, y)| at(x, y))
+    .collect();
+    pen.shape(&back, tin, 0.07);
+    pen.blob(&[(at(0.13, 0.66), r(0.17))], tin, 0.03);
+    pen.dot(at(0.13, 0.66), r(0.08), rgb(0xf3d3cf));
+    let look = Pose {
+        origin: at(0.0, 0.0),
+        ..pose
+    };
+    eye(pen, &look, 0.42, 0.36, r(0.04), dead);
+    pen.dot(at(0.68, 0.21), r(0.055), pen.ink);
+    for x in [-0.3, 0.25] {
+        pen.blob(&[(at(x, 0.1), r(0.1))], BRASS, 0.0);
+    }
 }
 
 /// `t` : temps propre à cet oiseau (s).
