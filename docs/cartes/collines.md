@@ -92,10 +92,10 @@ Les obstacles sont une caractéristique de la carte, plus une option du salon (L
 ## Sons
 Grille des sons : https://claude.ai/artifact/JUDz7MjNggFgGsRwCc78Yf. Louis ne veut pas de cacophonie.
 
-- 👍 Gardés (Louis, 2026-12-24) : vent, bruissement des feuilles, chants d'oiseaux, arc qui se tend, départ de la flèche, flèche qui siffle, flèche dans le sol, dans le bois, choc sur la pierre, muret qui s'écroule, plouf, archer touché, explosion, rebond, téléportation, tir en gerbe, trou noir, envol d'oiseaux, oiseau touché, lapin touché, flèche qui s'allume, crépitement, début de manche, victoire.
-- ❌ Enlevés (Louis) : petite pluie, grincement du moulin, abeilles, grillons, bonds de lapin, toit qui s'effondre, feu qui s'éteint, fin du temps de visée, musique de fond.
+- 👍 Gardés (Louis, 2026-12-24) : bruissement des feuilles, chants d'oiseaux, arc qui se tend, départ de la flèche, flèche qui siffle, flèche dans le sol, dans le bois, choc sur la pierre, muret qui s'écroule, plouf, archer touché, explosion, rebond, téléportation, tir en gerbe, trou noir, envol d'oiseaux, oiseau touché, lapin touché, flèche qui s'allume, crépitement, début de manche, victoire.
+- ❌ Enlevés (Louis) : vent (gardé d'abord, puis « assez insupportable » en jeu), petite pluie, grincement du moulin, abeilles, grillons, bonds de lapin, toit qui s'effondre, feu qui s'éteint, fin du temps de visée, musique de fond.
 
-Dans le jeu (`crates/client/src/sound.rs` décide quoi jouer, `web/sound.js` fabrique les sons) : les sons de tir, d'impact et de flèches spéciales jouent sur toutes les cartes ; le vent, les feuilles et les oiseaux seulement sur Collines. Un nombre limité de voix par son, six sons à la fois au plus sauf les forts, et un archer touché baisse le reste un instant (choix Claude, à valider).
+Dans le jeu (`crates/client/src/sound.rs` décide quoi jouer, `web/sound.js` fabrique les sons) : les sons de tir, d'impact et de flèches spéciales jouent sur toutes les cartes ; les feuilles et les oiseaux seulement sur Collines. Un nombre limité de voix par son, six sons à la fois au plus sauf les forts, et un archer touché baisse le reste un instant (choix Claude, à valider).
 
 ## Captures et références
 - 

@@ -180,7 +180,6 @@
     // nom : [niveau, silence avant le premier, intervalle min, max, fabrique]
     // Dans l'ordre des paramètres de sound_ambience.
     var LOOPS = [
-        ["vent", 1, 0, 3.7, 3.9, function (c, o, t) { swell(c, o, t, 4, "bandpass", 420, 0.9, 0.5, 4); }],
         ["feuilles", 1, 1, 6, 9, function (c, o, t) {
             swell(c, o, t, 2.6, "highpass", 3600, 0.4, 0.13, 5);
             for (var i = 0; i < 26; i++) N(c, o, t + R(0, 2.4), 0.04, "bandpass", R(3500, 7000), 5000, 2, 0.12);
@@ -301,13 +300,13 @@
 
     miniquad_add_plugin({
         name: "ballistic_sound",
-        version: 1,
+        version: 2,
         register_plugin: function (importObject) {
             importObject.env.sound_play = function (ptr, len, pan, tone) {
                 play(decoder.decode(new Uint8Array(wasm_memory.buffer, ptr, len)), pan, tone);
             };
-            importObject.env.sound_ambience = function (wind, leaves, birds, fire, hole) {
-                ambience([wind, leaves, birds, fire, hole]);
+            importObject.env.sound_ambience = function (leaves, birds, fire, hole) {
+                ambience([leaves, birds, fire, hole]);
             };
             importObject.env.sound_muted = function () { return muted ? 1 : 0; };
             importObject.env.sound_set_muted = function (on) {

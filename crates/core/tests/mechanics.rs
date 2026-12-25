@@ -177,6 +177,32 @@ fn explosion_blows_away_planted_arrows() {
 }
 
 #[test]
+fn an_explosive_arrow_explodes_only_once() {
+    // Deux explosives qui se plantent côte à côte, souvent dans un arbre.
+    let cfg = Config {
+        obstacles: 2,
+        ..Config::default()
+    };
+    for seed in 0..60 {
+        let mut w = World::duel(seed, &cfg);
+        let shots = [best_shot(&w, 0, 1, &cfg), best_shot(&w, 1, 0, &cfg)];
+        w.arrow_kind = Some(ArrowKind::Explosive);
+        let shots = shots.map(|s| {
+            Some(Shot {
+                power: s.power * 0.65,
+                ..s
+            })
+        });
+        let events = events_of(&mut w, &shots, &cfg);
+        for arrow in 0..2 {
+            let blast = |e: &&Event| matches!(e, Event::Explosion { arrow: a, .. } if *a == arrow);
+            let count = events.iter().filter(blast).count();
+            assert!(count <= 1, "graine {seed} : {count} explosions");
+        }
+    }
+}
+
+#[test]
 fn shotgun_fires_a_cone_of_arrows() {
     let cfg = Config {
         arsenal: vec![ArrowKind::Shotgun],
