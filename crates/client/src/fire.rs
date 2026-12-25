@@ -6,6 +6,7 @@ use crate::hills::{self, hash};
 use crate::house;
 use crate::render::breeze;
 use crate::style::{self, mix, rgb, Pen};
+use crate::trees;
 use ballistic_core::{ObstacleLook, Vec2 as V, World, TORCH_FLAME};
 use macroquad::prelude::*;
 
@@ -16,7 +17,7 @@ const SMOKE: Color = rgb(0xd3d0c6);
 pub const GRASS_TIME: f32 = 2.4;
 pub const LEAVES_TIME: f32 = 1.85;
 /// Durée des flammes le long des branches (s).
-const BRANCH_TIME: f32 = 4.5;
+pub const BRANCH_TIME: f32 = 4.5;
 
 /// Une flamme de pied `foot` et de hauteur `h`, penchée de `lean` ; `salt`
 /// décale son battement.
@@ -133,37 +134,8 @@ pub fn blazes(world: &World, effects: &Effects, px: f32) {
             house::blaze(world, n - 1, age, pen);
             continue;
         }
-        let k = age / BRANCH_TIME;
-        if !(0.0..2.0).contains(&k) {
-            continue;
-        }
-        let b = world.obstacles[n].aabb;
-        let (w, foot) = (
-            b.max.x - b.min.x,
-            vec2((b.min.x + b.max.x) / 2.0, b.min.y + 0.1),
-        );
-        let salt = n as i32 + (foot.x * 7.0) as i32;
-        let left = (2.0 - k).min(1.0);
-        smoke(world, pen, foot + vec2(0.0, 1.4), left * 1.5, salt);
-        smoke(world, pen, foot + vec2(0.5, 0.9), left, salt + 1);
-        // Sur les branches et entre elles, celles du fond d'abord.
-        for (j, (x, y, size)) in [
-            (-0.3, 1.0, 1.5),
-            (0.28, 0.9, 1.6),
-            (0.0, 1.0, 1.9),
-            (-0.16, 0.35, 1.3),
-            (0.17, 0.3, 1.2),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let at = foot + vec2(x * w, y);
-            let h = size * rise(k * 1.15 - j as f32 * 0.03);
-            flame(pen, at, h, lean, (salt + j as i32) as f32);
-        }
-        if k < 0.9 {
-            embers(world, pen, foot + vec2(0.0, 0.8), 1.2, salt);
-            embers(world, pen, foot + vec2(0.0, 0.4), 0.8, salt + 9);
+        if let Some(tree) = world.trees.iter().find(|t| t.trunk + 1 == n) {
+            trees::blaze(world, effects, tree, age, pen);
         }
     }
 }

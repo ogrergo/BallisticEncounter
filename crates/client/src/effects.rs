@@ -5,7 +5,9 @@
 use crate::fire;
 use crate::hills::{self, hash};
 use crate::render;
+use crate::sky::Sky;
 use crate::style::{mix, rgb, Pen, OUTLINE};
+use crate::trees;
 use crate::view::View;
 use ballistic_core::{Event, World};
 use macroquad::prelude::*;
@@ -46,12 +48,24 @@ pub struct Effects {
     /// `World::fire` (s) ; négatif si le feu n'y est pas encore.
     grass: Vec<f32>,
     trees: Vec<f32>,
+    /// Nuages, brume.
+    pub sky: Sky,
+    /// Coups reçus par les arbres : où, et depuis combien de temps (s).
+    shakes: Vec<(Vec2, f32)>,
 }
 
 impl Effects {
     /// Lance ce que montre un événement de la simulation.
     pub fn add(&mut self, event: &Event, world: &World) {
         match *event {
+            Event::HitObstacle { at, .. } | Event::Explosion { at, .. } => {
+                let at = vec2(at.x, at.y);
+                // Les flèches d'une gerbe comptent pour un seul coup.
+                let again = |s: &(Vec2, f32)| s.1 < 0.3 && s.0.distance(at) < 2.0;
+                if !self.shakes.iter().any(again) {
+                    self.shakes.push((at, 0.0));
+                }
+            }
             Event::Splash { at, .. } => self.splashes.push(Splash {
                 at: vec2(at.x, at.y),
                 age: 0.0,
@@ -72,7 +86,7 @@ impl Effects {
                     let center = vec2(lo.x + w / 2.0, hi.y + (j as f32 + 0.5) * row);
                     let n = rows as i32 + j;
                     for (x0, x1, color) in render::wall_row(lo.x, hi.x, n) {
-                        let salt = n * 2 + i32::from(x0 > lo.x);
+                        let salt = n * 7 + ((x0 - lo.x) * 10.0) as i32;
                         // Celles du bas reçoivent le choc, les autres tombent.
                         let kick = 1.0 / (1.0 + j as f32 * 0.6);
                         let side = away * (0.4 + 3.2 * kick * hash(salt, 71));
@@ -115,6 +129,11 @@ impl Effects {
             s.age += dt;
         }
         self.splashes.retain(|s| s.age < SPLASH_TIME);
+        for shake in &mut self.shakes {
+            shake.1 += dt;
+        }
+        // Le temps que les feuilles arrivent au sol et disparaissent.
+        self.shakes.retain(|s| s.1 < trees::SHAKE_TIME * 3.0);
         let dt = dt.min(0.05);
         for s in self.stones.iter_mut().filter(|s| !s.still) {
             s.vel.y -= GRAVITY * dt;
@@ -185,6 +204,11 @@ impl Effects {
     pub fn tree_burnt(&self, world: &World, k: usize) -> f32 {
         let age = self.wood_age(world, k);
         age.map_or(0.0, |a| (a / fire::LEAVES_TIME).clamp(0.0, 1.0))
+    }
+
+    /// Coups reçus par les arbres : où, et depuis combien de temps (s).
+    pub fn shakes(&self) -> &[(Vec2, f32)] {
+        &self.shakes
     }
 
     /// Hauteur des vagues en `x`.

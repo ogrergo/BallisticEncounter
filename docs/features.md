@@ -232,8 +232,8 @@ valent pour toutes les manches (le vent est ignoré sans gravité vers le bas,
 la roche et les obstacles sans sol).
 
 Les obstacles (option « Obstacles ») : 2 par carte, chacun un rocher,
-un mur de briques ou un arbre tiré au sort, posé entre les archers à plus de
-6 m d'eux et à 3 m l'un de l'autre. Pierre (rocher, mur) : la flèche rebondit
+un muret de pierre ou un arbre tiré au sort, posé entre les archers à plus de
+6 m d'eux (feuillage à 4 m) et à l'écart l'un de l'autre. Pierre (rocher, mur) : la flèche rebondit
 dessus ; bois (tronc, feuillage) : elle s'y plante.
 
 Toutes les cartes sont proposées dans le salon, en ligne comme dans le salon

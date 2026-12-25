@@ -7,7 +7,7 @@
 
 use ballistic_core::Character;
 use macroquad::prelude::*;
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::PI;
 
 /// Trait de contour.
 pub const OUTLINE: Color = rgb(0x4a4f45);
@@ -105,38 +105,61 @@ impl Pen {
     /// Des boules fondues en une seule forme : un contour autour de
     /// l'ensemble, et l'ombre le long de sa silhouette.
     pub fn blob(&self, balls: &[(Vec2, f32)], color: Color, depth: f32) {
+        self.blob_with(balls, color, shade(color), depth);
+    }
+
+    /// Comme `blob`, avec une ombre de couleur `dark`.
+    pub fn blob_with(&self, balls: &[(Vec2, f32)], color: Color, dark: Color, depth: f32) {
         for &(c, r) in balls {
             self.dot(c, r + self.line, self.ink);
         }
-        for &(c, r) in balls {
-            self.dot(c, r, color);
-        }
         if depth <= 0.0 {
+            for &(c, r) in balls {
+                self.dot(c, r, color);
+            }
             return;
         }
-        let dark = shade(color);
-        for (i, &(c, r)) in balls.iter().enumerate() {
-            const N: usize = 40;
-            let edge = |k: usize| {
-                let n = Vec2::from_angle(k as f32 / N as f32 * TAU);
-                let w = self.shade_at(n, depth.min(r));
-                (c + n * r, c + n * (r - w), w)
-            };
-            // Un bout de bord caché dans une autre boule n'a pas d'ombre.
-            let hidden = |p: Vec2| {
-                balls
-                    .iter()
-                    .enumerate()
-                    .any(|(j, &(d, q))| j != i && p.distance(d) < q * 0.995)
-            };
-            for k in 0..N {
-                let ((p0, q0, w0), (p1, q1, w1)) = (edge(k), edge(k + 1));
-                if (w0 > 0.0 || w1 > 0.0) && !hidden((p0 + p1) / 2.0) {
-                    draw_triangle(p0, p1, q1, dark);
-                    draw_triangle(p0, q1, q0, dark);
+        // La partie éclairée est la même forme, décalée vers le soleil : tout
+        // ce qui est à la fois dans une boule et dans une boule décalée.
+        let off = vec2(-0.6, -0.8 * self.down) * depth;
+        for &(c, r) in balls {
+            self.dot(c, r, dark);
+        }
+        for (i, &a) in balls.iter().enumerate() {
+            for (j, &(c, r)) in balls.iter().enumerate() {
+                // Seule une boule plus près du soleil en éclaire une autre
+                // au-delà de son propre bord.
+                if i == j || (a.0 - c).dot(off) > 0.0 {
+                    self.overlap(a, (c + off, r), color);
                 }
             }
         }
+    }
+
+    /// Ce que deux disques ont en commun.
+    fn overlap(&self, (a, ra): (Vec2, f32), (b, rb): (Vec2, f32), color: Color) {
+        let d = a.distance(b);
+        if d >= ra + rb {
+            return;
+        }
+        if d <= (ra - rb).abs() {
+            let (c, r) = if ra < rb { (a, ra) } else { (b, rb) };
+            self.dot(c, r, color);
+            return;
+        }
+        // Un arc de chaque cercle, entre leurs deux points communs.
+        let arc = |c: Vec2, r: f32, toward: Vec2, other: f32| {
+            let half = ((r * r + d * d - other * other) / (2.0 * r * d)).clamp(-1.0, 1.0);
+            let half = half.acos();
+            let middle = (toward - c).to_angle();
+            let n = (4.0 + 2.0 * half * (r / self.px).max(0.0).sqrt()).min(40.0) as usize;
+            (0..n).map(move |k| {
+                let turn = middle + half * (2.0 * k as f32 / n as f32 - 1.0);
+                c + Vec2::from_angle(turn) * r
+            })
+        };
+        let points: Vec<Vec2> = arc(a, ra, b, rb).chain(arc(b, rb, a, ra)).collect();
+        self.fill(&points, color);
     }
 
     /// Une forme fermée, convexe ou presque (visible en entier depuis son

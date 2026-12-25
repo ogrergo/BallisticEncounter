@@ -341,6 +341,11 @@ pub fn segment_aabb(p0: Vec2, p1: Vec2, b: &Aabb) -> Option<f32> {
 /// segment entre dans la boîte. Sur un coin, c'est la face réellement
 /// traversée, pas la plus proche du point (qui peut être l'autre).
 pub fn segment_aabb_hit(p0: Vec2, p1: Vec2, b: &Aabb) -> Option<(f32, Vec2)> {
+    // Tri rapide : la plupart des boîtes sont loin du trajet.
+    let beside = |p: f32, q: f32, lo: f32, hi: f32| (p < lo && q < lo) || (p > hi && q > hi);
+    if beside(p0.x, p1.x, b.min.x, b.max.x) || beside(p0.y, p1.y, b.min.y, b.max.y) {
+        return None;
+    }
     let d = p1 - p0;
     let mut t_min = 0.0_f32;
     let mut t_max = 1.0_f32;

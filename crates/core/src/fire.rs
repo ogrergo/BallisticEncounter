@@ -50,8 +50,8 @@ pub struct Fire {
     /// Touffes (voir [`World::tuft`]) et pas où chacune prend feu, parfois
     /// dans le futur : le feu avance.
     pub grass: Vec<(i32, u64)>,
-    /// Feuillages et toits (indice dans `World::obstacles` ; pour un toit,
-    /// celui du rang du bas) et pas où ils prennent feu.
+    /// Feuillages et toits (indice du rang du bas dans `World::obstacles`) et
+    /// pas où ils prennent feu.
     pub trees: Vec<(usize, u64)>,
     /// Les premières touffes de la liste, éteintes depuis un tour précédent.
     cold: usize,
@@ -175,12 +175,13 @@ impl World {
         }
         for n in 0..self.fire.trees.len() {
             let (k, since) = self.fire.trees[n];
-            let end = burn_time(self.obstacles[k].look).map(|t| since + t);
+            let look = self.obstacles[k].look;
+            let end = burn_time(look).map(|t| since + t);
             if end.is_some_and(|end| self.tick >= end) {
                 self.bare(k);
-                // Tous les rangs du toit ensemble.
+                // Tous les rangs du toit ou du feuillage ensemble.
                 let mut next = k + 1;
-                while (self.obstacles.get(next)).is_some_and(|o| o.look == ObstacleLook::Thatch) {
+                while (self.obstacles.get(next)).is_some_and(|o| o.look == look) {
                     self.bare(next);
                     next += 1;
                 }
@@ -270,22 +271,22 @@ impl World {
     /// `since`.
     fn burn_wood(&mut self, k: usize, since: u64) {
         let look = |k: usize| self.obstacles.get(k).map(|o| o.look);
-        // Un tronc est toujours suivi de son feuillage, et les murs de la
-        // maison, des rangs de son toit.
+        // Un tronc est toujours suivi des rangs de son feuillage, et les murs
+        // de la maison, de ceux de son toit. Le feu est noté sur celui du bas.
         let mut top = match look(k) {
             Some(ObstacleLook::Trunk | ObstacleLook::House) => k + 1,
             _ => k,
         };
-        while top > 0 && look(top) == Some(ObstacleLook::Thatch) && look(top - 1) == look(top) {
+        let burns = look(top).is_some_and(|l| burn_time(l).is_some());
+        while burns && top > 0 && look(top - 1) == look(top) {
             top -= 1;
         }
-        let burns = look(top).is_some_and(|l| burn_time(l).is_some());
         if !burns || self.fire.trees.iter().any(|&(j, _)| j == top) {
             return;
         }
         self.fire.trees.push((top, since));
         let reach = self.reach(top.saturating_sub(1));
-        let x = self.obstacles[top].aabb.center().x;
+        let x = self.obstacles[top.saturating_sub(1)].aabb.center().x;
         let near = libm::floorf(x / TUFT_STEP) as i32;
         for i in near - 3..=near + 3 {
             if self.tuft(i).is_some_and(|t| (t - x).abs() < reach) {
