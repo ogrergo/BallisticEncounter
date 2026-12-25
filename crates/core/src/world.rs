@@ -6,7 +6,7 @@ use crate::geom::{
 };
 use crate::pond::{SPLASH_KEEP, WATER_DRAG};
 use crate::{
-    Aabb, Animal, AnimalState, Config, MapKind, Obb, Pond, Rng, Terrain, Vec2, CUBE_HEIGHT,
+    Aabb, Animal, AnimalState, Config, MapKind, Obb, Pond, Rng, Terrain, Tree, Vec2, CUBE_HEIGHT,
     CUBE_WALL,
 };
 
@@ -644,6 +644,8 @@ pub struct World {
     /// Zones de roche (abscisses de début et de fin) : les flèches y rebondissent.
     pub rock_zones: Vec<(f32, f32)>,
     pub obstacles: Vec<Obstacle>,
+    /// Les arbres : chacun a son tronc et son feuillage dans `obstacles`.
+    pub trees: Vec<Tree>,
     /// La mare (carte Collines).
     pub pond: Option<Pond>,
     /// Torches, herbe et arbres qui brûlent.
@@ -878,6 +880,7 @@ impl World {
             wind_max: 0.0,
             rock_zones: Vec::new(),
             obstacles: Vec::new(),
+            trees: Vec::new(),
             pond: None,
             fire: Fire::default(),
             balloons: Vec::new(),
@@ -980,53 +983,68 @@ impl World {
     }
 
     fn place_obstacles(&mut self, rng: &mut Rng, count: u32) {
-        let (lo, hi) = self.middle(7.0);
+        /// Écart gardé avec un archer, un autre obstacle et la mare (m).
+        const ARCHER_GAP: f32 = 6.0;
+        const GAP: f32 = 1.5;
+        const POND_GAP: f32 = 2.5;
         for _ in 0..count {
-            // Quelques essais pour ne pas coller un archer ni un autre obstacle.
-            let mut x = rng.range(lo, hi);
-            for _ in 0..20 {
-                let near_archer = self.archers.iter().any(|a| (a.pos.x - x).abs() < 6.0);
-                let near_obstacle = self
-                    .obstacles
-                    .iter()
-                    .filter(|o| o.look != ObstacleLook::CubeWall)
-                    .any(|o| x > o.aabb.min.x - 3.0 && x < o.aabb.max.x + 3.0);
-                let near_pond = self.pond.is_some_and(|p| p.near(x, 2.5));
-                if !near_archer && !near_obstacle && !near_pond {
-                    break;
-                }
-                x = rng.range(lo, hi);
-            }
-            if self.pond.is_some_and(|p| p.near(x, 2.0)) {
-                continue;
-            }
             let look = match rng.next_u64() % 3 {
                 0 => ObstacleLook::Rock,
                 1 => ObstacleLook::Wall,
                 _ => ObstacleLook::Trunk,
             };
+            let tree = Self::draw_tree(rng);
             let (half, height) = match look {
                 ObstacleLook::Rock => (rng.range(1.0, 1.75), rng.range(1.0, 2.0)),
-                ObstacleLook::Wall => (rng.range(0.3, 0.45), rng.range(3.0, 5.5)),
-                _ => (0.25, rng.range(2.5, 3.5)),
+                ObstacleLook::Wall => (rng.range(0.75, 1.15), rng.range(2.2, 3.6)),
+                _ => {
+                    // Autour du pied : le feuillage peut pencher d'un côté.
+                    let reach = |(c, r): &(Vec2, f32)| c.x.abs() + r;
+                    (tree.crown().iter().map(reach).fold(0.0, f32::max), 0.0)
+                }
             };
+            // La place où il gêne le moins : `room` est négatif s'il y colle
+            // un archer, un autre obstacle ou la mare. Le feuillage d'un arbre
+            // peut passer au-dessus de l'eau.
+            let foot = if look == ObstacleLook::Trunk {
+                0.0
+            } else {
+                half
+            };
+            let from_archer = ARCHER_GAP.max(half + 4.0);
+            let room = |x: f32| {
+                let archers = (self.archers.iter()).map(|a| (a.pos.x - x).abs() - from_archer);
+                let others = (self.obstacles.iter())
+                    .filter(|o| o.look != ObstacleLook::CubeWall)
+                    .map(|o| (o.aabb.min.x - x).max(x - o.aabb.max.x) - half - GAP);
+                let pond =
+                    (self.pond.iter()).map(|p| (p.min_x - x).max(x - p.max_x) - foot - POND_GAP);
+                archers.chain(others).chain(pond).fold(0.0, f32::min)
+            };
+            let (lo, hi) = self.middle(from_archer);
+            let mut x = rng.range(lo, hi);
+            for _ in 0..30 {
+                if room(x) >= 0.0 {
+                    break;
+                }
+                let other = rng.range(lo, hi);
+                if room(other) > room(x) {
+                    x = other;
+                }
+            }
+            if self.pond.is_some_and(|p| p.near(x, foot + 0.5)) {
+                continue;
+            }
+            if look == ObstacleLook::Trunk {
+                self.plant(tree, x);
+                continue;
+            }
             let base = self.lowest_ground(x - half, x + half) - 0.3;
             let aabb = Aabb {
                 min: Vec2::new(x - half, base),
                 max: Vec2::new(x + half, base + 0.3 + height),
             };
             self.obstacles.push(Obstacle { aabb, look });
-            if look == ObstacleLook::Trunk {
-                let half = rng.range(1.5, 1.8);
-                let top = aabb.max.y - 0.2;
-                self.obstacles.push(Obstacle {
-                    aabb: Aabb {
-                        min: Vec2::new(x - half, top),
-                        max: Vec2::new(x + half, top + rng.range(2.2, 2.8)),
-                    },
-                    look: ObstacleLook::Foliage,
-                });
-            }
         }
     }
 
@@ -1207,6 +1225,8 @@ impl World {
                         .obstacles
                         .iter()
                         .filter(|o| o.look != ObstacleLook::CubeWall && o.is_solid())
+                        // On tient debout sous un arbre.
+                        .filter(|o| o.aabb.min.y < self.terrain.height_at(x) + cfg.archer_height + 0.3)
                         .all(|o| x <= o.aabb.min.x - half - 0.1 || x >= o.aabb.max.x + half + 0.1)
                     && !self.pond.is_some_and(|p| p.near(x, half))
                     && self.archers.iter().enumerate().all(|(j, a)| {

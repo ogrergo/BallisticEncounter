@@ -52,7 +52,8 @@ Statuts du design d'une carte : 💡 En réflexion → ✏️ Design validé →
 - Modèle à suivre : la maquette de Collines,
   https://claude.ai/artifact/CxrrWakSsj2pocyGHdHELQ
 - Dans le code : `crates/client/src/style.rs` (contour, ombre, archer). Le
-  décor de Collines est dans `crates/client/src/hills.rs`.
+  décor de Collines est dans `crates/client/src/hills.rs`, les nuages et la
+  brume dans `crates/client/src/sky.rs`.
 - Les six autres cartes, en maquette jouable à valider : https://claude.ai/artifact/359uvtotjkms5JCtjDrUBS
 - Les six styles comparés : https://claude.ai/artifact/93fkJuh3wF4yCnydzVzxvD
 
@@ -70,16 +71,18 @@ Ce qu'on devra construire une fois pour toutes les cartes.
 - Rappel rendu : pas de couleurs semi-transparentes sur le canevas (on voit le
   blanc de la page à travers). Mélanger les couleurs à la main.
 
-### Les arbres : une seule règle pour toutes les cartes [jeu]
-Demande de Louis (2026-12-25) : un arbre se comporte de la même façon partout.
-Règle proposée par Claude, déjà celle de Collines :
-- Un arbre avec un contour est solide et toujours opaque : le tronc et le
-  feuillage arrêtent les flèches, qui s'y plantent.
-- Il brûle (flèche en feu, explosion). Il reste un tronc noir, et les flèches
-  passent là où était le feuillage.
-- Un arbre du fond est pâle, sans contour, et on ne peut jamais le toucher.
-- D'une carte à l'autre, seules la forme et les couleurs changent (arbre rond,
-  sapin, cerisier). Le cactus suit la même règle, mais il ne brûle pas.
+### Arbres [jeu]
+La même logique sur toutes les cartes (demande de Louis, 2026-12-24) :
+- Un arbre avec un contour est opaque et solide : les flèches se plantent dans
+  le tronc et dans le feuillage.
+- Il brûle ; il reste ensuite un tronc noir et des branches nues, et les
+  flèches passent là où était le feuillage.
+- Un arbre du fond est pâle, sans contour, et on ne peut pas le toucher.
+- Seules la forme et les couleurs changent d'une carte à l'autre (arbre rond,
+  sapin, cerisier). Le cactus est solide aussi, mais il ne brûle pas.
+- Dans le code : `crates/core/src/trees.rs` (squelette, collision) et
+  `crates/client/src/trees.rs` (dessin). Une nouvelle espèce s'ajoute dans
+  `TreeKind`.
 
 ### Décor du terrain qui réagit aux flèches [cosmétique]
 - Petits éléments posés sur le sol (touffes d'herbe, cailloux, neige, etc.)

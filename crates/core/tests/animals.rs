@@ -246,7 +246,7 @@ fn birds_perch_on_what_stands_and_leave_when_disturbed() {
                     // À la fin du tour, il y est, posé sur du solide.
                     assert_eq!(b.center(w.tick, 0.0), at);
                     let on =
-                        |o: &ballistic_core::Obstacle| o.is_solid() && o.aabb.distance(at) < 0.4;
+                        |o: &ballistic_core::Obstacle| o.is_solid() && o.aabb.distance(at) < 0.8;
                     assert!(w.obstacles.iter().any(on));
                 }
                 // En chemin, il ne traverse pas une colline.

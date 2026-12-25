@@ -22,6 +22,7 @@ mod pond;
 mod rng;
 mod rules;
 mod terrain;
+mod trees;
 mod world;
 
 pub use ai::{best_shot, Ai};
@@ -39,6 +40,7 @@ pub use pond::Pond;
 pub use rng::Rng;
 pub use rules::{Mechanic, Rules};
 pub use terrain::Terrain;
+pub use trees::{Branch, Tree, TreeKind};
 pub use world::{
     crescendo_spread, min_archer_gap, Archer, Arrow, ArrowKind, ArrowState, Balloon, BowPose,
     Event, Material, Obstacle, ObstacleLook, Shot, Side, Target, TurnResult, Volley, World,

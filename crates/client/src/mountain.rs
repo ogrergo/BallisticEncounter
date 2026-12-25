@@ -5,8 +5,10 @@
 //!
 //! Tout est cosmétique : rien ici ne touche à la partie.
 
-use crate::hills::{hash, layer};
+use crate::effects::Effects;
+use crate::hills::hash;
 use crate::render::breeze;
+use crate::sky::{layer, middle, HORIZON};
 use crate::style::{mix, rgb, Pen};
 use crate::view::View;
 use ballistic_core::{ArrowKind, ArrowState, Event, MapKind, World};
@@ -24,8 +26,6 @@ const SKY: [Color; 3] = [rgb(0xa9c3dc), rgb(0xd9dfec), rgb(0xfbe3da)];
 const SUN: Color = rgb(0xfff3e2);
 /// Contour adouci de ce qui est loin.
 const FAR_INK: Color = rgb(0x93a3bd);
-/// Hauteur moyenne du sol (voir `Config::ground_base`).
-const HORIZON: f32 = 10.0;
 /// Un sommet dépasse d'au moins ça la hauteur moyenne du sol, et c'est le
 /// plus haut point à cette distance (m).
 const PEAK: f32 = 6.0;
@@ -40,10 +40,6 @@ const MAX_FLAKES: usize = 160;
 /// La carte a-t-elle ce décor ?
 pub fn is_here(world: &World) -> bool {
     world.map == MapKind::Mountain
-}
-
-fn middle(world: &World) -> f32 {
-    (world.terrain.min_x() + world.terrain.max_x()) / 2.0
 }
 
 /// Les sommets, de gauche à droite. Ils ne dépendent que du terrain : un
@@ -80,7 +76,7 @@ fn strip(x0: f32, x1: f32, step: f32, edges: impl Fn(f32) -> (f32, f32), color: 
 
 /// Le fond, derrière tout le reste. À dessiner avant le monde ; laisse la
 /// caméra par défaut.
-pub fn background(world: &World, view: View) {
+pub fn background(world: &World, effects: &Effects, view: View) {
     if !is_here(world) {
         return;
     }
@@ -104,6 +100,9 @@ pub fn background(world: &World, view: View) {
     let v = layer(world, view, 0.15);
     set_camera(&v.camera());
     Pen::world(v.px()).dot(vec2(mid + 27.0, HORIZON + 27.0), 4.0, SUN);
+
+    let cloud = rgb(0xfdfdff);
+    (effects.sky).clouds(world, view, cloud, rgb(0xdde6f1), FAR_INK);
 
     range(
         world,

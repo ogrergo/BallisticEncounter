@@ -6,8 +6,9 @@ use crate::effects::Effects;
 use crate::hills::{self, hash};
 use crate::render::breeze;
 use crate::style::{mix, rgb, Pen};
+use crate::trees;
 use crate::view::View;
-use ballistic_core::{ObstacleLook, World, TUFT_STEP};
+use ballistic_core::{World, TUFT_STEP};
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
 
@@ -67,19 +68,9 @@ pub fn draw(world: &World, effects: &Effects, view: View) {
         }
     }
 
-    let tree = |o: &ballistic_core::Obstacle| o.look == ObstacleLook::Foliage;
-    let Some(k) = world.obstacles.iter().position(tree) else {
+    let Some(hive) = trees::hive(world, effects) else {
         return;
     };
-    let burnt = effects.tree_burnt(world, k);
-    if burnt > 0.05 {
-        return;
-    }
-    let leaves = world.obstacles[k].aabb;
-    let hive = vec2(
-        leaves.min.x + 0.24 * (leaves.max.x - leaves.min.x),
-        leaves.min.y - 0.1,
-    );
     draw_hive(world, pen, hive);
     // Elles butinent la fleur la plus proche.
     let near = |f: &&Flower| (f.0.distance(hive) * 100.0) as i32;

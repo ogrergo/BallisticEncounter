@@ -102,6 +102,8 @@ fn ponds_are_dug_only_on_the_hills_away_from_everything() {
             assert!(w
                 .obstacles
                 .iter()
+                // Le feuillage d'un arbre peut passer au-dessus de l'eau.
+                .filter(|o| o.look != ObstacleLook::Foliage)
                 .all(|o| !p.near(o.aabb.min.x, 0.0) && !p.near(o.aabb.max.x, 0.0)));
             assert!(w
                 .animals

@@ -384,7 +384,9 @@ pub fn fade(c: Color, alpha: f32) -> Color {
     Color::new(c.r, c.g, c.b, alpha.clamp(0.0, 1.0))
 }
 
-fn material(source: BlendValue, additive: bool) -> Material {
+/// Un « material » qui mélange les couleurs sans toucher à l'opacité du
+/// canevas ; `additive` = ajoute la lumière au lieu de recouvrir.
+pub fn material(source: BlendValue, additive: bool) -> Material {
     let onto = if additive {
         BlendFactor::One
     } else {

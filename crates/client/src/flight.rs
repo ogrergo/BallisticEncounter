@@ -4,6 +4,7 @@
 use crate::animals::Shown;
 use crate::effects::Effects;
 use crate::sound;
+use crate::view::View;
 use ballistic_core::{
     Animal, AnimalKind, Arrow, ArrowState, Config, Event, Shot, Vec2 as V, World, RABBIT_BODY,
 };
@@ -143,6 +144,11 @@ impl Flight {
         for age in self.planted.iter_mut().chain(&mut self.resting_for) {
             *age += frame_dt;
         }
+    }
+
+    /// Pousse les nuages et la brume ; `view` = ce que montre l'écran.
+    pub fn stir(&mut self, frame_dt: f32, view: View) {
+        self.effects.sky.update(frame_dt, &self.world, view);
     }
 
     /// Tire (avec la rafale éventuelle) et commence la trace de la flèche.

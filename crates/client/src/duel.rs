@@ -378,6 +378,7 @@ impl Duel {
 
     pub fn update(&mut self, frame_dt: f32) -> Outcome {
         self.flight.animate(frame_dt);
+        self.flight.stir(frame_dt, self.view);
         // Échap (ou le bouton « Menu » au doigt) ; Échap pendant un glisser
         // annule seulement la visée.
         let back = is_key_pressed(KeyCode::Escape) || (self.shows_back() && mobile::back_pressed());
@@ -944,8 +945,8 @@ impl Duel {
             return self.draw_victory(age);
         }
         let world = &self.flight.world;
-        hills::background(world, self.view);
-        mountain::background(world, self.view);
+        hills::background(world, &self.flight.effects, self.view);
+        mountain::background(world, &self.flight.effects, self.view);
         set_camera(&self.view.camera());
         let px = self.view.px();
         render::ground(world, &self.flight.effects, self.view);
@@ -966,6 +967,7 @@ impl Duel {
         animals::draw(world, &self.flight.displayed_animals(), px);
         render::arrows_in_animals(&arrows, &self.cfg, px);
         fire::arrows(world, &self.flight.arrow_flames(&arrows), px);
+        hills::foreground(world, &self.flight.effects, self.view);
         render::wrap_frame(world, px);
         for &(at, color, age) in &self.impacts {
             render::impact(at, color, age / IMPACT_GROW, px);

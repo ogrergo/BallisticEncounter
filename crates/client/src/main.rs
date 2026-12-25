@@ -23,9 +23,11 @@ mod preview;
 mod render;
 mod scene;
 mod setup;
+mod sky;
 mod sound;
 mod style;
 mod training;
+mod trees;
 mod victory;
 mod view;
 
