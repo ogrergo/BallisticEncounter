@@ -208,44 +208,48 @@ fn cheer(
     };
     let pen = Pen::screen((size * 0.016).max(1.2));
     let (width, skin) = (me.limb_width() * 0.9, me.arm());
-    let shoulder = me.shoulder();
-    let arm = size * 0.42;
-    let reach = |angle: f32| shoulder + Vec2::from_angle(angle) * arm;
+    // Une épaule de chaque côté du col : `s` = 1 devant, -1 derrière.
+    let shoulder = |s: f32| me.at(0.6, 0.085 * s);
+    let arm = size * 0.38;
+    let raised = |s: f32, angle: f32| {
+        let up = Vec2::from_angle(-PI / 2.0 + s * facing * angle);
+        [shoulder(s), shoulder(s) + up * arm]
+    };
     if mood != Mood::Crowd {
         me.scarf(pen, -facing * 0.6, t + phase);
     }
-    // Bras levés : derrière la tête, qui est large.
-    if mood == Mood::Crowd {
-        for s in [-1.0, 1.0] {
-            let a = -PI / 2.0 + s * (0.85 + 0.25 * (t * 8.0 + phase + s).sin());
-            pen.limb(&[shoulder, reach(a)], width, skin);
+    // Les mains se rejoignent devant la poitrine au rythme des sauts.
+    let open = (0.10 + 0.16 * (t * 14.0 + phase).sin().abs()) * arm;
+    let clap = |from: Vec2, side: f32| {
+        let hand = me.at(0.62, 0.3) + vec2(0.0, side * open);
+        let elbow = from.lerp(hand, 0.45) + vec2(0.0, 0.07 * size);
+        [from, elbow, hand]
+    };
+    // Les bras levés et le bras du fond passent derrière la tunique : ils
+    // sortent de ses côtés.
+    match mood {
+        Mood::Champion => {
+            // Un bras brandit l'arc bien haut, l'autre fait un V.
+            let [from, grip] = raised(1.0, 0.95 + 0.2 * (t * 3.0).sin());
+            // Arc debout, tourné vers l'avant, tenu au bout du bras.
+            style::bow(pen, grip, vec2(facing, 0.0), size, 0.0, None, style::WOOD);
+            pen.limb(&[from, grip], width, skin);
+            pen.limb(&raised(-1.0, 0.95), width, skin);
+        }
+        Mood::Clap => pen.limb(&clap(shoulder(1.0), -1.0), width, skin),
+        Mood::Crowd => {
+            for s in [-1.0, 1.0] {
+                let angle = 0.85 + 0.25 * (t * 8.0 + phase + s).sin();
+                pen.limb(&raised(s, angle), width, skin);
+            }
         }
     }
     // Jambes : écartées en l'air, serrées à l'atterrissage.
     me.legs(pen, 0.09 + 0.07 * beat.abs());
     me.tunic(pen);
     me.head(pen);
-    match mood {
-        Mood::Champion => {
-            // Un bras brandit l'arc bien haut, l'autre fait un V.
-            let wave = 0.2 * (t * 3.0).sin();
-            let grip = reach(-PI / 2.0 + facing * (0.95 + wave));
-            pen.limb(&[shoulder, grip], width, skin);
-            // Arc debout, tourné vers l'avant, tenu au bout du bras.
-            style::bow(pen, grip, vec2(facing, 0.0), size, 0.0, None, style::WOOD);
-            let hand = reach(-PI / 2.0 - facing * 0.95);
-            pen.limb(&[shoulder, hand], width, skin);
-        }
-        Mood::Clap => {
-            // Les mains se rejoignent devant la poitrine au rythme des sauts.
-            let open = 0.10 + 0.16 * (t * 14.0 + phase).sin().abs();
-            let center = shoulder + vec2(facing * arm * 0.6, -arm * 0.1);
-            for s in [-1.0, 1.0] {
-                let hand = center + vec2(0.0, s * open * arm);
-                pen.limb(&[shoulder, hand], width, skin);
-            }
-        }
-        Mood::Crowd => {}
+    if mood == Mood::Clap {
+        pen.limb(&clap(shoulder(-0.4), 1.0), width, skin);
     }
 }
 
