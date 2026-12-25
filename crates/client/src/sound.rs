@@ -6,7 +6,9 @@ use crate::effects::Effects;
 use crate::fire;
 use crate::hills;
 use crate::render::breeze;
-use ballistic_core::{AnimalKind, Archer, ArrowKind, ArrowState, Event, ObstacleLook, World};
+use ballistic_core::{
+    AnimalKind, Archer, Arrow, ArrowKind, ArrowState, Event, ObstacleLook, World,
+};
 
 /// Un son bref. Son nom est celui de la table de `web/sound.js`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,6 +17,8 @@ pub enum Sound {
     Draw,
     Shot,
     Shotgun,
+    /// Une flèche qui frôle un archer.
+    Whistle,
     Ground,
     Wood,
     Stone,
@@ -39,6 +43,7 @@ impl Sound {
             Sound::Draw => "corde",
             Sound::Shot => "tir",
             Sound::Shotgun => "shotgun",
+            Sound::Whistle => "siffle",
             Sound::Ground => "sol",
             Sound::Wood => "bois",
             Sound::Stone => "pierre",
@@ -58,13 +63,15 @@ impl Sound {
     }
 }
 
+/// On entend siffler une flèche qui passe à moins de ça d'un archer (m).
+const WHISTLE: f32 = 5.0;
+
 /// Force des sons qui durent, de 0 (silence) à 1.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Ambience {
     pub wind: f32,
     pub leaves: f32,
     pub birds: f32,
-    pub rain: f32,
     pub fire: f32,
     pub black_hole: f32,
 }
@@ -148,6 +155,26 @@ fn heard(event: &Event, world: &World) -> Option<(Sound, f32, f32)> {
     Some((sound, at.x, 0.0))
 }
 
+/// Fait siffler les flèches qui arrivent près d'un archer. `before` : les
+/// flèches au pas précédent.
+pub fn whistles(before: &[Arrow], world: &World) {
+    for (was, now) in before.iter().zip(&world.arrows) {
+        if grazes(was, now, world) {
+            play_at(Sound::Whistle, now.pos.x, 0.0, world);
+        }
+    }
+}
+
+/// Une flèche arrive-t-elle, pendant ce pas, tout près d'un archer autre que
+/// son tireur ?
+fn grazes(was: &Arrow, now: &Arrow, world: &World) -> bool {
+    let near = |(i, archer): (usize, &Archer)| {
+        let far = |a: &Arrow| (a.pos - archer.pos).length();
+        i != now.owner && archer.is_alive() && far(was) >= WHISTLE && far(now) < WHISTLE
+    };
+    now.state == ArrowState::Flying && world.archers.iter().enumerate().any(near)
+}
+
 /// Un oiseau posé vient-il de s'envoler, entre deux pas ?
 pub fn take_offs(before: &[ballistic_core::Animal], world: &World) {
     for (was, now) in before.iter().zip(&world.animals) {
@@ -178,7 +205,7 @@ pub fn surroundings(world: &World, effects: &Effects, calm: f32) -> Ambience {
         fire: if fires > 0 { burning(fires) } else { 0.0 },
         ..Ambience::default()
     };
-    let pulls = |w: &ballistic_core::Arrow| w.well && w.state != ArrowState::Gone;
+    let pulls = |w: &Arrow| w.well && w.state != ArrowState::Gone;
     if world.arrows.iter().any(pulls) {
         a.black_hole = 1.0;
     }
@@ -190,14 +217,10 @@ pub fn surroundings(world: &World, effects: &Effects, calm: f32) -> Ambience {
     if world.obstacles.iter().any(tree) {
         a.leaves = a.wind;
     }
-    if hills::is_rainy(world) {
-        a.rain = 1.0;
-    } else {
-        let bird = |a: &ballistic_core::Animal| a.kind == AnimalKind::Bird && a.is_alive();
-        // Ils se taisent un moment après un tir.
-        if calm > 3.0 && world.animals.iter().any(bird) {
-            a.birds = 1.0;
-        }
+    // Les oiseaux se taisent un moment après un tir, et sous la pluie.
+    let bird = |a: &ballistic_core::Animal| a.kind == AnimalKind::Bird && a.is_alive();
+    if calm > 3.0 && !hills::is_rainy(world) && world.animals.iter().any(bird) {
+        a.birds = 1.0;
     }
     a
 }
@@ -209,7 +232,7 @@ mod imp {
     #[link(wasm_import_module = "env")]
     extern "C" {
         fn sound_play(name: *const u8, len: u32, pan: f32, tone: f32);
-        fn sound_ambience(wind: f32, leaves: f32, birds: f32, rain: f32, fire: f32, hole: f32);
+        fn sound_ambience(wind: f32, leaves: f32, birds: f32, fire: f32, hole: f32);
         fn sound_muted() -> u32;
         fn sound_set_muted(on: u32);
     }
@@ -219,7 +242,7 @@ mod imp {
     }
 
     pub fn ambience(a: Ambience) {
-        unsafe { sound_ambience(a.wind, a.leaves, a.birds, a.rain, a.fire, a.black_hole) }
+        unsafe { sound_ambience(a.wind, a.leaves, a.birds, a.fire, a.black_hole) }
     }
 
     pub fn muted() -> bool {
@@ -247,4 +270,38 @@ mod imp {
         false
     }
     pub fn set_muted(_on: bool) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ballistic_core::{best_shot, Config, Shot};
+
+    /// Combien de fois siffle la flèche de `shot`, tirée par le joueur 0 ?
+    fn whistles_of(shot: Shot, world: &World, cfg: &Config) -> usize {
+        let mut w = world.clone();
+        w.fire(0, shot, cfg);
+        let mut count = 0;
+        while !w.is_idle() {
+            let before = w.arrows.clone();
+            w.step(cfg);
+            count += usize::from(grazes(&before[0], &w.arrows[0], &w));
+        }
+        count
+    }
+
+    #[test]
+    fn an_arrow_whistles_once_near_the_other_archer_only() {
+        let cfg = Config::default();
+        for seed in 0..5 {
+            let world = World::duel(seed, &cfg);
+            let good = best_shot(&world, 0, 1, &cfg);
+            assert_eq!(whistles_of(good, &world, &cfg), 1, "graine {seed}");
+            let short = Shot {
+                power: good.power * 0.4,
+                ..good
+            };
+            assert_eq!(whistles_of(short, &world, &cfg), 0, "graine {seed}");
+        }
+    }
 }

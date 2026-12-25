@@ -198,6 +198,7 @@ impl Flight {
                 self.effects.add(event, &self.world);
                 sound::event(event, &self.world);
             }
+            sound::whistles(&self.prev, &self.world);
             sound::take_offs(&self.prev_animals, &self.world);
             sound::shot(&self.world, known);
             self.planted.resize(self.world.arrows.len(), f32::INFINITY);

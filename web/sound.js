@@ -87,6 +87,9 @@
                 N(c, o, t + 0.02 + i * 0.03, 0.34, "bandpass", 2900 - i * 250, 700, 1.4, 0.3, 0.02);
             }
         }],
+        siffle: [2, 1, 0.5, function (c, o, t) {
+            N(c, o, t, 0.5, "bandpass", 3400, 900, 5, 0.9, 0.22);
+        }],
         sol: [2, 2, 0.45, function (c, o, t) {
             O(c, o, t, 0.12, "sine", 170, 60, 0.8);
             N(c, o, t, 0.07, "lowpass", 1400, 300, 0.7, 0.6);
@@ -189,10 +192,6 @@
                 q += R(0.13, 0.2);
             });
             for (var i = 0; i < 3; i++) O(c, o, t + 1.3 + i * 0.12, 0.08, "sine", 2500, 2200, 0.08, 0.02);
-        }],
-        ["pluie", 1, 0, 3.1, 3.3, function (c, o, t) {
-            swell(c, o, t, 3.4, "highpass", 2400, 0.3, 0.12, 4);
-            for (var i = 0; i < 60; i++) O(c, o, t + R(0, 3.2), 0.03, "sine", R(1800, 4200), 1400, 0.035);
         }],
         ["feu", 1, 0, 2.8, 2.9, function (c, o, t) {
             swell(c, o, t, 3, "lowpass", 420, 0.5, 0.35, 3);
@@ -307,8 +306,8 @@
             importObject.env.sound_play = function (ptr, len, pan, tone) {
                 play(decoder.decode(new Uint8Array(wasm_memory.buffer, ptr, len)), pan, tone);
             };
-            importObject.env.sound_ambience = function (wind, leaves, birds, rain, fire, hole) {
-                ambience([wind, leaves, birds, rain, fire, hole]);
+            importObject.env.sound_ambience = function (wind, leaves, birds, fire, hole) {
+                ambience([wind, leaves, birds, fire, hole]);
             };
             importObject.env.sound_muted = function () { return muted ? 1 : 0; };
             importObject.env.sound_set_muted = function (on) {
