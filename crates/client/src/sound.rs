@@ -141,8 +141,9 @@ fn heard(event: &Event, world: &World) -> Option<(Sound, f32, f32)> {
         }
         Event::HitAnimal { animal, at, .. } => match world.animals[animal].kind {
             AnimalKind::Bird => (Sound::BirdHit, at),
-            AnimalKind::Rabbit => (Sound::RabbitHit, at),
+            AnimalKind::Rabbit | AnimalKind::Marmot => (Sound::RabbitHit, at),
         },
+        Event::Slide { at, .. } => (Sound::Stone, at),
         Event::Explosion { at, .. } => (Sound::Explosion, at),
         Event::Lit { at, .. } => (Sound::Ignite, at),
         Event::Splash { at, .. } => (Sound::Splash, at),

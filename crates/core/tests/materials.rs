@@ -179,6 +179,7 @@ fn flat_falling_arrow_hits_rock_edge_with_its_shaft() {
         in_archer: None,
         in_animal: None,
         wet: false,
+        sliding: false,
         lit: false,
         kind: ballistic_core::ArrowKind::Normal,
         bounces: 0,

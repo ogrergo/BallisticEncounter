@@ -122,7 +122,7 @@ impl Flight {
             let was = self.drift[i];
             let mut step = was * (1.0 - keep);
             let fastest = match a.kind {
-                AnimalKind::Rabbit => RUN,
+                AnimalKind::Rabbit | AnimalKind::Marmot => RUN,
                 AnimalKind::Bird => FLY,
             } * frame_dt;
             if idle && a.is_alive() && step.length() > fastest {
@@ -326,7 +326,7 @@ impl Flight {
                 }
                 let steps = self.resting * TICK_RATE;
                 let mut now = shown(i, a, tick + steps as u64, steps.fract());
-                if a.is_hidden() && self.hidden[i] == 0.0 {
+                if a.kind == AnimalKind::Rabbit && a.is_hidden() && self.hidden[i] == 0.0 {
                     // Il court jusqu'à son terrier, en suivant le sol.
                     let floor = self.world.terrain.height_at(now.at.x) + RABBIT_BODY;
                     let leap = (now.at.x / LEAP * PI).sin().abs();

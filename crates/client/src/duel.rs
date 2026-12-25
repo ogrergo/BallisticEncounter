@@ -1560,6 +1560,9 @@ impl Duel {
             let text = match prey {
                 AnimalKind::Rabbit => tr("Ta fleche a touche un lapin", "Your arrow hit a rabbit"),
                 AnimalKind::Bird => tr("Ta fleche a touche un oiseau", "Your arrow hit a bird"),
+                AnimalKind::Marmot => {
+                    tr("Ta fleche a touche une marmotte", "Your arrow hit a marmot")
+                }
             };
             return Some(text.to_string());
         }
