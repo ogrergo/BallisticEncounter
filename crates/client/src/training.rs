@@ -8,6 +8,7 @@ use crate::flight::Flight;
 use crate::hills;
 use crate::i18n::tr;
 use crate::insects;
+use crate::mountain;
 use crate::offscreen;
 use crate::render;
 use crate::view::View;
@@ -148,10 +149,12 @@ impl Training {
     pub fn draw(&self) {
         let world = &self.flight.world;
         hills::background(world, &self.flight.effects, self.view);
+        mountain::background(world, &self.flight.effects, self.view);
         set_camera(&self.view.camera());
         let px = self.view.px();
         render::ground(world, &self.flight.effects, self.view);
         effects::pond(world, &self.flight.effects, self.view);
+        self.flight.effects.snow.draw(world, self.view);
         animals::burrows(world, px);
         insects::draw(world, &self.flight.effects, self.view);
         self.flight.effects.draw_stones(px);

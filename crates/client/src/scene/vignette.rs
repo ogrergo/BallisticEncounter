@@ -17,6 +17,7 @@ const BLUE: Color = rgb(0x5b8fd0);
 /// Le fond de ciel d'une carte.
 pub fn sky(map: MapKind) -> Color {
     match map {
+        MapKind::Mountain => rgb(0xc3d3e6),
         MapKind::Planets => rgb(0x8f9fc0),
         MapKind::Cave => rgb(0x8d8493),
         MapKind::Cube => rgb(0xe4ecdd),

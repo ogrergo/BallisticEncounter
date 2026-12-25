@@ -77,6 +77,7 @@ impl Preview {
         let still = Effects::default();
         render::ground(&self.world, &still, view);
         effects::pond(&self.world, &still, view);
+        still.snow.draw(&self.world, view);
         animals::burrows(&self.world, px);
         insects::draw(&self.world, &still, view);
         render::extras(&self.world, px);

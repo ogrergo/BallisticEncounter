@@ -1,11 +1,18 @@
 # Montagne
 
-**Statut du design :** 💡 En réflexion
+**Statut du design :** 🔨 En cours (« oui, tu peux commencer », Louis, 2026-12-25)
 
 **Parallaxe :** Oui
 
 ## Aujourd'hui dans le jeu
 Une haute montagne entre chaque paire d'archers voisins : il faut tirer en cloche. Preset : vent.
+
+Décor codé dans `crates/client/src/mountain.rs`, cosmétique : ciel du matin,
+deux chaînes de montagnes en parallaxe, téléphérique, refuge au loin, neige
+épaisse au sommet, brouillard que les flèches ouvrent, flocons, neige soulevée
+par les flèches, petite avalanche après une explosion.
+
+Pas encore codé : sapins, marmottes, plaques de glace.
 
 ## Identité en une phrase
 💡 Un col enneigé au petit matin : on tire en cloche par-dessus le sommet. (proposition Claude)
@@ -24,7 +31,7 @@ Maquette animée et jouable : https://claude.ai/artifact/359uvtotjkms5JCtjDrUBS#
 - 💡 Neige sur les sommets (proposition Claude).
 - 💡 Neige épaisse au sommet, plus fine en bas, et flocons poussés par le vent. (proposition Claude, maquette du 2026-12-24)
 - 💡 Brouillard en boules autour du sommet, qui indique la hauteur ; les flèches l’ouvrent, et il se referme. (proposition Claude, maquette du 2026-12-24)
-- 💡 Sapins qui ploient au vent ; une flèche qui les frôle fait tomber leur neige. (proposition Claude, maquette du 2026-12-24)
+- 💡 Sapins qui ploient au vent, solides comme tous les arbres (voir README) ; une flèche qui s'y plante fait tomber leur neige. (proposition Claude, maquette du 2026-12-24)
 - 💡 Une explosive dans la pente lance une petite avalanche. (proposition Claude, maquette du 2026-12-24)
 - 💡 Refuge avec une fenêtre allumée et une cheminée qui fume. (proposition Claude, maquette du 2026-12-24)
 

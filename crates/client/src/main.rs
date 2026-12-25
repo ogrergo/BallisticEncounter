@@ -15,6 +15,7 @@ mod i18n;
 mod insects;
 mod lobby;
 mod mobile;
+mod mountain;
 mod net;
 mod offscreen;
 mod picker;

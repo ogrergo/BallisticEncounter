@@ -2,12 +2,13 @@
 
 Un fichier d'idées par carte, pour designer chaque carte avant de
 l'implémenter. Ce sont des fichiers de travail : seuls le décor et les animaux de
-Collines, et le style commun (archers, flèches, obstacles), sont codés.
+Collines, le fond de Montagne et le style commun (archers, flèches,
+obstacles), sont codés.
 
 | Carte | Fichier | Parallaxe | Statut du design |
 | --- | --- | --- | --- |
 | Collines | [collines.md](collines.md) | Oui | 🔨 En cours |
-| Montagne | [montagne.md](montagne.md) | Oui | 💡 En réflexion |
+| Montagne | [montagne.md](montagne.md) | Oui | 🔨 En cours |
 | Grotte | [grotte.md](grotte.md) | Oui (proposé) | 💡 En réflexion |
 | Cube | [cube.md](cube.md) | Non (probablement) | 💡 En réflexion |
 | Boucle | [boucle.md](boucle.md) | Non (probablement) | 💡 En réflexion |
@@ -77,7 +78,8 @@ La même logique sur toutes les cartes (demande de Louis, 2026-12-24) :
 - Il brûle ; il reste ensuite un tronc noir et des branches nues, et les
   flèches passent là où était le feuillage.
 - Un arbre du fond est pâle, sans contour, et on ne peut pas le toucher.
-- Seules la forme et les couleurs changent d'une carte à l'autre.
+- Seules la forme et les couleurs changent d'une carte à l'autre (arbre rond,
+  sapin, cerisier). Le cactus est solide aussi, mais il ne brûle pas.
 - Dans le code : `crates/core/src/trees.rs` (squelette, collision) et
   `crates/client/src/trees.rs` (dessin). Une nouvelle espèce s'ajoute dans
   `TreeKind`.

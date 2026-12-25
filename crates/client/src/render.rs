@@ -4,6 +4,7 @@ use crate::effects::Effects;
 use crate::fire;
 use crate::hills;
 use crate::house;
+use crate::mountain;
 use crate::offscreen::{self, Bubble};
 use crate::style::{self, Figure, Pen};
 use crate::trees;
@@ -235,8 +236,11 @@ fn bodies(world: &World, px: f32) {
 fn terrain(world: &World, effects: &Effects, view: View) {
     let t = &world.terrain;
     let hills = hills::is_here(world);
+    let snowy = mountain::is_here(world);
     let (fill, ink) = if hills {
         (hills::ground_color(world), style::OUTLINE)
+    } else if snowy {
+        (mountain::ROCK, mountain::LINE)
     } else {
         (GROUND, INK)
     };
@@ -257,6 +261,9 @@ fn terrain(world: &World, effects: &Effects, view: View) {
     }
     if hills {
         hills::cloud_shadows(world, effects, view);
+    }
+    if snowy {
+        mountain::slopes(world, view);
     }
     let line = (LINE * 2.0).max(view.px() * 2.0);
     for (a, b) in segments() {
