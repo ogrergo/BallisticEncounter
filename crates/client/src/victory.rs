@@ -16,6 +16,8 @@ pub struct Guest {
     pub color: Color,
     pub character: Character,
     pub name: String,
+    /// L'IA : un épouvantail.
+    pub scarecrow: bool,
 }
 
 const GOLD: Color = rgb(0xf5c95c);
@@ -67,6 +69,7 @@ pub fn draw(winner: &Guest, others: &[Guest], t: f32) {
             h * (0.085 + hash(i, 3) * 0.02),
             color,
             character,
+            false,
             t,
             hash(i, 4) * TAU,
             facing,
@@ -108,6 +111,7 @@ pub fn draw(winner: &Guest, others: &[Guest], t: f32) {
             size,
             g.color,
             g.character,
+            g.scarecrow,
             t,
             k as f32 * 1.7,
             -side,
@@ -128,6 +132,7 @@ pub fn draw(winner: &Guest, others: &[Guest], t: f32) {
         size,
         winner.color,
         winner.character,
+        winner.scarecrow,
         t,
         0.0,
         1.0,
@@ -173,6 +178,7 @@ fn cheer(
     size: f32,
     color: Color,
     character: Character,
+    scarecrow: bool,
     t: f32,
     phase: f32,
     facing: f32,
@@ -198,9 +204,10 @@ fn cheer(
         color,
         character,
         ghost: false,
+        scarecrow,
     };
     let pen = Pen::screen((size * 0.016).max(1.2));
-    let (width, skin) = (me.limb_width() * 0.9, me.skin());
+    let (width, skin) = (me.limb_width() * 0.9, me.arm());
     let shoulder = me.shoulder();
     let arm = size * 0.42;
     let reach = |angle: f32| shoulder + Vec2::from_angle(angle) * arm;

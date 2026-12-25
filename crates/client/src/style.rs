@@ -13,6 +13,8 @@ use std::f32::consts::PI;
 pub const OUTLINE: Color = rgb(0x4a4f45);
 pub const SKIN: Color = rgb(0xf7ecd9);
 pub const WOOD: Color = rgb(0x9a7a5f);
+/// La paille de l'épouvantail.
+pub const STRAW: Color = rgb(0xe2c8a5);
 pub const STONE: Color = rgb(0xcfccbe);
 pub const LEAVES: [Color; 2] = [rgb(0xa3bd80), rgb(0xb9c98a)];
 /// Bois et herbe brûlés.
@@ -260,6 +262,8 @@ pub struct Figure {
     pub character: Character,
     /// Place libre d'un salon : tout en gris clair.
     pub ghost: bool,
+    /// L'IA : un épouvantail de paille planté sur un piquet.
+    pub scarecrow: bool,
 }
 
 impl Figure {
@@ -281,8 +285,19 @@ impl Figure {
     pub fn skin(&self) -> Color {
         if self.ghost {
             mix(self.color, WHITE, 0.5)
+        } else if self.scarecrow {
+            STRAW
         } else {
             SKIN
+        }
+    }
+
+    /// Couleur des bras : des bâtons pour l'épouvantail.
+    pub fn arm(&self) -> Color {
+        if self.scarecrow && !self.ghost {
+            WOOD
+        } else {
+            self.skin()
         }
     }
 
@@ -304,8 +319,14 @@ impl Figure {
         self.at(0.62, 0.0)
     }
 
+    /// Les jambes, écartées de `spread`, ou le piquet de l'épouvantail.
     pub fn legs(&self, pen: Pen, spread: f32) {
         let pen = self.pen(pen);
+        if self.scarecrow {
+            let post = [self.at(0.0, 0.0), self.at(0.6, 0.0)];
+            pen.limb(&post, self.limb_width(), self.arm());
+            return;
+        }
         for f in [-spread, spread] {
             pen.limb(
                 &[self.at(0.03, f), self.at(0.38, f * 0.3)],
@@ -345,11 +366,20 @@ impl Figure {
             self.cloth(),
             self.character,
         );
+        if self.scarecrow {
+            let mouth = [self.at(0.765, 0.045), self.at(0.765, 0.125)];
+            let pen = self.pen(pen);
+            pen.stroke(&mouth, pen.line.max(0.02 * self.height), pen.ink);
+        }
     }
 
     /// Écharpe au vent : `wind` pousse vers la droite de l'écran s'il est
     /// positif (de -1 à 1), `t` = temps (s).
+    /// L'épouvantail n'en porte pas.
     pub fn scarf(&self, pen: Pen, wind: f32, t: f32) {
+        if self.scarecrow {
+            return;
+        }
         let h = self.height;
         // Sans vent, elle pend derrière lui ; avec du vent, elle le suit.
         let calm = -self.front * (1.0 - wind.abs()).max(0.0) * 0.35;

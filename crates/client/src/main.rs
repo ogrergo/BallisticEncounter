@@ -181,6 +181,7 @@ impl App {
         };
         self.camp = setup::camp(&self.ai_rules, &net::Net::load_name());
         self.scene.update(dt, true, None);
+        self.preview.vs_ai = true;
         self.preview.show(&self.ai_rules, 2, &setup::characters());
         self.scene.draw(&self.camp);
         let outcome = setup::draw(
@@ -212,6 +213,7 @@ impl App {
                 self.camp = camp;
             }
             if let Some((rules, players, characters)) = lobby.shown_map() {
+                self.preview.vs_ai = false;
                 self.preview.show(&rules, players, &characters);
             }
             self.scene.update(dt, lobby.at_camp(), lobby.typing_area());
@@ -233,6 +235,7 @@ impl App {
                 rest,
                 code,
             } => {
+                self.preview.vs_ai = false;
                 self.preview.show(&settings, players, &characters);
                 let view = self.preview.view();
                 let duel = Duel::online(

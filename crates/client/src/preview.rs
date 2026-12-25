@@ -20,6 +20,8 @@ pub struct Preview {
     rules: Settings,
     /// Personnages des archers présents.
     characters: Vec<Character>,
+    /// Contre l'IA : le deuxième archer est un épouvantail.
+    pub vs_ai: bool,
 }
 
 impl Preview {
@@ -35,6 +37,7 @@ impl Preview {
             present,
             rules: *rules,
             characters: characters.to_vec(),
+            vs_ai: false,
         }
     }
 
@@ -43,7 +46,10 @@ impl Preview {
     pub fn show(&mut self, rules: &Settings, present: usize, characters: &[Character]) {
         let players = present.clamp(2, MAX_PLAYERS);
         if self.rules != *rules || self.world.archers.len() != players {
-            *self = Self::new(rules, present, characters);
+            *self = Self {
+                vs_ai: self.vs_ai,
+                ..Self::new(rules, present, characters)
+            };
         } else {
             self.present = present;
             self.characters = characters.to_vec();
@@ -90,7 +96,10 @@ impl Preview {
                 render::GHOST
             };
             let character = self.characters.get(i).copied().unwrap_or_default();
-            let look = render::Look::new(color, character, &self.world);
+            let look = render::Look {
+                scarecrow: self.vs_ai && i == 1,
+                ..render::Look::new(color, character, &self.world)
+            };
             render::archer(archer, &self.cfg, None, look, px);
         }
         paint.stage_camera(0.0);
