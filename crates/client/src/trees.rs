@@ -8,9 +8,12 @@ use crate::fire::{self, embers, flame, smoke};
 use crate::hills::{self, hash};
 use crate::render::breeze;
 use crate::style::{self, mix, rgb, Pen};
-use ballistic_core::{Tree, World};
+use ballistic_core::{ArrowState, Tree, TreeKind, World};
 use macroquad::prelude::*;
 
+const PINE: Color = rgb(0x6f9a92);
+const SNOW: Color = rgb(0xffffff);
+const SNOW_SHADE: Color = rgb(0xd6e2f0);
 /// Feuillage qui roussit en brûlant.
 const EMBER: Color = rgb(0xd08a55);
 /// De combien plie chaque rang de branche, du tronc aux pointes.
@@ -84,7 +87,10 @@ fn limbs(world: &World, effects: &Effects, tree: &Tree) -> Vec<Limb> {
 
 /// Les deux couleurs possibles du feuillage.
 fn leaf_color(tree: &Tree) -> Color {
-    style::LEAVES[(tree.seed % 2) as usize]
+    match tree.kind {
+        TreeKind::Round => style::LEAVES[(tree.seed % 2) as usize],
+        TreeKind::Pine => PINE,
+    }
 }
 
 /// Tous les arbres, à dessiner avant le sol, qui cache leur pied.
@@ -123,7 +129,9 @@ fn draw_tree(world: &World, effects: &Effects, tree: &Tree, pen: Pen) {
         pen.stroke(&[l.from, l.to], l.width, wood);
     }
 
-    if burnt < 0.95 {
+    if burnt < 0.95 && tree.kind == TreeKind::Pine {
+        pine_tiers(world, effects, tree, &limbs, burnt, pen);
+    } else if burnt < 0.95 {
         let color = mix(leaf_color(tree), EMBER, (burnt * 1.8).min(0.85));
         let salt = tree.seed as i32;
         let balls: Vec<(Vec2, f32)> = (limbs.iter().enumerate())
@@ -144,6 +152,77 @@ fn draw_tree(world: &World, effects: &Effects, tree: &Tree, pen: Pen) {
     }
 }
 
+/// Part de sa neige que porte encore un sapin : elle tombe quand une flèche
+/// le secoue, et ne revient pas tant qu'une flèche y est plantée.
+fn snow_left(world: &World, effects: &Effects, tree: &Tree) -> f32 {
+    let crown = tree.crown();
+    let inside =
+        |p: Vec2| (crown.iter()).any(|&(c, r)| vec2(c.x, c.y).distance(p) < r + 0.5 * tree.size);
+    let stuck = (world.arrows.iter())
+        .any(|a| a.state == ArrowState::Stuck && inside(vec2(a.pos.x, a.pos.y)));
+    let shake = (crown.iter())
+        .map(|&(c, _)| shaken(effects, vec2(c.x, c.y)))
+        .fold(0.0, f32::max);
+    let hit = if stuck { 1.0 } else { (shake * 1.6).min(1.0) };
+    1.0 - 0.75 * hit
+}
+
+/// Les trois étages d'un sapin, du bas vers la pointe, et leur neige.
+fn pine_tiers(world: &World, effects: &Effects, tree: &Tree, limbs: &[Limb], burnt: f32, pen: Pen) {
+    let t = get_time() as f32;
+    let color = hills::tint(world, mix(PINE, EMBER, (burnt * 1.8).min(0.85)));
+    let size = (1.0 - burnt).sqrt();
+    let snow = snow_left(world, effects, tree) * (1.0 - burnt * 4.0).max(0.0);
+    let foot = vec2(tree.foot.x, tree.foot.y);
+    // Le tronc plié : chaque étage suit le morceau qui le traverse.
+    let trunk: Vec<&Limb> = (limbs.iter())
+        .filter(|l| l.leaves == 0.0 && (l.from == foot || l.level > 0))
+        .collect();
+    let bend = |y: f32| {
+        let part = (trunk.iter())
+            .filter(|l| (l.to.x - l.from.x).abs() < (l.to.y - l.from.y).abs() * 0.8)
+            .find(|l| y <= l.to.y - foot.y);
+        part.map_or(0.0, |l| {
+            let k = (y - (l.from.y - foot.y)) / (l.to.y - l.from.y).max(0.01);
+            l.from.x + (l.to.x - l.from.x) * k - foot.x
+        })
+    };
+    for (i, tier) in tree.tiers().iter().enumerate() {
+        let y = tier.base.y - tree.foot.y;
+        let base = foot + vec2(bend(y), y);
+        let top = foot + vec2(bend(y + tier.height * 0.8) * 1.05, y + tier.height * size);
+        let jolt = 0.1 * shaken(effects, base) * (t * 19.0 + i as f32 * 2.0).sin();
+        let half = tier.half * size;
+        // `u` de -1 à 1 en travers, `k` de 0 à 1 vers la pointe.
+        let at = |u: f32, k: f32| {
+            let c = base.lerp(top, k);
+            c + vec2(u * half * (1.0 - k) + jolt * (1.0 - k), 0.0)
+        };
+        // Une base qui ondule, des coins ronds et une pointe douce.
+        let hem = |u: f32| at(u, 0.045 - 0.045 * (u * 7.8).cos().abs());
+        let mut shape: Vec<Vec2> = (-8..=8).map(|n| hem(n as f32 / 8.0 * 0.96)).collect();
+        shape.extend([at(1.0, 0.05), at(0.97, 0.4), at(0.97, 0.75), at(0.0, 0.99)]);
+        shape.extend([at(-0.97, 0.75), at(-0.97, 0.4), at(-1.0, 0.05)]);
+        pen.shape(&shape, color, 0.2 * tree.size * size);
+        if snow < 0.05 {
+            continue;
+        }
+        // La neige descend de la pointe, en festons.
+        let low = 1.0 - 0.62 * snow;
+        let cap = |lift: f32| -> Vec<Vec2> {
+            let scallop = |u: f32| low + lift + 0.09 * (u * 5.5 + i as f32).sin().abs();
+            let mut points: Vec<Vec2> = (-6..=6)
+                .map(|n| n as f32 / 6.0)
+                .map(|u| at(u * 0.96, scallop(u).min(0.97)))
+                .collect();
+            points.push(at(0.0, 0.99));
+            points
+        };
+        pen.fill(&cap(0.0), SNOW_SHADE);
+        pen.fill(&cap(0.07), SNOW);
+    }
+}
+
 /// Les feuilles qui tombent : quelques-unes avec le vent, beaucoup quand une
 /// flèche touche l'arbre. À dessiner après le sol.
 pub fn leaves(world: &World, effects: &Effects, px: f32) {
@@ -154,7 +233,13 @@ pub fn leaves(world: &World, effects: &Effects, px: f32) {
             continue;
         }
         // Certaines à la lumière, d'autres à l'ombre.
-        let green = hills::tint(world, leaf_color(tree));
+        // D'un sapin, c'est de la neige.
+        let snowy = tree.kind == TreeKind::Pine;
+        let green = if snowy {
+            SNOW
+        } else {
+            hills::tint(world, leaf_color(tree))
+        };
         let color = |salt: i32| {
             if salt % 2 == 0 {
                 green
@@ -164,7 +249,7 @@ pub fn leaves(world: &World, effects: &Effects, px: f32) {
         };
         let salt = tree.seed as i32;
         let crown = tree.crown();
-        for i in 0..LOOSE_LEAVES {
+        for i in 0..if snowy { 0 } else { LOOSE_LEAVES } {
             let own = t / LOOSE_EVERY + hash(salt + i, 123);
             let n = own.floor() as i32 * 13 + i;
             let ball = crown[(hash(salt ^ n, 124) * crown.len() as f32) as usize % crown.len()];

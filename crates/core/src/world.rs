@@ -446,6 +446,8 @@ pub struct Arrow {
     /// Trou noir qui attire encore les flèches qui bougent (voir
     /// [`BLACK_HOLE_PULL`]) ; faux pour les autres flèches.
     pub well: bool,
+    /// Glisse sur la glace (voir `ice`), tant qu'elle est en vol.
+    pub sliding: bool,
 }
 
 impl Arrow {
@@ -536,6 +538,11 @@ pub enum Event {
     /// La flèche a tapé contre un obstacle trop dur (pierre) : elle repart
     /// en tournoyant, comme après un choc entre flèches.
     Knock {
+        arrow: usize,
+        at: Vec2,
+    },
+    /// La flèche se met à glisser sur la glace (carte Montagne).
+    Slide {
         arrow: usize,
         at: Vec2,
     },
@@ -644,6 +651,8 @@ pub struct World {
     /// Zones de roche (abscisses de début et de fin) : les flèches y rebondissent.
     pub rock_zones: Vec<(f32, f32)>,
     pub obstacles: Vec<Obstacle>,
+    /// Plaques de glace (abscisses de début et de fin, carte Montagne).
+    pub ice: Vec<(f32, f32)>,
     /// Les arbres : chacun a son tronc et son feuillage dans `obstacles`.
     pub trees: Vec<Tree>,
     /// La mare (carte Collines).
@@ -763,9 +772,11 @@ impl World {
         } else {
             place_many(&mut rng, cfg.players, cfg)
         };
-        if cfg.map == MapKind::Mountain {
-            raise_mountains(&mut terrain, &xs, map_seed);
-        }
+        let summits = if cfg.map == MapKind::Mountain {
+            raise_mountains(&mut terrain, &xs, map_seed)
+        } else {
+            Vec::new()
+        };
         let pond = (cfg.pond && cfg.map == MapKind::Hills)
             .then(|| Pond::dig(&mut terrain, map_seed, &xs))
             .flatten();
@@ -794,6 +805,7 @@ impl World {
         }
         world.map = cfg.map;
         world.pond = pond;
+        world.place_ice(&summits, map_seed);
         world.decorate(map_seed, cfg);
         world
     }
@@ -880,6 +892,7 @@ impl World {
             wind_max: 0.0,
             rock_zones: Vec::new(),
             obstacles: Vec::new(),
+            ice: Vec::new(),
             trees: Vec::new(),
             pond: None,
             fire: Fire::default(),
@@ -930,7 +943,11 @@ impl World {
             // La maison prend la place d'un obstacle.
             let house = cfg.obstacles > 0 && self.place_house(map_seed, cfg);
             let count = cfg.obstacles - u32::from(house);
+            if self.map == MapKind::Mountain {
+                self.place_pines(map_seed, cfg);
+            }
             self.place_obstacles(&mut rng, count);
+            self.clear_ice();
         }
         if map_seed != self.seed {
             // Carte choisie : les ballons et le pouvoir des flèches changent
@@ -938,8 +955,10 @@ impl World {
             rng = Rng::new(self.seed ^ 0xDEC0_8A7E);
         }
         self.spawn_balloons(&mut rng, cfg);
-        if cfg.map == MapKind::Hills {
-            self.place_animals(cfg);
+        match cfg.map {
+            MapKind::Hills => self.place_animals(cfg),
+            MapKind::Mountain => self.place_marmots(cfg),
+            _ => {}
         }
         if cfg.has_torches() {
             self.place_torches(map_seed);
@@ -993,7 +1012,7 @@ impl World {
                 1 => ObstacleLook::Wall,
                 _ => ObstacleLook::Trunk,
             };
-            let tree = Self::draw_tree(rng);
+            let tree = self.draw_tree(rng);
             let (half, height) = match look {
                 ObstacleLook::Rock => (rng.range(1.0, 1.75), rng.range(1.0, 2.0)),
                 ObstacleLook::Wall => (rng.range(0.75, 1.15), rng.range(2.2, 3.6)),
@@ -1148,6 +1167,7 @@ impl World {
             in_archer: None,
             in_animal: None,
             wet: false,
+            sliding: false,
             lit: false,
             kind,
             bounces: 0,
@@ -1429,6 +1449,9 @@ impl World {
                             acc += black_hole_pull(c, a.center(cfg));
                         }
                     }
+                    if a.is_sliding() {
+                        return self.slide_move(a, acc, cfg);
+                    }
                     let mut vel = a.vel + (acc + drag) * cfg.dt;
                     if a.wet {
                         vel = vel * WATER_DRAG;
@@ -1640,8 +1663,13 @@ impl World {
                 Some((t, hit)) => {
                     let at = old.pos.lerp(new_pos, t);
                     self.pop_balloons(i, old.pos, at, cfg, &mut events);
+                    self.arrows[i].sliding = false;
                     if self.bounce(i, vel, at, hit) {
                         events.push(Event::Bounce { arrow: i, at });
+                        continue;
+                    }
+                    if matches!(hit, Hit::Ground(_)) && self.start_slide(i, vel, at) {
+                        events.push(Event::Slide { arrow: i, at });
                         continue;
                     }
                     if let Hit::Obstacle(n, look) = hit {
@@ -1769,6 +1797,10 @@ impl World {
                 }
                 None => {
                     self.pop_balloons(i, old.pos, new_pos, cfg, &mut events);
+                    if old.is_sliding() && self.end_slide(i, vel, new_pos, cfg, &mut events) {
+                        continue;
+                    }
+                    let left_ice = old.is_sliding() && !self.arrows[i].sliding;
                     let owner_box = self.archers[old.owner].hitbox(cfg);
                     let max_flight = self.max_flight;
                     let bounds = self.bounds;
@@ -1777,9 +1809,13 @@ impl World {
                     let arrow = &mut self.arrows[i];
                     // Carte Boucle : sortie d'un côté, retour par l'autre.
                     let new_pos = wrap.map_or(new_pos, |w| w.wrap(new_pos));
-                    arrow.pos = new_pos;
-                    arrow.vel = vel;
-                    if !falling {
+                    if !left_ice {
+                        arrow.pos = new_pos;
+                        arrow.vel = vel;
+                    }
+                    if left_ice {
+                        // Déjà repartie en l'air, voir `end_slide`.
+                    } else if !falling {
                         arrow.angle = vel.angle();
                     } else if arrow.spin != 0.0 {
                         arrow.angle += arrow.spin * cfg.dt;
@@ -2225,7 +2261,7 @@ impl World {
     /// Couche la flèche `i` sur le sol, à plat, là où se trouve son milieu.
     /// Sur un corps solide, elle se couche le long de la surface touchée en
     /// `at` (de normale `n`).
-    fn lay_flat(&mut self, i: usize, at: Vec2, n: Vec2, cfg: &Config) {
+    pub(crate) fn lay_flat(&mut self, i: usize, at: Vec2, n: Vec2, cfg: &Config) {
         let arrow = self.arrows[i];
         let dir = Vec2::from_angle(arrow.angle);
         if !self.bodies.is_empty() {
@@ -2540,18 +2576,22 @@ pub(crate) fn place_many(rng: &mut Rng, n: usize, cfg: &Config) -> Vec<f32> {
 }
 
 /// Carte « Montagne » : une montagne entre chaque paire d'archers voisins,
-/// d'autant plus haute qu'ils sont loin l'un de l'autre.
-fn raise_mountains(terrain: &mut Terrain, xs: &[f32], seed: u64) {
+/// d'autant plus haute qu'ils sont loin l'un de l'autre. Renvoie l'abscisse et
+/// la largeur de chacune.
+fn raise_mountains(terrain: &mut Terrain, xs: &[f32], seed: u64) -> Vec<(f32, f32)> {
     let mut rng = Rng::new(seed ^ 0x4D0_17A1);
     let mut sorted = xs.to_vec();
     sorted.sort_by(f32::total_cmp);
+    let mut peaks = Vec::new();
     for pair in sorted.windows(2) {
         let gap = pair[1] - pair[0];
         let x = (pair[0] + pair[1]) / 2.0 + rng.range(-0.1, 0.1) * gap;
         let height = (gap * rng.range(0.25, 0.4)).min(MOUNTAIN_MAX_HEIGHT);
         let spread = (gap * 0.13).clamp(4.0, 8.0);
         terrain.add_peak(x, height, spread);
+        peaks.push((x, spread));
     }
+    peaks
 }
 
 /// Montagne la plus haute (m au-dessus des collines).
@@ -2885,6 +2925,7 @@ mod tests {
             in_archer: None,
             in_animal: None,
             wet: false,
+            sliding: false,
             lit: false,
             kind: ArrowKind::Normal,
             bounces: 0,

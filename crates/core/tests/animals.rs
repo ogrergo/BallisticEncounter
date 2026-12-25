@@ -37,7 +37,7 @@ fn floor(w: &World, a: &Animal) -> f32 {
 }
 
 #[test]
-fn animals_live_only_on_the_hills() {
+fn each_map_has_its_own_animals() {
     for map in MapKind::PLAYABLE {
         let cfg = Config {
             map,
@@ -45,6 +45,11 @@ fn animals_live_only_on_the_hills() {
         };
         for seed in 0..20 {
             let w = World::duel(seed, &cfg);
+            if map == MapKind::Mountain {
+                // Des marmottes seulement, voir `ice.rs`.
+                assert!(w.animals.iter().all(|a| a.kind == AnimalKind::Marmot));
+                continue;
+            }
             if map != MapKind::Hills {
                 assert!(w.animals.is_empty(), "{map:?}");
                 continue;
@@ -58,6 +63,7 @@ fn animals_live_only_on_the_hills() {
                 match a.kind {
                     AnimalKind::Rabbit => assert!(floor(&w, a) < 1.0),
                     AnimalKind::Bird => assert!(floor(&w, a) > 7.0),
+                    AnimalKind::Marmot => panic!("une marmotte sur Collines"),
                 }
             }
         }

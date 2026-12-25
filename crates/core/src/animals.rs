@@ -1,5 +1,6 @@
-//! Les animaux d'une carte : lapins au sol, avec leurs terriers, et oiseaux en
-//! l'air ou posés sur un arbre ou un toit.
+//! Les animaux d'une carte : sur Collines, lapins au sol, avec leurs terriers,
+//! et oiseaux en l'air ou posés sur un arbre ou un toit ; sur Montagne,
+//! marmottes qui plongent dans la neige.
 //!
 //! Touchés, ils meurent et arrêtent la flèche : elle reste plantée dedans et
 //! ils tombent ensemble. Ils font donc partie de la simulation, au bit près
@@ -17,6 +18,12 @@ const RABBIT_RADIUS: f32 = 0.5;
 const BIRD_RADIUS: f32 = 0.42;
 /// Hauteur d'un animal mort au-dessus du sol (m).
 const LYING: f32 = 0.28;
+
+/// Marmottes d'une manche, et écart entre deux marmottes ou avec un archer (m).
+const MARMOTS: usize = 3;
+const MARMOT_GAP: f32 = 5.0;
+/// Temps qu'il leur faut pour plonger (pas).
+const DIVE: u32 = 8;
 
 /// Demi-largeur et demi-hauteur du huit que vole un oiseau (m).
 const ROUND: Vec2 = Vec2::new(3.2, 0.7);
@@ -81,6 +88,8 @@ const BLOWN: f32 = 6.0;
 pub enum AnimalKind {
     Rabbit,
     Bird,
+    /// Debout devant son trou, elle n'en bouge pas.
+    Marmot,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,7 +118,8 @@ pub struct Animal {
     rest: u32,
     /// Bonds de fuite qui restent au lapin.
     pub fear: u32,
-    /// Pas que le lapin passera encore dans son terrier, où rien ne le touche.
+    /// Pas que le lapin passera encore dans son terrier, ou la marmotte sous
+    /// la neige, où rien ne les touche.
     hidden: u32,
     /// Là où l'oiseau est posé, va se poser, ou d'où il s'est envolé.
     perch: Option<Perch>,
@@ -188,7 +198,7 @@ impl Animal {
     /// Centre du corps au pas `tick` (plus une fraction `part` de pas,
     /// pour l'affichage).
     pub fn center(&self, tick: u64, part: f32) -> Vec2 {
-        if self.kind == AnimalKind::Rabbit || !self.is_alive() {
+        if self.kind != AnimalKind::Bird || !self.is_alive() {
             return self.pos;
         }
         let aloft = self.perch.map_or(1.0, |p| p.aloft(tick, part));
@@ -216,7 +226,7 @@ impl Animal {
 
     fn radius(&self) -> f32 {
         match self.kind {
-            AnimalKind::Rabbit => RABBIT_RADIUS,
+            AnimalKind::Rabbit | AnimalKind::Marmot => RABBIT_RADIUS,
             AnimalKind::Bird => BIRD_RADIUS,
         }
     }
@@ -265,6 +275,32 @@ impl World {
                 }
             }
             self.animals.push(bird);
+        }
+    }
+
+    /// Pose les marmottes, là où la pente est douce, hors de la glace.
+    pub(crate) fn place_marmots(&mut self, cfg: &Config) {
+        let mut rng = Rng::new(self.seed ^ 0x3A2B_0770_5E1F_C4D9);
+        for _ in 0..MARMOTS {
+            for _ in 0..40 {
+                let x = rng.range(EDGE_GAP, cfg.map_width - EDGE_GAP);
+                let ground = |x: f32| self.terrain.height_at(x);
+                let flat = (ground(x + 1.0) - ground(x - 1.0)).abs() < 0.9;
+                let far = |p: Vec2| (p.x - x).abs() > MARMOT_GAP;
+                if flat
+                    && self.rabbit_fits(x, cfg)
+                    && !self.on_ice(x)
+                    && !self.on_rock(x)
+                    && self.animals.iter().all(|a| far(a.pos))
+                    && self.archers.iter().all(|a| far(a.pos))
+                {
+                    let at = Vec2::new(x, ground(x) + RABBIT_BODY);
+                    let mut marmot = Animal::new(AnimalKind::Marmot, at);
+                    marmot.facing = if rng.next_f32() < 0.5 { -1.0 } else { 1.0 };
+                    self.animals.push(marmot);
+                    break;
+                }
+            }
         }
     }
 
@@ -460,10 +496,31 @@ impl World {
             match (a.state, a.kind) {
                 (AnimalState::Alive, AnimalKind::Rabbit) => self.step_rabbit(k, cfg),
                 (AnimalState::Alive, AnimalKind::Bird) => self.step_bird(k),
+                (AnimalState::Alive, AnimalKind::Marmot) => self.step_marmot(k),
                 (AnimalState::Falling, _) => self.step_fall(k, cfg),
                 (AnimalState::Down, _) => {}
             }
         }
+    }
+
+    /// Une marmotte effrayée plonge, puis ressort quand c'est calme.
+    fn step_marmot(&mut self, k: usize) {
+        let a = &mut self.animals[k];
+        if a.is_hidden() {
+            a.hidden -= 1;
+        } else if a.fear > 0 {
+            if a.rest > 0 {
+                a.rest -= 1;
+            } else {
+                self.dive(k);
+            }
+        }
+    }
+
+    /// La marmotte `k` disparaît sous la neige, sur place.
+    fn dive(&mut self, k: usize) {
+        let x = self.animals[k].pos.x;
+        self.hide(k, Vec2::new(x, self.terrain.height_at(x)));
     }
 
     fn step_rabbit(&mut self, k: usize, cfg: &Config) {
@@ -642,6 +699,7 @@ impl World {
                 | Event::WallBroken { at, .. }
                 | Event::Knock { at, .. }
                 | Event::Bounce { at, .. }
+                | Event::Slide { at, .. }
                 | Event::Explosion { at, .. } => at,
                 _ => continue,
             };
@@ -661,7 +719,7 @@ impl World {
             match a.kind {
                 AnimalKind::Bird => self.take_off(k),
                 // Déjà caché, il attend que ça se calme.
-                AnimalKind::Rabbit if a.is_hidden() => {
+                AnimalKind::Rabbit | AnimalKind::Marmot if a.is_hidden() => {
                     a.hidden = a.hidden.max(HIDE_TIME.0 as u32);
                 }
                 AnimalKind::Rabbit => {
@@ -669,6 +727,12 @@ impl World {
                     a.fear = FEAR;
                     a.rest = a.rest.min(SCARED_REST);
                 }
+                AnimalKind::Marmot if a.fear == 0 => {
+                    a.facing = if a.pos.x < at.x { 1.0 } else { -1.0 };
+                    a.fear = 1;
+                    a.rest = DIVE;
+                }
+                AnimalKind::Marmot => {}
             }
         }
     }
@@ -683,6 +747,10 @@ impl World {
             }
             if let Some(perch) = &mut a.perch {
                 perch.since = perch.since.min(self.tick as i64 - i64::from(perch.glide));
+            }
+            if a.kind == AnimalKind::Marmot && a.fear > 0 {
+                self.dive(k);
+                continue;
             }
             if a.kind == AnimalKind::Rabbit {
                 a.pos.y = self.terrain.height_at(a.pos.x) + RABBIT_BODY;

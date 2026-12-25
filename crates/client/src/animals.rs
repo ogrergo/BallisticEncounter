@@ -15,6 +15,8 @@ const HOLE: Color = rgb(0x6b5c4c);
 
 const FUR: [Color; 3] = [rgb(0xf7ecd9), rgb(0xd8c0a3), rgb(0xfffaf0)];
 const PLUMAGE: [Color; 3] = [rgb(0xe39a7f), rgb(0x8fb0d2), rgb(0xefc777)];
+const MARMOT_FUR: [Color; 3] = [rgb(0xb89878), rgb(0xa98a6c), rgb(0xc4a585)];
+const BELLY: Color = rgb(0xead9bf);
 const TAIL: Color = rgb(0xfffdf6);
 const BEAK: Color = rgb(0xf0b45f);
 /// Taille du dessin.
@@ -142,11 +144,13 @@ pub fn draw(world: &World, shown: &[Shown], px: f32) {
             AnimalKind::Rabbit if s.hidden >= 1.0 => peek(world, s, FUR[i % 3], px, t + own),
             AnimalKind::Rabbit => rabbit(world, a, s, FUR[i % 3], px, t + own),
             AnimalKind::Bird => bird(world, a, s, PLUMAGE[i % 3], px, t + own),
+            AnimalKind::Marmot => marmot(world, a, s, MARMOT_FUR[i % 3], px, t + own),
         }
         if !a.is_alive() && s.dead_for < FLUFF_TIME {
             let color = match a.kind {
                 AnimalKind::Rabbit => FUR[i % 3],
                 AnimalKind::Bird => PLUMAGE[i % 3],
+                AnimalKind::Marmot => MARMOT_FUR[i % 3],
             };
             fluff(vec2(s.at.x, s.at.y), color, s.dead_for, px);
         }
@@ -267,6 +271,72 @@ fn rabbit(world: &World, a: &Animal, s: &Shown, fur: Color, px: f32, t: f32) {
         ..pose
     };
     eye(pen, &look, hx + 0.07, hy + 0.035, r(0.034), dead);
+}
+
+/// Une marmotte debout, à moitié cachée par un petit tas de neige où elle
+/// plonge. `t` : temps propre à cette marmotte (s).
+fn marmot(world: &World, a: &Animal, s: &Shown, fur: Color, px: f32, t: f32) {
+    let dead = !a.is_alive();
+    let pen = Pen::world(px).thin(0.9);
+    let ground = world.terrain.height_at(s.at.x);
+    let hole = vec2(s.at.x, ground);
+    // Morte, elle bascule sur le côté ; sinon elle se dresse, et plonge.
+    let up = 1.0 - s.hidden;
+    if up > 0.05 {
+        let tilt = if dead {
+            PI * 0.5 * (1.0 - (-5.0 * s.dead_for).exp())
+        } else {
+            0.05 * (t * 1.3).sin()
+        };
+        // Elle regarde tantôt d'un côté, tantôt de l'autre.
+        let look = if dead || a.fear > 0 {
+            1.0
+        } else {
+            ((t * 0.37).sin() * 14.0 + 5.0).clamp(-1.0, 1.0)
+        };
+        let foot = if dead {
+            vec2(s.at.x, s.at.y - 0.3)
+        } else {
+            hole
+        };
+        let pose = Pose::new(foot, RABBIT, s.facing * look, tilt);
+        // Tout descend ensemble dans la neige ; ce qui passerait sous le
+        // sol est écrasé contre lui.
+        let sink = |y: f32| {
+            if dead {
+                y
+            } else {
+                (y - 1.25 * s.hidden).max(0.05)
+            }
+        };
+        let at = |x: f32, y: f32| pose.at(x, sink(y));
+        let r = |k: f32| k * RABBIT * up.sqrt();
+        let breath = 0.012 * (t * 3.0).sin();
+        let ears = [(at(-0.13, 1.03), r(0.08)), (at(0.12, 1.04), r(0.08))];
+        pen.blob(&ears, fur, 0.0);
+        let body = [
+            (at(0.0, 0.36), r(0.33 + breath)),
+            (at(0.01, 0.6), r(0.27)),
+            (at(0.02, 0.85), r(0.22)),
+            (at(0.14, 0.8), r(0.12)),
+        ];
+        pen.blob(&body, fur, 0.08);
+        pen.dot(at(0.08, 0.42), r(0.2), BELLY);
+        for (x, y) in [(0.14, 0.55), (0.22, 0.52)] {
+            pen.stroke(
+                &[at(x - 0.1, y + 0.05), at(x, y - 0.06)],
+                r(0.09),
+                shade(fur),
+            );
+        }
+        eye(pen, &pose, 0.09, sink(0.89), r(0.035), dead);
+        pen.dot(at(0.25, 0.82), r(0.045), pen.ink);
+    }
+    if !dead {
+        let snow = [(-0.25, 0.19), (0.0, 0.24), (0.27, 0.18)]
+            .map(|(x, r)| (vec2(hole.x + x, world.terrain.height_at(hole.x + x)), r));
+        pen.ink(crate::mountain::LINE).blob(&snow, WHITE, 0.0);
+    }
 }
 
 /// `t` : temps propre à cet oiseau (s).

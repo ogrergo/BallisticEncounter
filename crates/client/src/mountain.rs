@@ -21,6 +21,8 @@ pub const ROCK: Color = rgb(0xa7b2c8);
 const ROCK_SHADE: Color = rgb(0x8f9bb5);
 const SNOW: Color = rgb(0xffffff);
 const SNOW_SHADE: Color = rgb(0xd6e2f0);
+const ICE: Color = rgb(0xa9def0);
+const ICE_SHADE: Color = rgb(0x82c6dc);
 /// Ciel, du haut vers l'horizon.
 const SKY: [Color; 3] = [rgb(0xa9c3dc), rgb(0xd9dfec), rgb(0xfbe3da)];
 const SUN: Color = rgb(0xfff3e2);
@@ -331,6 +333,38 @@ pub fn slopes(world: &World, view: View) {
     strip(x0, x1, step, |x| (ground(x), low(x) - line), LINE);
     strip(x0, x1, step, |x| (ground(x), low(x)), SNOW_SHADE);
     strip(x0, x1, step, |x| (ground(x), low(x) + 0.42), SNOW);
+    ice(world, view);
+}
+
+/// Les plaques de glace, à dessiner juste après la neige.
+fn ice(world: &World, view: View) {
+    let pen = Pen::world(view.px());
+    let ground = |x: f32| world.terrain.height_at(x);
+    for &(a, b) in &world.ice {
+        let step = 0.2_f32.max(view.px() * 2.0);
+        // Elle s'amincit à ses deux bouts.
+        let depth = |x: f32| {
+            let k = ((x - a) / (b - a)).clamp(0.0, 1.0);
+            1.25 * (k * (1.0 - k) * 4.0).max(0.0).sqrt() + 0.12
+        };
+        let line = pen.line * 1.6;
+        let low = |x: f32| ground(x) - depth(x);
+        strip(
+            a - line,
+            b + line,
+            step,
+            |x| (ground(x), low(x) - line),
+            LINE,
+        );
+        strip(a, b, step, |x| (ground(x), low(x)), ICE_SHADE);
+        strip(a, b, step, |x| (ground(x), low(x) + depth(x) * 0.35), ICE);
+        // Trois reflets, le long de la pente.
+        for (k, len) in [(0.22, 0.08), (0.45, 0.16), (0.74, 0.06)] {
+            let xs = [k, k + len].map(|k| a + (b - a) * k);
+            let shine = xs.map(|x| vec2(x, ground(x) - 0.42));
+            pen.stroke(&shine, (0.12_f32).max(view.px() * 1.2), WHITE);
+        }
+    }
 }
 
 /// Neige soulevée, boule d'avalanche ou bouffée de brouillard.
@@ -398,6 +432,7 @@ impl Snow {
                     self.throw(vec2(at.x, at.y), 9, 1.9);
                 }
             }
+            Event::Slide { at, .. } => self.throw(vec2(at.x, at.y), 6, 1.4),
             Event::Bounce { at, .. } if at.y < world.terrain.height_at(at.x) + 0.3 => {
                 self.throw(vec2(at.x, at.y), 6, 1.6);
             }
@@ -455,6 +490,12 @@ impl Snow {
                 if f.vel.y < 0.0 && f.at.y < ground(f.at.x) {
                     f.age = f.life;
                 }
+            }
+        }
+        // Une flèche qui glisse lève un peu de neige derrière elle.
+        for a in world.arrows.iter().filter(|a| a.is_sliding()) {
+            if self.flakes.len() < MAX_FLAKES {
+                self.throw(vec2(a.pos.x, a.pos.y), 1, 1.3);
             }
         }
         self.flakes.retain(|f| f.age < f.life);

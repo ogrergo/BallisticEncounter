@@ -12,7 +12,18 @@ deux chaînes de montagnes en parallaxe, téléphérique, refuge au loin, neige
 épaisse au sommet, brouillard que les flèches ouvrent, flocons, neige soulevée
 par les flèches, petite avalanche après une explosion.
 
-Pas encore codé : sapins, marmottes, plaques de glace.
+Codé dans le cœur, l'IA en tient compte :
+- Glace (`crates/core/src/ice.rs`) : une plaque par versant, à chaque manche,
+  sauf si un archer, un obstacle ou de la roche s'y trouve. Une flèche qui
+  arrive en biais glisse, puis repart au bout. Trop droite ou trop lente, elle
+  se plante. L'explosive explose, la rebondissante rebondit. Une flèche qui a
+  glissé blesse toujours.
+- Trois marmottes par manche (`animals.rs`) : touchées, elles arrêtent la
+  flèche et tombent avec elle. Un impact à moins de 8 m les fait plonger sous
+  la neige, où rien ne les touche.
+
+Les sapins viennent des arbres communs (`TreeKind::Pine`, `trees.rs`) : cinq à
+deux joueurs, en bas des pentes, loin des archers et de la glace.
 
 ## Identité en une phrase
 💡 Un col enneigé au petit matin : on tire en cloche par-dessus le sommet. (proposition Claude)
@@ -31,7 +42,7 @@ Maquette animée et jouable : https://claude.ai/artifact/359uvtotjkms5JCtjDrUBS#
 - 💡 Neige sur les sommets (proposition Claude).
 - 💡 Neige épaisse au sommet, plus fine en bas, et flocons poussés par le vent. (proposition Claude, maquette du 2026-12-24)
 - 💡 Brouillard en boules autour du sommet, qui indique la hauteur ; les flèches l’ouvrent, et il se referme. (proposition Claude, maquette du 2026-12-24)
-- 💡 Sapins qui ploient au vent, solides comme tous les arbres (voir README) ; une flèche qui s'y plante fait tomber leur neige. (proposition Claude, maquette du 2026-12-24)
+- ✅ Sapins qui ploient au vent, solides comme tous les arbres (voir README) ; une flèche qui s'y plante fait tomber leur neige. (proposition Claude, maquette du 2026-12-24)
 - 💡 Une explosive dans la pente lance une petite avalanche. (proposition Claude, maquette du 2026-12-24)
 - 💡 Refuge avec une fenêtre allumée et une cheminée qui fume. (proposition Claude, maquette du 2026-12-24)
 
@@ -55,7 +66,6 @@ Maquette animée et jouable : https://claude.ai/artifact/359uvtotjkms5JCtjDrUBS#
 
 ## Questions ouvertes
 - Le brouillard cache-t-il un peu les flèches qui le traversent, ou reste-t-il purement indicatif ?
-- La glace est-elle là à chaque manche, ou tirée au sort ?
 
 ## Idées en vrac
 - 

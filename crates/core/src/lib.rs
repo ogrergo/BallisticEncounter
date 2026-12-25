@@ -16,6 +16,7 @@ mod fire;
 mod game;
 mod geom;
 mod house;
+mod ice;
 mod maps;
 mod modes;
 mod pond;
@@ -40,7 +41,7 @@ pub use pond::Pond;
 pub use rng::Rng;
 pub use rules::{Mechanic, Rules};
 pub use terrain::Terrain;
-pub use trees::{Branch, Tree, TreeKind};
+pub use trees::{Branch, Tier, Tree, TreeKind};
 pub use world::{
     crescendo_spread, min_archer_gap, Archer, Arrow, ArrowKind, ArrowState, Balloon, BowPose,
     Event, Material, Obstacle, ObstacleLook, Shot, Side, Target, TurnResult, Volley, World,
