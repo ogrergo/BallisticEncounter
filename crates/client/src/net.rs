@@ -9,6 +9,8 @@ use ballistic_proto::{ClientMsg, ServerMsg};
 pub enum NetState {
     Connecting,
     Open,
+    /// Coupée : `web/net.js` essaie de reprendre notre place dans le salon.
+    Reconnecting,
     /// Fermée ou perdue.
     Lost,
 }
@@ -49,10 +51,23 @@ impl Net {
         Self(())
     }
 
+    /// Reprend la place qu'on avait dans un salon juste avant (page rechargée
+    /// ou rouverte), s'il y en avait une.
+    pub fn resume(url: &str) -> Option<Self> {
+        imp::resume(url).then_some(Self(()))
+    }
+
+    /// Jeton de notre ancienne place dans le salon `code`, si on en avait une.
+    pub fn saved_token(code: &str) -> Option<String> {
+        let token = imp::load_token(code);
+        (!token.is_empty()).then_some(token)
+    }
+
     pub fn state(&self) -> NetState {
         match imp::state() {
             1 => NetState::Connecting,
             2 => NetState::Open,
+            4 => NetState::Reconnecting,
             _ => NetState::Lost,
         }
     }
@@ -91,6 +106,8 @@ mod imp {
     extern "C" {
         fn net_server_url(ptr: *mut u8, cap: u32) -> u32;
         fn net_connect(ptr: *const u8, len: u32);
+        fn net_resume(ptr: *const u8, len: u32) -> u32;
+        fn net_load_token(code: *const u8, len: u32, ptr: *mut u8, cap: u32) -> u32;
         fn net_send(ptr: *const u8, len: u32);
         fn net_state() -> i32;
         fn net_next_len() -> i32;
@@ -133,6 +150,24 @@ mod imp {
         unsafe { net_connect(url.as_ptr(), url.len() as u32) }
     }
 
+    pub fn resume(url: &str) -> bool {
+        unsafe { net_resume(url.as_ptr(), url.len() as u32) == 1 }
+    }
+
+    pub fn load_token(code: &str) -> String {
+        let mut buf = vec![0u8; 64];
+        let len = unsafe {
+            net_load_token(
+                code.as_ptr(),
+                code.len() as u32,
+                buf.as_mut_ptr(),
+                buf.len() as u32,
+            )
+        };
+        buf.truncate(len as usize);
+        String::from_utf8(buf).unwrap_or_default()
+    }
+
     pub fn send(text: &str) {
         unsafe { net_send(text.as_ptr(), text.len() as u32) }
     }
@@ -162,7 +197,7 @@ mod imp {
     /// Version attendue par `web/net.js` (vérifiée au chargement par gl.js).
     #[no_mangle]
     pub extern "C" fn ballistic_net_crate_version() -> u32 {
-        3
+        4
     }
 }
 
@@ -172,6 +207,12 @@ mod imp {
         String::new()
     }
     pub fn connect(_url: &str) {}
+    pub fn resume(_url: &str) -> bool {
+        false
+    }
+    pub fn load_token(_code: &str) -> String {
+        String::new()
+    }
     pub fn send(_text: &str) {}
     pub fn state() -> i32 {
         3

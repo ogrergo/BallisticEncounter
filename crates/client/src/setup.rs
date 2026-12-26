@@ -40,6 +40,7 @@ pub fn camp(settings: &Settings, name: &str) -> Camp {
         color: render::player_color(i),
         character,
         ready: false,
+        away: false,
     };
     let name = if name.is_empty() {
         tr("Toi", "You")

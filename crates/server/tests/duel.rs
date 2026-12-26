@@ -3,7 +3,7 @@
 use ballistic_core::{
     best_shot, Character, Config, GameMode, MapKind, Match, Mechanic, Phase, Settings,
 };
-use ballistic_proto::{ClientMsg, ServerMsg, Shot};
+use ballistic_proto::{Claim, ClientMsg, Link, PlayedTurn, ServerMsg, Shot};
 use ballistic_server::{app, AppState, Timing};
 use futures_util::{SinkExt, StreamExt};
 use std::time::Duration;
@@ -15,12 +15,21 @@ type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// Lance un serveur aux durées raccourcies ; renvoie l'URL de la WebSocket.
 async fn server(prep_ms: u64) -> String {
-    let timing = Timing {
+    server_with(timing(prep_ms)).await
+}
+
+fn timing(prep_ms: u64) -> Timing {
+    Timing {
         prep: Duration::from_millis(prep_ms),
         grace: Duration::from_millis(20),
         display_scale: 0.0,
         waiting_timeout: Duration::from_secs(5),
-    };
+        away_skip: Duration::from_millis(100),
+        ..Timing::default()
+    }
+}
+
+async fn server_with(timing: Timing) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -122,7 +131,10 @@ async fn recv_raw(ws: &mut Ws) -> ServerMsg {
             .expect("connexion ouverte")
             .unwrap();
         if let Message::Text(t) = frame {
-            return ServerMsg::from_json(&t).expect("message valide");
+            match ServerMsg::from_json(&t).expect("message valide") {
+                ServerMsg::Alive => {}
+                msg => return msg,
+            }
         }
     }
 }
@@ -145,6 +157,33 @@ fn room_on(map: &str, mode: &str, ready: &[bool], you: usize) -> ServerMsg {
         characters: (0..ready.len())
             .map(|i| Character::for_slot(i).id().to_string())
             .collect(),
+        away: vec![false; ready.len()],
+    }
+}
+
+/// Place reçue : code du salon, jeton, et si c'est une ancienne place.
+async fn seat(ws: &mut Ws) -> (String, String, bool) {
+    match recv(ws).await {
+        ServerMsg::Seat {
+            code,
+            token,
+            resumed,
+        } => (code, token, resumed),
+        other => panic!("Seat attendu, pas {other:?}"),
+    }
+}
+
+/// Rejoindre en tapant le code, sans ancienne place.
+fn join_msg(code: &str) -> ClientMsg {
+    claim_msg(code, None, Claim::New, "")
+}
+
+fn claim_msg(code: &str, token: Option<&str>, claim: Claim, name: &str) -> ClientMsg {
+    ClientMsg::Join {
+        code: code.into(),
+        token: token.map(Into::into),
+        claim,
+        name: name.into(),
     }
 }
 
@@ -152,20 +191,13 @@ fn room_on(map: &str, mode: &str, ready: &[bool], you: usize) -> ServerMsg {
 async fn join(url: &str) -> (Ws, Ws) {
     let mut a = connect(url).await;
     send(&mut a, ClientMsg::Create).await;
-    let ServerMsg::Created { code } = recv(&mut a).await else {
-        panic!("Created attendu")
-    };
+    let (code, ..) = seat(&mut a).await;
     assert_eq!(code.len(), 4);
     assert_eq!(recv(&mut a).await, room(&[false], 0));
     let mut b = connect(url).await;
     // Le code est insensible à la casse.
-    send(
-        &mut b,
-        ClientMsg::Join {
-            code: code.to_lowercase(),
-        },
-    )
-    .await;
+    send(&mut b, join_msg(&code.to_lowercase())).await;
+    let _ = seat(&mut b).await;
     assert_eq!(recv(&mut a).await, room(&[false, false], 0));
     assert_eq!(recv(&mut b).await, room(&[false, false], 1));
     (a, b)
@@ -440,13 +472,7 @@ async fn the_map_is_shared_in_the_room() {
 async fn unknown_code_is_an_error() {
     let url = server(1000).await;
     let mut c = connect(&url).await;
-    send(
-        &mut c,
-        ClientMsg::Join {
-            code: "ZZZZ".into(),
-        },
-    )
-    .await;
+    send(&mut c, join_msg("ZZZZ")).await;
     assert!(matches!(recv(&mut c).await, ServerMsg::Error { .. }));
 }
 
@@ -455,13 +481,12 @@ async fn fifth_player_is_refused() {
     let url = server(1000).await;
     let mut a = connect(&url).await;
     send(&mut a, ClientMsg::Create).await;
-    let ServerMsg::Created { code } = recv(&mut a).await else {
-        panic!()
-    };
+    let (code, ..) = seat(&mut a).await;
     let mut others = Vec::new();
     for k in 1..4 {
         let mut c = connect(&url).await;
-        send(&mut c, ClientMsg::Join { code: code.clone() }).await;
+        send(&mut c, join_msg(&code)).await;
+        let _ = seat(&mut c).await;
         let ServerMsg::Room { players, you, .. } = recv(&mut c).await else {
             panic!("Room attendu")
         };
@@ -469,7 +494,7 @@ async fn fifth_player_is_refused() {
         others.push(c);
     }
     let mut e = connect(&url).await;
-    send(&mut e, ClientMsg::Join { code }).await;
+    send(&mut e, join_msg(&code)).await;
     assert!(matches!(recv(&mut e).await, ServerMsg::Error { .. }));
 }
 
@@ -480,14 +505,13 @@ async fn three_players_play_together() {
     let url = server(1000).await;
     let mut a = connect(&url).await;
     send(&mut a, ClientMsg::Create).await;
-    let ServerMsg::Created { code } = recv(&mut a).await else {
-        panic!()
-    };
+    let (code, ..) = seat(&mut a).await;
     let _ = recv(&mut a).await;
     let mut ws = vec![a];
     for _ in 1..3 {
         let mut c = connect(&url).await;
-        send(&mut c, ClientMsg::Join { code: code.clone() }).await;
+        send(&mut c, join_msg(&code)).await;
+        let _ = seat(&mut c).await;
         ws.push(c);
         // Chacun reçoit le nouvel état du salon.
         for w in ws.iter_mut() {
@@ -678,8 +702,8 @@ async fn a_shot_for_an_old_turn_is_ignored() {
 #[tokio::test]
 async fn leaving_notifies_the_opponent() {
     let url = server(1000).await;
-    let (mut a, b, _) = pair(&url).await;
-    drop(b);
+    let (mut a, mut b, _) = pair(&url).await;
+    send(&mut b, ClientMsg::Leave).await;
     loop {
         match recv(&mut a).await {
             ServerMsg::OpponentLeft => break,
@@ -816,7 +840,7 @@ async fn leaving_after_the_match_keeps_the_room() {
     )
     .await;
     assert_eq!(recv(&mut a).await, room(&[false, false], 0));
-    drop(b);
+    send(&mut b, ClientMsg::Leave).await;
     assert_eq!(recv(&mut a).await, room(&[false], 0));
 }
 
@@ -854,4 +878,372 @@ async fn a_new_map_seed_is_shared_and_used_by_the_match() {
         panic!("Start attendu")
     };
     assert_eq!(map_seed, sa);
+}
+
+/// Crée un salon et y assied `names.len()` joueurs. Renvoie le code, les
+/// connexions et les jetons ; tous les messages d'arrivée sont lus.
+async fn fill(url: &str, names: &[&str]) -> (String, Vec<Ws>, Vec<String>) {
+    let (mut all, mut tokens, mut code) = (Vec::new(), Vec::new(), String::new());
+    for (k, name) in names.iter().enumerate() {
+        let mut ws = connect(url).await;
+        let hello = if k == 0 {
+            ClientMsg::Create
+        } else {
+            join_msg(&code)
+        };
+        send(&mut ws, hello).await;
+        let (c, token, resumed) = seat(&mut ws).await;
+        assert!(!resumed);
+        code = c;
+        tokens.push(token);
+        all.push(ws);
+        everyone(&mut all).await;
+        let name = name.to_string();
+        send(&mut all[k], ClientMsg::SetName { name }).await;
+        everyone(&mut all).await;
+    }
+    (code, all, tokens)
+}
+
+/// Un message pour chacun ; renvoie celui du premier.
+async fn everyone(all: &mut [Ws]) -> ServerMsg {
+    let mut first = None;
+    for ws in all.iter_mut() {
+        let msg = recv(ws).await;
+        first.get_or_insert(msg);
+    }
+    first.expect("au moins un joueur")
+}
+
+/// Tout le monde est prêt : le match part, premier tour ouvert.
+async fn launch(all: &mut [Ws]) {
+    for k in 0..all.len() {
+        send(&mut all[k], ClientMsg::Ready { ready: true }).await;
+        everyone(all).await;
+    }
+    assert!(matches!(everyone(all).await, ServerMsg::Start { .. }));
+    assert!(matches!(everyone(all).await, ServerMsg::Prepare { .. }));
+}
+
+/// Pseudos et joueurs coupés d'un état du salon.
+fn who(msg: ServerMsg) -> (Vec<String>, Vec<bool>) {
+    match msg {
+        ServerMsg::Room { names, away, .. } => (names, away),
+        other => panic!("Room attendu, pas {other:?}"),
+    }
+}
+
+fn lob() -> ClientMsg {
+    ClientMsg::Shot {
+        shot: Shot {
+            angle: 1.2,
+            power: 0.2,
+        },
+        round: None,
+        turn: None,
+    }
+}
+
+/// Attend le premier message qui convient.
+async fn until<T>(ws: &mut Ws, mut pick: impl FnMut(ServerMsg) -> Option<T>) -> T {
+    for _ in 0..100 {
+        if let Some(found) = pick(recv(ws).await) {
+            return found;
+        }
+    }
+    panic!("message attendu jamais reçu");
+}
+
+/// Au salon, un joueur coupé garde sa place (marqué absent) et la retrouve
+/// avec son pseudo et son personnage : jamais en double.
+#[tokio::test]
+async fn a_lost_player_gets_the_same_seat_back_in_the_room() {
+    let url = server(1000).await;
+    let (code, mut all, tokens) = fill(&url, &["Ana", "Zoé"]).await;
+    let names = vec!["Ana".to_string(), "Zoé".to_string()];
+    let id = "viking".to_string();
+    send(&mut all[1], ClientMsg::SetCharacter { id }).await;
+    everyone(&mut all).await;
+    drop(all.pop());
+    assert_eq!(
+        who(recv(&mut all[0]).await),
+        (names.clone(), vec![false, true])
+    );
+    // Reconnexion de la page, onglet rouvert, ou code retapé (avec le jeton,
+    // ou avec le même pseudo depuis un autre appareil).
+    for (token, claim, name) in [
+        (Some(&tokens[1]), Claim::Back, ""),
+        (Some(&tokens[1]), Claim::Reload, ""),
+        (Some(&tokens[1]), Claim::Reopen, ""),
+        (Some(&tokens[1]), Claim::New, "Zoé"),
+        (None, Claim::New, " Zoé "),
+    ] {
+        let mut b = connect(&url).await;
+        send(
+            &mut b,
+            claim_msg(&code, token.map(String::as_str), claim, name),
+        )
+        .await;
+        assert!(seat(&mut b).await.2, "{claim:?} : ancienne place attendue");
+        let ServerMsg::Room {
+            names: seen,
+            characters,
+            you,
+            ..
+        } = recv(&mut b).await
+        else {
+            panic!("Room attendu")
+        };
+        assert_eq!((&seen, you), (&names, 1));
+        assert_eq!(characters[1], "viking");
+        assert_eq!(
+            who(recv(&mut all[0]).await),
+            (names.clone(), vec![false, false])
+        );
+        drop(b);
+        assert_eq!(who(recv(&mut all[0]).await).1, vec![false, true]);
+    }
+}
+
+/// La page se reconnecte avant que le serveur ait vu la coupure : elle prend
+/// la place, et la fin de l'ancienne connexion n'y change rien.
+#[tokio::test]
+async fn reconnecting_before_the_loss_is_seen_replaces_the_old_connection() {
+    let url = server(1000).await;
+    let (code, mut all, tokens) = fill(&url, &["Ana", "Zoé"]).await;
+    let mut old = all.pop().unwrap();
+    // Un autre onglet ne vole pas la place d'un joueur connecté.
+    let mut tab = connect(&url).await;
+    send(
+        &mut tab,
+        claim_msg(&code, Some(&tokens[1]), Claim::Reopen, ""),
+    )
+    .await;
+    assert!(matches!(recv(&mut tab).await, ServerMsg::Error { .. }));
+    let mut b = connect(&url).await;
+    send(&mut b, claim_msg(&code, Some(&tokens[1]), Claim::Back, "")).await;
+    assert!(seat(&mut b).await.2);
+    assert_eq!(recv(&mut old).await, ServerMsg::Replaced);
+    all.push(b);
+    assert_eq!(who(everyone(&mut all).await).1, vec![false, false]);
+    // L'ancienne parle encore, puis se ferme : sans effet.
+    send(&mut old, ClientMsg::Leave).await;
+    drop(old);
+    send(&mut all[1], ClientMsg::Ready { ready: true }).await;
+    let ServerMsg::Room { ready, away, .. } = everyone(&mut all).await else {
+        panic!("Room attendu")
+    };
+    assert_eq!((ready, away), (vec![false, true], vec![false, false]));
+}
+
+/// Le scénario de Louis : un joueur est coupé en plein match, l'autre ramène
+/// tout le monde au salon, le premier revient. Il n'y est qu'une fois.
+#[tokio::test]
+async fn back_to_room_while_a_player_is_away_keeps_one_seat() {
+    let url = server(5000).await;
+    let (code, mut all, tokens) = fill(&url, &["Ana", "Zoé"]).await;
+    launch(&mut all).await;
+    drop(all.pop());
+    assert_eq!(
+        recv(&mut all[0]).await,
+        ServerMsg::Links {
+            links: vec![Link::Online, Link::Away]
+        }
+    );
+    send(&mut all[0], ClientMsg::BackToRoom).await;
+    assert_eq!(who(recv(&mut all[0]).await).1, vec![false, true]);
+    // Seul connecté, il ne peut pas lancer sans l'autre.
+    send(&mut all[0], ClientMsg::Ready { ready: true }).await;
+    assert!(matches!(recv(&mut all[0]).await, ServerMsg::Room { .. }));
+    let mut b = connect(&url).await;
+    send(&mut b, claim_msg(&code, Some(&tokens[1]), Claim::Back, "")).await;
+    assert!(seat(&mut b).await.2);
+    all.push(b);
+    let (names, away) = who(everyone(&mut all).await);
+    assert_eq!(names, vec!["Ana", "Zoé"]);
+    assert_eq!(away, vec![false, false]);
+}
+
+/// Coupé en plein match, un joueur reçoit de quoi le rejouer : les tours
+/// joués, le tour ouvert et le même `Start`. Il peut tirer aussitôt.
+#[tokio::test]
+async fn a_lost_player_rejoins_the_match() {
+    let url = server(3000).await;
+    let (code, mut all, tokens) = fill(&url, &["Ana", "Zoé"]).await;
+    launch(&mut all).await;
+    drop(all.pop());
+    assert!(matches!(recv(&mut all[0]).await, ServerMsg::Links { .. }));
+    // Le premier tour part sans lui, bien avant la fin du chrono.
+    let before = std::time::Instant::now();
+    send(&mut all[0], lob()).await;
+    let ServerMsg::Turn { shots, hp } = recv(&mut all[0]).await else {
+        panic!("Turn attendu")
+    };
+    assert!(before.elapsed() < Duration::from_millis(1500));
+    assert!(shots[0].is_some() && shots[1].is_none());
+    assert!(matches!(
+        recv(&mut all[0]).await,
+        ServerMsg::Prepare { turn: 1, .. }
+    ));
+
+    let mut b = connect(&url).await;
+    send(
+        &mut b,
+        claim_msg(&code, Some(&tokens[1]), Claim::Reload, ""),
+    )
+    .await;
+    assert!(seat(&mut b).await.2);
+    let ServerMsg::Resume { turns, open } = recv(&mut b).await else {
+        panic!("Resume attendu")
+    };
+    assert_eq!(
+        turns,
+        vec![PlayedTurn {
+            round: 0,
+            turn: 0,
+            shots,
+            hp
+        }]
+    );
+    let open = open.expect("tour ouvert");
+    assert_eq!((open.round, open.turn), (0, 1));
+    assert!(open.ms > 1000 && open.ms <= 3000);
+    assert!(matches!(
+        recv(&mut b).await,
+        ServerMsg::Start {
+            you: 1,
+            players: 2,
+            ..
+        }
+    ));
+    all.push(b);
+    assert_eq!(
+        everyone(&mut all).await,
+        ServerMsg::Links {
+            links: vec![Link::Online; 2]
+        }
+    );
+    send(&mut all[1], lob()).await;
+    assert_eq!(
+        recv(&mut all[0]).await,
+        ServerMsg::OpponentReady { player: 1 }
+    );
+    send(&mut all[0], lob()).await;
+    let fired = until(&mut all[0], |m| match m {
+        ServerMsg::Turn { shots, .. } => Some(shots),
+        _ => None,
+    })
+    .await;
+    assert!(fired.iter().all(Option::is_some));
+}
+
+/// Trois joueurs : un départ n'arrête plus le match des deux autres, et on
+/// ne s'invite pas en plein match.
+#[tokio::test]
+async fn the_match_goes_on_when_one_of_three_leaves() {
+    let url = server(3000).await;
+    let (code, mut all, _) = fill(&url, &["Ana", "Zoé", "Max"]).await;
+    launch(&mut all).await;
+    let mut gone = all.remove(1);
+    send(&mut gone, ClientMsg::Leave).await;
+    let links = vec![Link::Online, Link::Left, Link::Online];
+    assert_eq!(everyone(&mut all).await, ServerMsg::Links { links });
+    let mut d = connect(&url).await;
+    send(&mut d, join_msg(&code)).await;
+    assert_eq!(
+        recv(&mut d).await,
+        ServerMsg::Error {
+            message: "Partie en cours dans ce salon".into()
+        }
+    );
+    // Le tour part dès que les deux restants ont tiré.
+    send(&mut all[0], lob()).await;
+    send(&mut all[1], lob()).await;
+    let shots = until(&mut all[0], |m| match m {
+        ServerMsg::Turn { shots, .. } => Some(shots),
+        _ => None,
+    })
+    .await;
+    let fired: Vec<bool> = shots.iter().map(Option::is_some).collect();
+    assert_eq!(fired, vec![true, false, true]);
+    // Le deuxième départ, lui, l'arrête : le dernier revient au salon.
+    send(&mut all[1], ClientMsg::Leave).await;
+    until(&mut all[0], |m| {
+        (m == ServerMsg::OpponentLeft).then_some(())
+    })
+    .await;
+    assert_eq!(who(recv(&mut all[0]).await).0, vec!["Ana"]);
+}
+
+/// Une place n'est gardée qu'un temps : passé ce délai, le salon l'oublie,
+/// et la page qui revient s'assied à une nouvelle place.
+#[tokio::test]
+async fn an_empty_seat_is_freed_after_a_while() {
+    let url = server_with(Timing {
+        hold_room: Duration::from_millis(200),
+        hold_match: Duration::from_millis(200),
+        ..timing(5000)
+    })
+    .await;
+    let (code, mut all, tokens) = fill(&url, &["Ana", "Zoé"]).await;
+    drop(all.pop());
+    assert_eq!(who(recv(&mut all[0]).await).1, vec![false, true]);
+    assert_eq!(who(recv(&mut all[0]).await).0, vec!["Ana"]);
+    let mut b = connect(&url).await;
+    send(
+        &mut b,
+        claim_msg(&code, Some(&tokens[1]), Claim::Reload, ""),
+    )
+    .await;
+    assert!(matches!(recv(&mut b).await, ServerMsg::Error { .. }));
+    send(&mut b, claim_msg(&code, Some(&tokens[1]), Claim::Back, "")).await;
+    assert!(!seat(&mut b).await.2, "nouvelle place attendue");
+    all.push(b);
+    assert_eq!(who(everyone(&mut all).await).0.len(), 2);
+    // En match : l'adversaire absent trop longtemps, retour au salon.
+    launch(&mut all).await;
+    drop(all.pop());
+    until(&mut all[0], |m| {
+        (m == ServerMsg::OpponentLeft).then_some(())
+    })
+    .await;
+    assert_eq!(who(recv(&mut all[0]).await).0, vec!["Ana"]);
+}
+
+/// Tout le monde est coupé en même temps : le match attend, et le premier
+/// revenu a tout son temps.
+#[tokio::test]
+async fn the_match_waits_when_everyone_is_away() {
+    let url = server(400).await;
+    let (code, mut all, tokens) = fill(&url, &["Ana", "Zoé"]).await;
+    launch(&mut all).await;
+    all.clear();
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let mut a = connect(&url).await;
+    send(&mut a, claim_msg(&code, Some(&tokens[0]), Claim::Back, "")).await;
+    assert!(seat(&mut a).await.2);
+    let ServerMsg::Resume { turns, open } = recv(&mut a).await else {
+        panic!("Resume attendu")
+    };
+    assert!(turns.is_empty(), "aucun tour ne s'est joué sans personne");
+    assert!(open.is_some_and(|o| o.ms > 300));
+}
+
+/// Réseau coupé sans que la socket se ferme (Wi-Fi perdu) : le serveur le
+/// voit à l'absence de réponse aux pings.
+#[tokio::test]
+async fn a_silent_connection_is_lost() {
+    let url = server_with(Timing {
+        heartbeat: Duration::from_millis(50),
+        silence: Duration::from_millis(400),
+        ..timing(5000)
+    })
+    .await;
+    let (_, mut all, _) = fill(&url, &["Ana", "Zoé"]).await;
+    // B garde sa socket ouverte mais ne répond plus ; A lit, donc répond.
+    let _silent = all.pop();
+    assert_eq!(who(recv(&mut all[0]).await).1, vec![false, true]);
+    // A, connecté et muet lui aussi mais vivant, est toujours là.
+    let still = tokio::time::timeout(Duration::from_millis(900), recv(&mut all[0])).await;
+    assert!(still.is_err(), "reçu {still:?}");
 }

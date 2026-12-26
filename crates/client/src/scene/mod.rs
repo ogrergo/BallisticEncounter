@@ -76,6 +76,8 @@ pub struct Guest {
     pub color: Color,
     pub character: Character,
     pub ready: bool,
+    /// Déconnecté, sa place est gardée.
+    pub away: bool,
 }
 
 /// Ce qu'il y a au camp.
@@ -1074,9 +1076,12 @@ impl Scene {
         let paint = &self.paint;
         let free = crate::i18n::tr("Place libre", "Open spot");
         let name = guest.map_or(free, |g| g.name.as_str());
-        let ready = guest.is_some_and(|g| g.ready);
+        let away = guest.is_some_and(|g| g.away);
+        let ready = guest.is_some_and(|g| g.ready) && !away;
         let size = paint.fit(name, 20.0, 116.0);
-        let w = paint.width(name, size) + 50.0;
+        // Le maillon cassé est plus large que la pastille.
+        let mark = if away { 40.0 } else { 32.0 };
+        let w = paint.width(name, size) + mark + 18.0;
         let r = Rect::new(c.x - w / 2.0, c.y - 17.0, w, 34.0);
         paint.light(0.95);
         let points = style::round_rect(r.point(), r.point() + r.size(), 12.0);
@@ -1090,6 +1095,9 @@ impl Scene {
             let check =
                 [(11.0, 17.0), (16.0, 23.0), (25.0, 11.0)].map(|(x, y)| r.point() + vec2(x, y));
             Pen::screen(0.0).stroke(&check, 4.5, rgb(0x62946f));
+        } else if away {
+            paint.light(0.3);
+            crate::render::broken_link(r.point() + vec2(21.0, 17.0), 23.0, crate::render::ACCENT);
         } else {
             let color = guest.map_or(HONEY, |g| mix(g.color, WHITE, 0.24));
             let dot = r.point() + vec2(18.0, 17.0);
@@ -1100,7 +1108,7 @@ impl Scene {
             }
         }
         paint.light(0.3);
-        let at = r.point() + vec2(32.0, 17.0);
+        let at = r.point() + vec2(mark, 17.0);
         paint.text(name, at, size, fade(TEXT, alpha), Align::Left);
     }
 

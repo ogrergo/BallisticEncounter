@@ -956,6 +956,41 @@ pub fn button(label: &str, center: Vec2, width: f32) -> bool {
     hover && is_mouse_button_pressed(MouseButton::Left)
 }
 
+/// Maillon cassé : ce joueur a perdu la connexion. Deux anneaux de chaîne qui
+/// ne se touchent plus, et les éclats de la cassure entre eux.
+pub fn broken_link(center: Vec2, size: f32, color: Color) {
+    let along = vec2(1.0, -1.0).normalize();
+    let across = vec2(along.y, -along.x);
+    let at = |x: f32, y: f32| center + (along * x + across * y) * size;
+    let mut lines: Vec<Vec<Vec2>> = Vec::new();
+    for side in [-1.0f32, 1.0] {
+        // Un anneau ouvert du côté de la cassure.
+        let (near, far, half) = (0.17 * side, 0.42 * side, 0.19);
+        let mut ring = vec![at(near, half)];
+        for k in 0..=8 {
+            let a = std::f32::consts::FRAC_PI_2 * (1.0 - k as f32 / 4.0);
+            ring.push(at(far + side * half * a.cos(), half * a.sin()));
+        }
+        ring.push(at(near, -half));
+        lines.push(ring);
+        for tilt in [-0.12f32, 0.12] {
+            let y = 0.3 * side;
+            lines.push(vec![at(tilt * 0.6, y), at(tilt * 1.6, y + 0.2 * side)]);
+        }
+    }
+    let width = (size * 0.12).max(2.0);
+    for (w, c) in [(width + 3.0, WHITE), (width, color)] {
+        for line in &lines {
+            for ends in line.windows(2) {
+                draw_line(ends[0].x, ends[0].y, ends[1].x, ends[1].y, w, c);
+            }
+            for p in line {
+                draw_circle(p.x, p.y, w / 2.0, c);
+            }
+        }
+    }
+}
+
 /// Texte centré horizontalement, en coordonnées écran.
 pub fn centered_text(s: &str, y: f32, size: f32, color: Color) {
     let m = measure(s, size);

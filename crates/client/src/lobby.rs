@@ -13,7 +13,9 @@ use crate::scene::shapes::{CREAM, PINK};
 use crate::scene::{sign_rect, Camp, Guest, Scene};
 use crate::style::{mix, rgb};
 use ballistic_core::{Character, Settings, MAX_PLAYERS};
-use ballistic_proto::{clean_name, name_char_ok, ClientMsg, ServerMsg, NAME_MAX};
+use ballistic_proto::{
+    clean_name, name_char_ok, Claim, ClientMsg, OpenTurn, PlayedTurn, ServerMsg, NAME_MAX,
+};
 use macroquad::prelude::*;
 
 /// Longueur des codes de salon.
@@ -26,6 +28,8 @@ enum Stage {
     Typing { code: String },
     /// Connexion au serveur, puis envoi de `first`.
     Connecting { net: Net, first: ClientMsg },
+    /// Page rechargée : on reprend la place qu'on avait dans un salon.
+    Resuming { net: Net },
     /// Dans le salon : on attend l'adversaire et on règle les mécaniques.
     Waiting {
         net: Net,
@@ -56,6 +60,25 @@ struct RoomState {
     you: usize,
     /// Pseudos, dans le même ordre.
     names: Vec<String>,
+    /// Joueurs déconnectés, dans le même ordre.
+    away: Vec<bool>,
+}
+
+/// Se présente à une nouvelle place : pseudo et personnage.
+pub fn introduce(net: &Net) {
+    net.send(&ClientMsg::SetName {
+        name: clean_name(&Net::load_name()),
+    });
+    net.send(&ClientMsg::SetCharacter {
+        id: remembered_character().id().to_string(),
+    });
+}
+
+/// Ce qu'on a manqué d'un match en cours, avec l'heure où on l'a appris.
+pub struct Missed {
+    pub at: f64,
+    pub turns: Vec<PlayedTurn>,
+    pub open: Option<OpenTurn>,
 }
 
 /// Ce que l'écran demande à l'application.
@@ -76,6 +99,8 @@ pub enum LobbyOutcome {
         rest: Vec<ServerMsg>,
         /// Code du salon, pour y revenir après le match.
         code: Option<String>,
+        /// Match déjà commencé, qu'on rejoint : ce qui s'y est passé.
+        missed: Option<Missed>,
     },
 }
 
@@ -91,7 +116,20 @@ pub struct Lobby {
     /// Message affiché quelques secondes dans le salon (pourquoi on y est
     /// revenu), avec l'heure de fin.
     notice: Option<(String, f64)>,
+    /// Reçu juste avant le `Start` d'un match déjà commencé.
+    missed: Option<Missed>,
 }
+
+/// Notre place est prise par une autre page (français, anglais).
+pub const REPLACED: (&str, &str) = (
+    "Tu joues maintenant dans un autre onglet",
+    "You are now playing in another tab",
+);
+/// Notre connexion est coupée, elle va peut-être revenir (français, anglais).
+pub const RECONNECTING: (&str, &str) = (
+    "Connexion perdue, on te reconnecte...",
+    "Connection lost, reconnecting you...",
+);
 
 /// Durée d'affichage d'un message dans le salon (s).
 const NOTICE_TIME: f64 = 6.0;
@@ -105,7 +143,19 @@ impl Lobby {
             pending: Vec::new(),
             picker: Picker::new(),
             notice: None,
+            missed: None,
         }
+    }
+
+    /// Au chargement de la page : si on était dans un salon ou un match juste
+    /// avant, y retourne.
+    pub fn reopen() -> Option<Self> {
+        let url = ballistic_proto::versioned_url(&Net::server_url()?);
+        let net = Net::resume(&url)?;
+        Some(Self {
+            stage: Stage::Resuming { net },
+            ..Self::new()
+        })
     }
 
     /// Retour dans le salon `code` pendant ou après un match, sur la même
@@ -128,6 +178,7 @@ impl Lobby {
             pending,
             picker: Picker::new(),
             notice: notice.map(|n| (n, get_time() + NOTICE_TIME)),
+            missed: None,
         }
     }
 
@@ -195,14 +246,8 @@ impl Lobby {
                 NetState::Connecting => {}
                 NetState::Open => {
                     net.send(first);
-                    net.send(&ClientMsg::SetName {
-                        name: self.name.clone(),
-                    });
-                    net.send(&ClientMsg::SetCharacter {
-                        id: remembered_character().id().to_string(),
-                    });
                     let code = match first {
-                        ClientMsg::Join { code } => Some(code.clone()),
+                        ClientMsg::Join { code, .. } => Some(code.clone()),
                         _ => None,
                     };
                     let Stage::Connecting { net, .. } =
@@ -216,7 +261,7 @@ impl Lobby {
                         room: None,
                     };
                 }
-                NetState::Lost => self.fail(
+                NetState::Lost | NetState::Reconnecting => self.fail(
                     tr(
                         "Impossible de joindre le serveur",
                         "Cannot reach the server",
@@ -224,25 +269,51 @@ impl Lobby {
                     .into(),
                 ),
             },
+            Stage::Resuming { net } => match net.state() {
+                NetState::Open => {
+                    let Stage::Resuming { net } = std::mem::replace(&mut self.stage, Stage::Choose)
+                    else {
+                        unreachable!()
+                    };
+                    self.stage = Stage::Waiting {
+                        net,
+                        code: None,
+                        room: None,
+                    };
+                }
+                NetState::Connecting | NetState::Reconnecting => {}
+                // Trop tard, la place n'est plus gardée : le menu, comme si
+                // de rien n'était.
+                NetState::Lost => return LobbyOutcome::Back,
+            },
             Stage::Waiting {
                 net, code, room, ..
             } => {
-                if net.state() == NetState::Lost {
-                    self.fail(
-                        tr(
-                            "Connexion au serveur perdue",
-                            "Lost connection to the server",
-                        )
-                        .into(),
-                    );
-                    return LobbyOutcome::Continue;
-                }
+                let lost = net.state() == NetState::Lost;
                 let mut received = std::mem::take(&mut self.pending);
                 received.extend(net.poll());
                 let mut messages = received.into_iter();
                 while let Some(msg) = messages.next() {
                     match msg {
-                        ServerMsg::Created { code: c } => *code = Some(c),
+                        ServerMsg::Seat {
+                            code: c, resumed, ..
+                        } => {
+                            *code = Some(c);
+                            if !resumed {
+                                introduce(net);
+                            }
+                        }
+                        ServerMsg::Resume { turns, open } => {
+                            self.missed = Some(Missed {
+                                at: get_time(),
+                                turns,
+                                open,
+                            });
+                        }
+                        ServerMsg::Replaced => {
+                            self.fail(tr(REPLACED.0, REPLACED.1).into());
+                            return LobbyOutcome::Continue;
+                        }
                         ServerMsg::Room {
                             mechanics,
                             mode: _,
@@ -253,8 +324,10 @@ impl Lobby {
                             names,
                             map_seed,
                             characters,
+                            away,
                         } => {
                             *room = Some(RoomState {
+                                away,
                                 settings: Settings::from_ids(&map, &mechanics, map_seed),
                                 characters: characters_of(&characters),
                                 players,
@@ -289,6 +362,7 @@ impl Lobby {
                                 names,
                                 characters: characters_of(&characters),
                                 rest: messages.collect(),
+                                missed: self.missed.take(),
                             };
                         }
                         ServerMsg::Error { message } => {
@@ -297,6 +371,15 @@ impl Lobby {
                         }
                         _ => {}
                     }
+                }
+                if lost {
+                    self.fail(
+                        tr(
+                            "Connexion au serveur perdue",
+                            "Lost connection to the server",
+                        )
+                        .into(),
+                    );
                 }
             }
         }
@@ -320,7 +403,10 @@ impl Lobby {
 
     /// La caméra doit-elle être au feu de camp ?
     pub fn at_camp(&self) -> bool {
-        matches!(self.stage, Stage::Connecting { .. } | Stage::Waiting { .. })
+        matches!(
+            self.stage,
+            Stage::Connecting { .. } | Stage::Resuming { .. } | Stage::Waiting { .. }
+        )
     }
 
     /// Zone à garder visible quand le clavier du téléphone est ouvert.
@@ -336,9 +422,11 @@ impl Lobby {
     pub fn camp(&self) -> Option<Camp> {
         let (code, room) = match &self.stage {
             Stage::Waiting { code, room, .. } => (code.as_deref(), room.as_ref()),
-            Stage::Connecting { .. } => (None, None),
+            Stage::Connecting { .. } | Stage::Resuming { .. } => (None, None),
             _ => return None,
         };
+        let cut =
+            matches!(&self.stage, Stage::Waiting { net, .. } if net.state() != NetState::Open);
         let Some(room) = room else {
             // En route : la place est prête, les autres arrivent.
             return Some(Camp {
@@ -359,6 +447,7 @@ impl Lobby {
             color: render::player_color(i),
             character: room.characters.get(i).copied().unwrap_or_default(),
             ready: room.ready.get(i).copied().unwrap_or(false),
+            away: room.away.get(i).copied().unwrap_or(false) || (cut && i == room.you),
         };
         // Les autres joueurs dans l'ordre, puis les places libres.
         let mut others: Vec<Option<Guest>> = (0..room.ready.len())
@@ -395,6 +484,7 @@ impl Lobby {
             color: render::player_color(0),
             character: remembered_character(),
             ready: false,
+            away: false,
         }
     }
 
@@ -470,12 +560,24 @@ impl Lobby {
                     );
                 }
                 match choice {
-                    Some(1) if full => self.connect(ClientMsg::Join { code }),
+                    Some(1) if full => {
+                        // Le salon nous connaît peut-être déjà : on y reprend
+                        // notre place au lieu d'y être en double.
+                        let first = ClientMsg::Join {
+                            token: Net::saved_token(&code),
+                            claim: Claim::New,
+                            name: clean_name(&self.name),
+                            code,
+                        };
+                        self.connect(first);
+                    }
                     Some(2) => self.stage = Stage::Choose,
                     _ => {}
                 }
             }
-            Stage::Connecting { .. } | Stage::Waiting { room: None, .. } => {
+            Stage::Connecting { .. }
+            | Stage::Resuming { .. }
+            | Stage::Waiting { room: None, .. } => {
                 // Le serveur tarde : de quoi repartir.
                 if scene.at_camp() {
                     let r = Rect::new(20.0, 20.0, 128.0, 48.0);
@@ -520,6 +622,13 @@ fn draw_room(
     if scene.at_camp() {
         let status = status(room, alone, mine);
         scene.say(&status, vec2(640.0, 204.0), 20.0, CREAM);
+        // Notre propre coupure passe avant tout le reste.
+        let cut = tr(RECONNECTING.0, RECONNECTING.1);
+        let notice = if net.state() == NetState::Open {
+            notice
+        } else {
+            Some(cut)
+        };
         if let Some(notice) = notice {
             scene.say(notice, vec2(640.0, 254.0), 20.0, PINK);
         }
@@ -566,6 +675,18 @@ fn status(room: &RoomState, alone: bool, mine: bool) -> String {
             "Waiting for other players (2 to 4)",
         )
         .to_string();
+    }
+    // Le match ne part pas sans un joueur coupé, tant que sa place est gardée.
+    if let Some(i) = (0..room.away.len()).find(|&i| room.away[i]) {
+        let name = room.names.get(i).map(|n| crate::i18n::tr_fr(n));
+        return format!(
+            "{} {}",
+            name.unwrap_or_default(),
+            tr(
+                "a perdu la connexion, on garde sa place",
+                "lost connection, their spot is saved",
+            )
+        );
     }
     let n = room.ready.len();
     let ready = room.ready.iter().filter(|&&r| r).count();
