@@ -1081,10 +1081,12 @@ async fn a_lost_player_rejoins_the_match() {
     };
     assert!(before.elapsed() < Duration::from_millis(1500));
     assert!(shots[0].is_some() && shots[1].is_none());
-    assert!(matches!(
-        recv(&mut all[0]).await,
-        ServerMsg::Prepare { turn: 1, .. }
-    ));
+    // La flèche a pu toucher (carte et flèche spéciale au hasard) : le tour
+    // suivant est alors le premier de la manche d'après.
+    let ServerMsg::Prepare { round, turn, .. } = recv(&mut all[0]).await else {
+        panic!("Prepare attendu")
+    };
+    assert!(matches!((round, turn), (0, 1) | (1, 0)));
 
     let mut b = connect(&url).await;
     send(
@@ -1106,7 +1108,7 @@ async fn a_lost_player_rejoins_the_match() {
         }]
     );
     let open = open.expect("tour ouvert");
-    assert_eq!((open.round, open.turn), (0, 1));
+    assert_eq!((open.round, open.turn), (round, turn));
     assert!(open.ms > 1000 && open.ms <= 3000);
     assert!(matches!(
         recv(&mut b).await,
