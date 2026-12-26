@@ -1825,6 +1825,10 @@ impl Duel {
 
     fn detail(&self) -> Option<String> {
         let r = &self.recap;
+        // Déjà mort au début du tour : il ne pouvait pas tirer, rien à dire de sa flèche.
+        if r.hp_before.get(self.me) == Some(&0) {
+            return None;
+        }
         if let Some(kind) = r.won {
             return Some(format!(
                 "{} {}",
@@ -1945,5 +1949,29 @@ mod tests {
         }
         assert!(frames > 10, "le vol n'a pas été montré");
         assert_eq!(duel.shown_scores, vec![1, 0]);
+    }
+
+    /// Trois joueurs, le premier (nous) ne tire pas.
+    fn turn_without_my_shot(my_hp: u8) -> Duel {
+        let view = View {
+            center: Vec2::ZERO,
+            width: 40.0,
+        };
+        let mut duel = Duel::vs_ai(5, Settings::default(), Character::ALL[0], view);
+        duel.cfg.players = 3;
+        duel.game = Match::new(5, &duel.cfg);
+        duel.game.world.archers[0].hp = my_hp;
+        duel.execute_turn(&[None, None, None]);
+        duel
+    }
+
+    #[test]
+    fn dead_player_is_not_told_he_shot_too_late() {
+        assert_eq!(turn_without_my_shot(0).detail(), None);
+    }
+
+    #[test]
+    fn living_player_is_told_he_shot_too_late() {
+        assert!(turn_without_my_shot(1).detail().is_some());
     }
 }
