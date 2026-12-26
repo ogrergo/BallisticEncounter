@@ -166,5 +166,10 @@ const DICT: &[(&str, &str)] = &[
     ("Message illisible", "Unreadable message"),
     ("Message inattendu", "Unexpected message"),
     ("Salon plein", "Room is full"),
+    (
+        "Partie en cours dans ce salon",
+        "A match is under way in this room",
+    ),
+    ("Place perdue", "Your spot is gone"),
     ("Personne n'a rejoint le salon", "Nobody joined the room"),
 ];

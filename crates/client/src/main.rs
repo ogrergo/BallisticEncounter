@@ -94,7 +94,11 @@ impl App {
     fn new(seed: u64) -> Self {
         let ai_rules = Settings::default();
         Self {
-            screen: Screen::Menu,
+            // Page rechargée en pleine partie : on y retourne tout de suite.
+            screen: match Lobby::reopen() {
+                Some(lobby) => Screen::Online(Box::new(lobby)),
+                None => Screen::Menu,
+            },
             scene: Scene::new(),
             camp: setup::camp(&ai_rules, ""),
             preview: Preview::new(&ai_rules, 2, &setup::characters()),
@@ -239,12 +243,13 @@ impl App {
                 characters,
                 rest,
                 code,
+                missed,
             } => {
                 self.preview.vs_ai = false;
                 self.preview.show(&settings, players, &characters);
                 let view = self.preview.view();
                 let duel = Duel::online(
-                    net, seed, you, players, settings, names, characters, rest, code, view,
+                    net, seed, you, players, settings, names, characters, rest, code, missed, view,
                 );
                 self.cut_to(Screen::Duel(Box::new(duel)));
             }

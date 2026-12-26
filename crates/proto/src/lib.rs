@@ -47,14 +47,75 @@ impl From<Shot> for ballistic_core::Shot {
     }
 }
 
+/// Comment on rejoint un salon (voir `ClientMsg::Join`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Claim {
+    /// Code tapé par le joueur : son ancienne place si elle est déconnectée,
+    /// sinon une nouvelle.
+    #[default]
+    New,
+    /// Reconnexion d'une page encore ouverte : son ancienne place, même si le
+    /// serveur n'a pas encore vu la coupure ; si elle est perdue, une nouvelle.
+    Back,
+    /// Page rechargée : son ancienne place ou rien.
+    Reload,
+    /// Page rouverte dans un autre onglet : son ancienne place si elle est
+    /// déconnectée (l'autre onglet joue peut-être encore), ou rien.
+    Reopen,
+}
+
+/// Lien d'un joueur du match avec le serveur.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Link {
+    #[default]
+    Online,
+    /// Connexion perdue : sa place est gardée, il peut revenir.
+    Away,
+    /// Parti pour de bon : son archer reste, mais ne tire plus.
+    Left,
+}
+
+/// Un tour déjà joué, pour rattraper le match après une coupure.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlayedTurn {
+    pub round: u32,
+    pub turn: u32,
+    /// Comme dans `ServerMsg::Turn`.
+    pub shots: Vec<Option<Shot>>,
+    pub hp: Vec<u8>,
+}
+
+/// Le tour ouvert, vu par un joueur qui revient.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct OpenTurn {
+    pub round: u32,
+    pub turn: u32,
+    /// Temps qu'il reste pour tirer (ms).
+    pub ms: u32,
+}
+
 /// Messages du client vers le serveur.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum ClientMsg {
-    /// Créer un salon : le serveur répond `Created`.
+    /// Créer un salon : le serveur répond `Seat`, puis `Room`.
     Create,
-    /// Rejoindre le salon `code`.
-    Join { code: String },
+    /// Rejoindre le salon `code`, ou y reprendre sa place après une coupure.
+    /// Le serveur répond `Seat` puis l'état du salon ou du match, ou `Error`.
+    Join {
+        code: String,
+        /// Jeton de la place qu'on avait dans ce salon, si on en avait une.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token: Option<String>,
+        #[serde(default)]
+        claim: Claim,
+        /// Pseudo : sans jeton, on reprend la place déconnectée qui a le même.
+        #[serde(default)]
+        name: String,
+    },
+    /// Quitter le salon pour de bon : la place est libérée tout de suite (une
+    /// simple coupure la garde un moment).
+    Leave,
     /// Dans le salon, avant le match : choisir son pseudo (nettoyé par
     /// `clean_name` ; vide = « Joueur N »). Envoyé juste après `Create` ou `Join`.
     SetName { name: String },
@@ -98,8 +159,21 @@ pub enum ClientMsg {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum ServerMsg {
-    /// Salon créé : le code à donner à l'adversaire.
-    Created { code: String },
+    /// Une place dans le salon `code`. Le client garde le jeton pour la
+    /// reprendre après une coupure. `resumed` : c'est son ancienne place
+    /// (pseudo et personnage compris), sinon une nouvelle.
+    Seat {
+        code: String,
+        token: String,
+        #[serde(default)]
+        resumed: bool,
+    },
+    /// Signe de vie régulier : sans lui, le client sait que la connexion est
+    /// coupée même si le navigateur ne dit rien (`web/net.js` le garde pour lui).
+    Alive,
+    /// La place est reprise par une autre page : celle-ci ne doit pas se
+    /// reconnecter.
+    Replaced,
     /// État du salon avant le match, envoyé à chaque changement (et à la
     /// fin d'un match : tout le monde repasse au salon).
     Room {
@@ -130,7 +204,20 @@ pub enum ServerMsg {
         /// le même ordre que `ready`.
         #[serde(default)]
         characters: Vec<String>,
+        /// Joueurs déconnectés dont la place est gardée, dans le même ordre.
+        #[serde(default)]
+        away: Vec<bool>,
     },
+    /// À un joueur qui revient en plein match, juste avant le `Start` de ce
+    /// match : les tours déjà joués et le tour ouvert (`None` : les autres
+    /// regardent encore le dernier).
+    Resume {
+        turns: Vec<PlayedTurn>,
+        open: Option<OpenTurn>,
+    },
+    /// Qui est connecté, dans l'ordre des archers. Envoyé pendant le match à
+    /// chaque changement.
+    Links { links: Vec<Link> },
     /// Un match commence. `you` : ton archer, de gauche à droite (0 = le plus à gauche).
     /// `mode` : le mode de jeu ; `players` : le nombre d'archers.
     Start {
@@ -169,8 +256,8 @@ pub enum ServerMsg {
         shots: Vec<Option<Shot>>,
         hp: Vec<u8>,
     },
-    /// Un adversaire s'est déconnecté pendant le match : le match s'arrête
-    /// et un `Room` suit, qui ramène les autres au salon.
+    /// Il ne reste qu'un joueur dans le match : le match s'arrête et un
+    /// `Room` suit, qui le ramène au salon.
     OpponentLeft,
     /// Erreur (code inconnu, salon plein…).
     Error { message: String },
@@ -312,9 +399,20 @@ mod tests {
     fn messages_round_trip_as_tagged_json() {
         let msg = ClientMsg::Join {
             code: "BCDF".into(),
+            token: Some("12ab".into()),
+            claim: Claim::Back,
+            name: "Zoé".into(),
         };
-        assert_eq!(msg.to_json(), r#"{"type":"Join","code":"BCDF"}"#);
+        // `web/net.js` écrit ce message lui-même pour se reconnecter.
+        assert_eq!(
+            msg.to_json(),
+            r#"{"type":"Join","code":"BCDF","token":"12ab","claim":"Back","name":"Zoé"}"#
+        );
         assert_eq!(ClientMsg::from_json(&msg.to_json()), Some(msg));
+        // Et il reconnaît ceux-là.
+        assert_eq!(ServerMsg::Alive.to_json(), r#"{"type":"Alive"}"#);
+        assert_eq!(ServerMsg::Replaced.to_json(), r#"{"type":"Replaced"}"#);
+        assert_eq!(ClientMsg::Leave.to_json(), r#"{"type":"Leave"}"#);
 
         let turn = ServerMsg::Turn {
             shots: vec![

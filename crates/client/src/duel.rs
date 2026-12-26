@@ -16,6 +16,7 @@ use crate::hills;
 use crate::i18n::{tr, tr_fr};
 use crate::insects;
 use crate::isles;
+use crate::lobby::{introduce, Missed, RECONNECTING, REPLACED};
 use crate::mobile;
 use crate::mountain;
 use crate::net::{Net, NetState};
@@ -29,7 +30,7 @@ use ballistic_core::{
     Ai, AnimalKind, Archer, Arrow, ArrowKind, ArrowState, Character, Config, Event, MapKind, Match,
     Phase as MatchPhase, Settings, Shot, Vec2 as V, EXPLOSION_RADIUS, FIRE_RADIUS,
 };
-use ballistic_proto::{timing, ClientMsg, ServerMsg};
+use ballistic_proto::{timing, ClientMsg, Link, OpenTurn, PlayedTurn, ServerMsg};
 use macroquad::prelude::*;
 use std::collections::VecDeque;
 
@@ -46,6 +47,9 @@ const SLIDE_TIME: f32 = 0.35;
 const CATCH_UP_AFTER: f64 = 2.0;
 /// Vitesse de lecture pour rattraper ce retard.
 const CATCH_UP_SPEED: u32 = 8;
+/// Après une coupure : jusqu'à ce nombre de tours manqués, on les montre en
+/// accéléré ; au-delà, on reprend le match directement où il en est.
+const REPLAY_MAX: usize = 2;
 /// En ligne : en dessous de ce temps restant (s), plus le temps de viser.
 const STALE_PREP: f32 = 0.3;
 
@@ -81,9 +85,7 @@ enum Phase {
         age: f32,
     },
     /// En ligne : l'adversaire est parti ou la connexion est perdue.
-    Gone {
-        message: &'static str,
-    },
+    Gone,
 }
 
 /// Ce que la partie demande à l'application.
@@ -123,6 +125,14 @@ struct Online {
     prep_left: f32,
     /// Les adversaires qui ont tiré ce tour-ci.
     opponent_ready: Vec<bool>,
+    /// Qui est connecté, dans l'ordre des archers.
+    links: Vec<Link>,
+    /// Tours ouverts (`Prepare`) et résultats (`Turn`) reçus depuis le début
+    /// du match : ce qui manque après une coupure.
+    opened: usize,
+    played: usize,
+    /// Reçu en revenant, en attendant le `Start` qui dit de quel match.
+    missed: Option<Missed>,
     /// Réglages du match, choisis dans le salon.
     rules: Settings,
     /// Pseudos des archers, de gauche à droite (vide avec un vieux serveur).
@@ -175,6 +185,8 @@ pub struct Duel {
     /// Match fini : on a cliqué pour revenir au salon (en ligne, on attend
     /// que le serveur y soit repassé).
     leaving: bool,
+    /// Pourquoi la partie s'est arrêtée (`Phase::Gone`).
+    gone: String,
 }
 
 /// Résumé d'un tour, affiché pendant la pause qui suit.
@@ -293,7 +305,8 @@ impl Duel {
     }
 
     /// Partie en ligne, après le message `Start` du serveur. `inbox` contient
-    /// les messages déjà reçus après `Start`.
+    /// les messages déjà reçus après `Start` ; `missed`, ce qui s'est déjà
+    /// joué si on rejoint le match en route.
     #[allow(clippy::too_many_arguments)]
     pub fn online(
         net: Net,
@@ -305,21 +318,135 @@ impl Duel {
         characters: Vec<Character>,
         inbox: Vec<ServerMsg>,
         code: Option<String>,
+        missed: Option<Missed>,
         view: View,
     ) -> Self {
         let now = get_time();
         let cfg = rules.config_for(players);
         let opponent = Opponent::Online(Box::new(Online {
             net,
-            inbox: inbox.into_iter().map(|m| (now, m)).collect(),
+            inbox: VecDeque::new(),
             prep_left: 0.0,
             opponent_ready: vec![false; cfg.players],
+            links: vec![Link::Online; cfg.players],
+            opened: 0,
+            played: 0,
+            missed: None,
             rules,
             names,
             code,
         }));
         let me = you.min(cfg.players - 1);
-        Self::new(seed, me, opponent, cfg, characters, view)
+        let mut duel = Self::new(seed, me, opponent, cfg, characters, view);
+        if let Some(missed) = missed {
+            duel.join_midway(missed);
+        }
+        for msg in inbox {
+            duel.on_message(now, msg);
+        }
+        duel
+    }
+
+    /// Rejoint un match en route : rejoue d'un coup, sans les montrer, les
+    /// tours `missed` (la simulation est déterministe), puis attend la suite.
+    fn join_midway(&mut self, missed: Missed) {
+        let count = missed.turns.len();
+        for played in missed.turns {
+            if let MatchPhase::RoundOver { .. } = self.game.phase {
+                self.game.next_round(&self.cfg);
+            }
+            for (slot, shot) in self.game.shots.iter_mut().zip(&played.shots) {
+                *slot = shot.map(Into::into);
+            }
+            self.game.resolve_turn(&self.cfg);
+            for (archer, &hp) in self.game.world.archers.iter_mut().zip(&played.hp) {
+                archer.hp = hp;
+            }
+        }
+        if let MatchPhase::RoundOver { .. } = self.game.phase {
+            self.game.next_round(&self.cfg);
+        }
+        self.shown_scores = self.game.scores.clone();
+        self.flight.reset(self.game.world.clone());
+        self.them = self.nearest_opponent();
+        if count > 0 {
+            self.phase = match self.game.phase {
+                MatchPhase::MatchOver { .. } => Phase::Over,
+                _ => Phase::WaitServer,
+            };
+        }
+        let Some(online) = self.online_mut() else {
+            return;
+        };
+        online.played = count;
+        online.opened = count;
+        if let Some(open) = missed.open {
+            online.opened += 1;
+            online.inbox.push_back((missed.at, prepare(open)));
+        }
+    }
+
+    /// De retour après une coupure, sur le même match : complète ce qu'on a
+    /// déjà reçu avec ce qu'on a manqué, sans interrompre l'affichage.
+    fn catch_up(&mut self, missed: Missed) {
+        let (round, turn) = (self.game.round, self.game.turn);
+        let (phase, shot) = (self.phase, self.game.shots[self.me]);
+        let Some(online) = self.online_mut() else {
+            return;
+        };
+        let count = missed.turns.len();
+        // Les autres en sont plus loin : on montre ces tours en accéléré.
+        let late = missed.at - CATCH_UP_AFTER - 0.1;
+        for (i, played) in missed.turns.into_iter().enumerate().skip(online.played) {
+            if online.opened <= i {
+                let open = OpenTurn {
+                    round: played.round,
+                    turn: played.turn,
+                    ms: 0,
+                };
+                online.inbox.push_back((late, prepare(open)));
+                online.opened = i + 1;
+            }
+            let PlayedTurn { shots, hp, .. } = played;
+            online
+                .inbox
+                .push_back((late, ServerMsg::Turn { shots, hp }));
+            online.played = i + 1;
+        }
+        let Some(open) = missed.open else {
+            return;
+        };
+        if online.opened <= count {
+            online.opened = count + 1;
+            online.inbox.push_back((missed.at, prepare(open)));
+            return;
+        }
+        // Ce tour, on l'avait déjà : son chrono a pu changer.
+        let waiting = online
+            .inbox
+            .iter_mut()
+            .rev()
+            .find(|(_, m)| matches!(m, ServerMsg::Prepare { .. }));
+        if let Some(entry) = waiting {
+            *entry = (missed.at, prepare(open));
+            return;
+        }
+        online.prep_left = open.ms as f32 / 1000.0 - (get_time() - missed.at) as f32;
+        if phase != Phase::WaitTurn {
+            return;
+        }
+        if let Some(shot) = shot {
+            // Tiré pendant la coupure : le serveur ne l'a peut-être pas reçu.
+            online.net.send(&ClientMsg::Shot {
+                shot: shot.into(),
+                round: Some(round),
+                turn: Some(turn),
+            });
+        } else if online.prep_left > STALE_PREP {
+            // Il reste du temps : on peut encore viser.
+            self.aim = Aim::default();
+            self.phase = Phase::Aiming;
+        }
     }
 
     fn new(
@@ -359,6 +486,7 @@ impl Duel {
             room_asked: false,
             characters,
             leaving: false,
+            gone: String::new(),
         };
         duel.them = duel.nearest_opponent();
         duel
@@ -392,7 +520,7 @@ impl Duel {
         // annule seulement la visée.
         let back = is_key_pressed(KeyCode::Escape) || (self.shows_back() && mobile::back_pressed());
         if back && !self.aim.dragging() {
-            if matches!(self.phase, Phase::Gone { .. }) {
+            if matches!(self.phase, Phase::Gone) {
                 return Outcome::BackToMenu;
             }
             self.menu = !self.menu;
@@ -510,7 +638,7 @@ impl Duel {
                     self.leaving = true;
                 }
             }
-            Phase::Gone { .. } => {}
+            Phase::Gone => {}
         }
 
         let goal = match self.phase {
@@ -529,34 +657,114 @@ impl Duel {
             return;
         };
         let now = get_time();
-        let mut gone = None;
-        let left = if online.opponent_ready.len() > 2 {
-            tr("Un joueur est parti", "A player left")
-        } else {
-            tr("Ton adversaire est parti", "Your opponent left")
-        };
+        let lost = online.net.state() == NetState::Lost;
         for (age, msg) in online.net.poll_aged() {
-            match msg {
-                ServerMsg::OpponentLeft => gone = Some(left),
-                ServerMsg::OpponentReady { player } => {
-                    if let Some(r) = online.opponent_ready.get_mut(player) {
-                        *r = true;
-                    }
+            self.on_message(now - age, msg);
+        }
+        if lost {
+            self.stop(
+                tr(
+                    "Connexion au serveur perdue",
+                    "Lost connection to the server",
+                )
+                .into(),
+            );
+        }
+    }
+
+    /// La partie s'arrête ici, pour cette raison (la première donnée compte).
+    fn stop(&mut self, reason: String) {
+        if self.phase != Phase::Gone {
+            self.phase = Phase::Gone;
+            self.gone = reason;
+            self.menu = false;
+        }
+    }
+
+    /// En ligne : range un message du serveur, arrivé à l'heure `at`.
+    fn on_message(&mut self, at: f64, msg: ServerMsg) {
+        let seed = self.game.seed;
+        let room_asked = self.room_asked;
+        let Some(online) = self.online_mut() else {
+            return;
+        };
+        match msg {
+            ServerMsg::OpponentLeft => {
+                let left = if online.links.len() > 2 {
+                    tr("Les autres joueurs sont partis", "The other players left")
+                } else {
+                    tr("Ton adversaire est parti", "Your opponent left")
+                };
+                self.stop(left.into());
+            }
+            ServerMsg::OpponentReady { player } => {
+                if let Some(r) = online.opponent_ready.get_mut(player) {
+                    *r = true;
                 }
-                other => online.inbox.push_back((now - age, other)),
+            }
+            ServerMsg::Links { links } => online.links = links,
+            // De retour après une coupure.
+            ServerMsg::Seat { resumed, .. } => {
+                if !resumed {
+                    introduce(&online.net);
+                }
+                if room_asked {
+                    online.net.send(&ClientMsg::BackToRoom);
+                }
+            }
+            ServerMsg::Resume { turns, open } => online.missed = Some(Missed { at, turns, open }),
+            ServerMsg::Start { seed: s, .. } if online.missed.is_some() => {
+                let Some(missed) = online.missed.take() else {
+                    return;
+                };
+                let behind = missed.turns.len().saturating_sub(online.played);
+                if s == seed && behind <= REPLAY_MAX {
+                    self.catch_up(missed);
+                } else {
+                    // Trop de retard : on reprend du début, comme une page
+                    // rechargée (voir `room_returned`).
+                    let Missed { turns, open, .. } = missed;
+                    online
+                        .inbox
+                        .push_back((at, ServerMsg::Resume { turns, open }));
+                    online.inbox.push_back((at, msg));
+                }
+            }
+            ServerMsg::Replaced => self.stop(tr(REPLACED.0, REPLACED.1).into()),
+            // Seule erreur possible ici : le retour après une coupure est
+            // refusé (salon fermé, absence trop longue, nouvelle version).
+            ServerMsg::Error { message } => {
+                let reason = if message == ballistic_proto::VERSION_MISMATCH {
+                    tr_fr(&message)
+                } else {
+                    tr(
+                        "Connexion perdue trop longtemps, la partie est finie",
+                        "Disconnected for too long, the game is over",
+                    )
+                    .into()
+                };
+                self.stop(reason);
+            }
+            other => {
+                match other {
+                    ServerMsg::Prepare { .. } => online.opened += 1,
+                    ServerMsg::Turn { .. } => online.played += 1,
+                    _ => {}
+                }
+                online.inbox.push_back((at, other));
             }
         }
-        if gone.is_none() && online.net.state() == NetState::Lost {
-            gone = Some(tr(
-                "Connexion au serveur perdue",
-                "Lost connection to the server",
-            ));
-        }
-        if let Some(message) = gone {
-            if !matches!(self.phase, Phase::Gone { .. }) {
-                self.phase = Phase::Gone { message };
-                self.menu = false;
-            }
+    }
+
+    /// Lien de l'archer `i` avec le serveur.
+    fn link(&self, i: usize) -> Link {
+        match &self.opponent {
+            Opponent::Online(o) if i == self.me => match o.net.state() {
+                NetState::Open => Link::Online,
+                _ => Link::Away,
+            },
+            Opponent::Online(o) => o.links.get(i).copied().unwrap_or_default(),
+            Opponent::Ai { .. } => Link::Online,
         }
     }
 
@@ -594,16 +802,17 @@ impl Duel {
 
     /// En ligne : un `Room` du serveur ramène tout le monde au salon, à tout
     /// moment du match (fin de match, menu pause d'un joueur, départ d'un
-    /// joueur). Les messages d'avant (tour en cours) ne servent plus.
+    /// joueur). Les messages d'avant (tour en cours) ne servent plus. Un
+    /// `Resume` aussi : le salon relance aussitôt le match là où il en est.
     fn room_returned(&mut self) -> Option<Outcome> {
         let over = matches!(self.game.phase, MatchPhase::MatchOver { .. });
         // Match fini : le serveur est déjà au salon, mais on garde l'écran de
         // fin jusqu'au clic (les états du salon s'empilent en attendant).
-        if over && !self.leaving && !matches!(self.phase, Phase::Gone { .. }) {
+        if over && !self.leaving && !matches!(self.phase, Phase::Gone) {
             return None;
         }
         let notice = match self.phase {
-            Phase::Gone { message } => Some(message.to_string()),
+            Phase::Gone => Some(self.gone.clone()),
             // Un autre joueur a choisi « Retour au salon » dans son menu.
             _ if !over && !self.room_asked => Some(
                 tr(
@@ -618,7 +827,7 @@ impl Duel {
         let at = online
             .inbox
             .iter()
-            .position(|(_, m)| matches!(m, ServerMsg::Room { .. }))?;
+            .position(|(_, m)| matches!(m, ServerMsg::Room { .. } | ServerMsg::Resume { .. }))?;
         let mut online = self.take_online()?;
         online.inbox.drain(..at);
         Some(Outcome::BackToRoom {
@@ -1055,7 +1264,7 @@ impl Duel {
 
         // Un nom dans la couleur du joueur au-dessus de chaque archer, pour
         // savoir qui est qui même après une téléportation.
-        let labels: Vec<(Vec2, String, Color)> = {
+        let labels: Vec<(Vec2, String, Color, Link)> = {
             let camera = self.view.camera();
             world
                 .archers
@@ -1071,6 +1280,7 @@ impl Duel {
                         vec2(at.x, at.y - 14.0),
                         self.name(i),
                         render::player_color(i),
+                        self.link(i),
                     )
                 })
                 .collect()
@@ -1091,9 +1301,14 @@ impl Duel {
         if self.flight.world.wind_max > 0.0 {
             render::wind_streaks(self.flight.world.wind, self.flight.world.wind_max);
         }
-        for (at, name, color) in labels {
+        for (at, name, color, link) in labels {
             let m = render::measure(&name, 22.0);
             render::text(&name, at.x - m.width / 2.0, at.y, 22.0, color);
+            if link != Link::Online {
+                // Maillon cassé juste à gauche du nom.
+                let icon = vec2(at.x - m.width / 2.0 - 20.0, at.y - 8.0);
+                render::broken_link(icon, 24.0, render::ACCENT);
+            }
         }
         offscreen::draw(
             &self.flight.displayed_arrows(&self.cfg),
@@ -1193,6 +1408,7 @@ impl Duel {
             }
         }
         self.draw_mechanics();
+        self.draw_links();
         if self.phase == Phase::Aiming && !spectating {
             hint(mobile::pick(
                 tr("Pose le doigt et glisse vers l'arriere pour viser, leve-le pour tirer.", "Put your finger down and drag back to aim, lift it to shoot."),
@@ -1299,8 +1515,8 @@ impl Duel {
                 );
                 render::centered_text(line, screen_height() * 0.36 + 56.0, 26.0, render::QUIET);
             }
-            (Phase::Gone { message }, _) => {
-                render::centered_text(message, screen_height() * 0.3, 44.0, render::ACCENT);
+            (Phase::Gone, _) => {
+                render::centered_text(&self.gone, screen_height() * 0.3, 44.0, render::ACCENT);
                 let c = screen_width() / 2.0;
                 if render::button(tr("Menu", "Menu"), vec2(c, screen_height() * 0.42), 220.0) {
                     return Outcome::BackToMenu;
@@ -1450,7 +1666,7 @@ impl Duel {
         !self.menu
             && !matches!(
                 self.phase,
-                Phase::Over | Phase::Victory { .. } | Phase::Gone { .. }
+                Phase::Over | Phase::Victory { .. } | Phase::Gone
             )
     }
 
@@ -1488,6 +1704,34 @@ impl Duel {
                     render::QUIET,
                 );
             }
+        }
+    }
+
+    /// Les joueurs coupés ou partis, sous la carte et le mode ; et notre
+    /// propre coupure, en grand.
+    fn draw_links(&self) {
+        if self.phase == Phase::Gone {
+            return;
+        }
+        let mut y = 150.0;
+        for i in (0..self.players()).filter(|&i| i != self.me) {
+            let what = match self.link(i) {
+                Link::Online => continue,
+                Link::Away => tr("a perdu la connexion", "lost connection"),
+                Link::Left => tr("a quitté la partie", "left the game"),
+            };
+            render::broken_link(vec2(33.0, y - 7.0), 24.0, render::ACCENT);
+            let line = format!("{} {what}", self.name(i));
+            render::text(&line, 54.0, y, 21.0, render::ACCENT);
+            y += 30.0;
+        }
+        if self.link(self.me) == Link::Away {
+            let text = tr(RECONNECTING.0, RECONNECTING.1);
+            let at = screen_height() * 0.84;
+            render::centered_text(text, at, 30.0, render::ACCENT);
+            let half = render::measure(text, 30.0).width / 2.0;
+            let icon = vec2(screen_width() / 2.0 - half - 28.0, at - 10.0);
+            render::broken_link(icon, 34.0, render::ACCENT);
         }
     }
 
@@ -1665,6 +1909,12 @@ impl Duel {
             .to_string(),
         })
     }
+}
+
+/// Le message qui ouvre ce tour.
+fn prepare(open: OpenTurn) -> ServerMsg {
+    let OpenTurn { round, turn, ms } = open;
+    ServerMsg::Prepare { round, turn, ms }
 }
 
 /// Aide en bas de l'écran.
