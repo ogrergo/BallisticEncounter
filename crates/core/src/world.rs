@@ -7,6 +7,7 @@ use crate::geom::{
 };
 use crate::planets::{self, Climate};
 use crate::pond::{SPLASH_KEEP, WATER_DRAG};
+use crate::toys::{Toy, ToyClock, ToyKind};
 use crate::{
     Aabb, Animal, AnimalState, Config, MapKind, Obb, Pond, Rng, Terrain, Tree, Vec2, CUBE_HEIGHT,
     CUBE_WALL,
@@ -40,6 +41,8 @@ const ARROW_MASS: f32 = 1.0;
 /// La flèche trou noir est très lourde : une flèche qui la percute est
 /// renvoyée sans presque la dévier.
 const BLACK_HOLE_MASS: f32 = 6.0;
+/// Dans un choc contre un gros jouet, une flèche ne pèse pas plus que ça.
+const TOY_ARROW_MASS: f32 = 2.0;
 /// Attraction d'un trou noir (m³/s²) : à `r` mètres, une flèche est tirée
 /// vers lui à environ `BLACK_HOLE_PULL / r²` m/s² (≈ 125 m/s² à 2 m, plus
 /// de douze fois la gravité ; ≈ 20 m/s² encore à 5 m).
@@ -604,10 +607,18 @@ pub enum Event {
         at: Vec2,
         top: f32,
     },
-    /// Une stalactite tombe sur un archer : un PV en moins.
+    /// Une stalactite tombe sur un archer, ou un gros jouet le percute : un
+    /// PV en moins.
     Crushed {
         archer: usize,
         at: Vec2,
+    },
+    /// Le jouet `toy` (indice dans `World::toys`) cogne quelque chose à
+    /// `speed` m/s.
+    ToyBump {
+        toy: usize,
+        at: Vec2,
+        speed: f32,
     },
     /// La stalactite `stalactite` (indice dans `World::stalactites`) se brise,
     /// la pointe en `at`.
@@ -723,6 +734,9 @@ pub struct World {
     pub stalactites: Vec<Stalactite>,
     /// Les gros champignons de la grotte.
     pub mushrooms: Vec<Mushroom>,
+    /// Boules et cubes de la carte Cube, et où en est leur mouvement.
+    pub toys: Vec<Toy>,
+    pub toy_clock: ToyClock,
 }
 
 impl World {
@@ -945,6 +959,8 @@ impl World {
             vault: None,
             stalactites: Vec::new(),
             mushrooms: Vec::new(),
+            toys: Vec::new(),
+            toy_clock: ToyClock::default(),
         }
     }
 
@@ -983,6 +999,9 @@ impl World {
             }
             self.place_obstacles(&mut rng, count);
             self.clear_ice();
+        }
+        if cfg.toys && self.map == MapKind::Cube {
+            self.place_toys(map_seed);
         }
         if map_seed != self.seed {
             // Carte choisie : les ballons et le pouvoir des flèches changent
@@ -1208,6 +1227,13 @@ impl World {
                 pos = q + n * 0.01;
             }
         }
+        // Un jouet collé à l'archer : elle part devant, pas dedans.
+        let shoulder = self.archers[owner].shoulder(cfg);
+        for t in &self.toys {
+            if let Some((at, _)) = t.hit(shoulder, pos) {
+                pos = shoulder.lerp(pos, at) - dir * 0.02;
+            }
+        }
         self.arrows.push(Arrow {
             pos,
             vel: dir * cfg.arrow_speed(shot.power),
@@ -1231,14 +1257,15 @@ impl World {
     }
 
     /// Vrai quand plus aucune flèche ne bouge ni n'attend de partir, et
-    /// qu'aucun animal touché ni aucune stalactite ne tombe, ni aucun feuillage
-    /// ou toit ne brûle encore.
+    /// qu'aucun animal touché, aucune stalactite ni aucun gros jouet ne bouge, ni
+    /// aucun feuillage ou toit ne brûle encore.
     pub fn is_idle(&self) -> bool {
         self.volleys.is_empty()
             && self.arrows.iter().all(|a| !a.is_moving())
             && self.animals.iter().all(|a| a.state != AnimalState::Falling)
             && !self.still_burning()
             && !self.stalactites.iter().any(Stalactite::is_moving)
+            && !self.toys_moving()
     }
 
     /// Retire les flèches qui ne bougent plus.
@@ -1264,6 +1291,7 @@ impl World {
             }
         }
         self.settle(cfg);
+        self.rest_toys();
         for (archer, dmg) in self.archers.iter_mut().zip(&mut self.pending_damage) {
             archer.hp = archer.hp.saturating_sub(*dmg);
             *dmg = 0;
@@ -1302,6 +1330,7 @@ impl World {
                         .filter(|o| o.aabb.min.y < self.terrain.height_at(x) + cfg.archer_height + 0.3)
                         .all(|o| x <= o.aabb.min.x - half - 0.1 || x >= o.aabb.max.x + half + 0.1)
                     && !self.pond.is_some_and(|p| p.near(x, half))
+                    && !self.toy_at(x, half + 0.1, cfg.archer_height)
                     && self.archers.iter().enumerate().all(|(j, a)| {
                         j == k || !a.is_alive() || (x - a.pos.x).abs() >= gap
                     })
@@ -1324,7 +1353,7 @@ impl World {
     }
 
     /// Pose l'archer `k` au sol à l'abscisse `x` (dans la map, hors des obstacles).
-    fn move_archer(&mut self, k: usize, x: f32, cfg: &Config) {
+    pub(crate) fn move_archer(&mut self, k: usize, x: f32, cfg: &Config) {
         let x = self.free_spot(k, x, cfg);
         let to = Vec2::new(x, self.terrain.height_at(x));
         let delta = to - self.archers[k].pos;
@@ -1695,6 +1724,11 @@ impl World {
                 if let Some((t, n)) = self.tail_obstacle_hit(tail0, tail1) {
                     consider((t, tail0.lerp(tail1, t), n, false));
                 }
+                for toy in self.toys.iter().filter(|t| !t.contains(tail0)) {
+                    if let Some((t, n)) = toy.hit(tail0, tail1) {
+                        consider((t, tail0.lerp(tail1, t), n, false));
+                    }
+                }
                 if let Some((t, at, n)) = self.shaft_corner_hit(&old, new_pos, angle1, cfg) {
                     consider((t, at, n, false));
                 }
@@ -1720,6 +1754,11 @@ impl World {
                     let at = old.pos.lerp(new_pos, t);
                     self.pop_balloons(i, old.pos, at, cfg, &mut events);
                     self.arrows[i].sliding = false;
+                    if let Hit::Toy(k, n) = hit {
+                        if self.hit_toy(i, k, vel, at, n, cfg, &mut events, &mut kicks) {
+                            continue;
+                        }
+                    }
                     if self.bounce(i, vel, at, hit) {
                         events.push(Event::Bounce { arrow: i, at });
                         continue;
@@ -1836,7 +1875,7 @@ impl World {
                             other,
                             at,
                         },
-                        Hit::Obstacle(..) => Event::HitObstacle { arrow: i, at },
+                        Hit::Obstacle(..) | Hit::Toy(..) => Event::HitObstacle { arrow: i, at },
                     });
                     // Après un choc, la flèche garde son pouvoir.
                     match old.kind {
@@ -1911,6 +1950,7 @@ impl World {
             }
         }
         self.step_stalactites(cfg, &mut events);
+        self.step_toys(cfg, &mut events);
         self.scare_animals(&events);
         self.step_fire(&events);
         events
@@ -2416,6 +2456,70 @@ impl World {
         true
     }
 
+    /// La flèche `i` touche le jouet `k` et le pousse. Elle rebondit sur une
+    /// boule, ou partout si elle est rebondissante. Renvoie faux si elle se
+    /// plante (dans un cube) : c'est à l'appelant de le faire.
+    #[allow(clippy::too_many_arguments)]
+    fn hit_toy(
+        &mut self,
+        i: usize,
+        k: usize,
+        vel: Vec2,
+        at: Vec2,
+        n: Vec2,
+        cfg: &Config,
+        events: &mut Vec<Event>,
+        kicks: &mut Vec<(usize, Vec2)>,
+    ) -> bool {
+        let old = self.arrows[i];
+        let toy = self.toys[k];
+        let bouncy = old.kind == ArrowKind::Bouncy;
+        // Un trou noir pousse un peu plus fort, pas six fois plus.
+        let mass = old.kind.mass().min(TOY_ARROW_MASS);
+        if toy.kind == ToyKind::Block && !bouncy {
+            self.push_toy(k, at, vel * mass);
+            return false;
+        }
+        let at = toy.outside(at, n);
+        let (restitution, max_bounces) = if bouncy {
+            (BOUNCY_RESTITUTION, BOUNCY_MAX_BOUNCES)
+        } else {
+            (RESTITUTION, MAX_BOUNCES)
+        };
+        let drive = toy.velocity_at(at);
+        let out = (vel - drive).reflect(n) * restitution + drive;
+        if old.kind == ArrowKind::Explosive {
+            // Elle éclate au contact, et retombe comme une flèche normale.
+            let arrow = &mut self.arrows[i];
+            arrow.pos = at;
+            arrow.vel = out * WALL_KEEP;
+            arrow.spin = if out.x > 0.0 { -BLAST_SPIN } else { BLAST_SPIN };
+            arrow.state = ArrowState::Falling;
+            arrow.kind = ArrowKind::Normal;
+            arrow.armed = true;
+            events.push(Event::Knock { arrow: i, at });
+            self.explode(i, at, vel, None, cfg, events, kicks);
+        } else if old.bounces < max_bounces && out.length() >= MIN_BOUNCE_SPEED {
+            let arrow = &mut self.arrows[i];
+            arrow.pos = at;
+            arrow.vel = out;
+            arrow.angle = out.angle();
+            arrow.bounces += 1;
+            arrow.armed = true;
+            events.push(Event::Bounce { arrow: i, at });
+        } else if self.knock(i, vel, at, old.angle, at, n, cfg) {
+            events.push(Event::Knock { arrow: i, at });
+        } else {
+            // À bout de course : rien ne tient sur une boule, elle glisse
+            // jusqu'au sol.
+            self.lay_flat(i, at, n, cfg);
+            events.push(Event::HitGround { arrow: i, at });
+        }
+        let after = self.arrows[i].vel;
+        self.push_toy(k, at, (vel - after) * mass);
+        true
+    }
+
     /// Explosion d'une flèche, en deux temps. D'abord le feu : tout archer à
     /// moins de `FIRE_RADIUS` perd un PV (le tireur aussi). Puis le souffle,
     /// plus large : il repousse les archers proches (le tireur aussi : il peut
@@ -2449,6 +2553,7 @@ impl World {
         }
         self.blow_animals(at);
         self.blow_walls(at, events);
+        self.blow_toys(at);
         // Second temps : le souffle.
         for k in 0..self.archers.len() {
             let archer = self.archers[k];
@@ -2598,6 +2703,11 @@ impl World {
         for o in self.obstacles.iter().filter(|o| o.is_solid()) {
             if let Some((t, n)) = segment_aabb_hit(p0, p1, &o.aabb) {
                 consider(t, Hit::Obstacle(n, o.look));
+            }
+        }
+        for (k, toy) in self.toys.iter().enumerate() {
+            if let Some((t, n)) = toy.hit(p0, p1) {
+                consider(t, Hit::Toy(k, n));
             }
         }
         if let Some((t, k)) = self.animal_hit(p0, p1) {
@@ -2773,6 +2883,8 @@ enum Hit {
     Arrow(usize, Vec2),
     /// Un obstacle, avec la normale de la face touchée et son aspect.
     Obstacle(Vec2, ObstacleLook),
+    /// Une boule ou un cube de la carte Cube, avec la normale.
+    Toy(usize, Vec2),
 }
 
 /// Part minimale de `wind_max` dans un vent tiré : jamais de quasi-calme quand

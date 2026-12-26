@@ -90,6 +90,7 @@ fichier à jour.
 | Sapins enneigés sur Montagne | Par défaut dans le jeu | ✅ Implémenté | S | 5 sapins à deux joueurs, un de plus par joueur en plus. Solides et inflammables comme tous les arbres ; touchés, ils perdent leur neige. |
 | Stalactites, champignons et chauves-souris dans la Grotte | Par défaut dans le jeu | ✅ Implémenté | L | Une stalactite touchée tremble, tombe et enlève 1 PV à l'archer dessous. Deux gros champignons renvoient toutes les flèches, sauf l'explosive (case « Obstacles »). 3 chauves-souris dorment à la voûte et s'envolent au passage d'une flèche ; touchées, elles l'arrêtent. |
 | Orbites, atmosphères et moutons sur Planètes | Par défaut dans le jeu | ✅ Implémenté | M | Une flèche qui longe une planète à peu près à la bonne vitesse se cale en orbite au-dessus des têtes, puis redescend après 20 s de vol. L'air ne freine que dans l'atmosphère (2,5 m autour de chaque planète), jamais dans l'espace. 3 moutons font le tour de leur planète ; touchés, ils arrêtent la flèche. |
+| Boules et cubes qui bougent sur Cube | Par défaut dans le jeu | ✅ Implémenté | L | Entre les archers : une pile de cubes et deux boules, ou une grosse boule. Les flèches et les explosions les poussent, le trou noir les attire ; un archer percuté assez fort perd 1 PV et est projeté. Ils gardent leur place d'un tour à l'autre. |
 | Coffre à jouets et souris mécaniques sur Cube | Par défaut dans le jeu | ✅ Implémenté | M | L'intérieur d'un coffre à jouets : murs et plafond en coussins qui s'écrasent aux rebonds (les rebonds ne changent pas), jouets pâles en simple décor. 3 souris mécaniques courent sur le parquet ; touchées, elles arrêtent la flèche. |
 | Monde répété et poissons volants sur Boucle | Par défaut dans le jeu | ✅ Implémenté | M | Les bords qui se rejoignent ont la même couleur, et le monde se répète en pâle autour de la boîte. Cascade sans fin en simple décor. Un banc de 5 poissons volants traverse la carte ; touché, un poisson arrête la flèche. |
 | Mer de nuages, mouettes et baleine sur Îles flottantes | Par défaut dans le jeu | ✅ Implémenté | M | Montgolfières et cerisiers pâles au loin, cerf-volant qui montre le vent, île touchée qui s'enfonce un peu, baleine qui remonte là où une flèche est tombée : simple décor. 3 mouettes planent entre les archers ; touchées, elles arrêtent la flèche. |
@@ -250,7 +251,7 @@ local contre l'IA.
 | --- | --- |
 | Collines | Des collines douces (carte par défaut). |
 | Montagne | Une montagne entre chaque paire d'archers voisins. |
-| Cube | Sol plat, murs et plafond : les flèches y rebondissent. |
+| Cube | Sol plat, murs et plafond où les flèches rebondissent, cubes et boules à pousser sur l'autre. |
 | Planètes | Archers sur des planètes qui attirent les flèches (orbites possibles ; une flèche reste tant qu'elle est en vue, 60 s de vol au plus, animation accélérée après 10 s). |
 | Îles flottantes | Archers sur des îlots en l'air, rien dessous. |
 | Boucle | Îlots dans une boîte sans bord : ce qui sort d'un côté revient de l'autre. |

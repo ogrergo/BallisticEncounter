@@ -6,7 +6,7 @@ use crate::effects::Effects;
 use crate::sound;
 use crate::view::View;
 use ballistic_core::{
-    Animal, AnimalKind, Arrow, ArrowState, Config, Event, Shot, Vec2 as V, World, RABBIT_BODY,
+    Animal, AnimalKind, Arrow, ArrowState, Config, Event, Shot, Toy, Vec2 as V, World, RABBIT_BODY,
 };
 use ballistic_proto::timing;
 use std::f32::consts::PI;
@@ -48,6 +48,8 @@ pub struct Flight {
     resting_for: Vec<f32>,
     /// Animaux au pas précédent, pour interpoler l'affichage.
     prev_animals: Vec<Animal>,
+    /// Boules et cubes au pas précédent, de même.
+    prev_toys: Vec<Toy>,
     /// Depuis combien de temps la simulation est arrêtée (s) : les oiseaux
     /// continuent à voler.
     resting: f32,
@@ -77,6 +79,7 @@ impl Flight {
     pub fn new(world: World) -> Self {
         let prev = world.arrows.clone();
         let prev_animals = world.animals.clone();
+        let prev_toys = world.toys.clone();
         let drift = vec![V::ZERO; world.animals.len()];
         let slide = drift.clone();
         let hidden = (world.animals.iter())
@@ -95,6 +98,7 @@ impl Flight {
             planted: Vec::new(),
             resting_for: Vec::new(),
             prev_animals,
+            prev_toys,
             resting: 0.0,
             drift,
             slide,
@@ -199,6 +203,7 @@ impl Flight {
             self.ticks += 1;
             self.prev.clone_from(&self.world.arrows);
             self.prev_animals.clone_from(&self.world.animals);
+            self.prev_toys.clone_from(&self.world.toys);
             let known = self.world.arrows.len();
             let known_events = events.len();
             events.extend(self.world.step(cfg));
@@ -227,7 +232,9 @@ impl Flight {
             }
             for (i, trail) in &mut self.trails {
                 let a = &self.world.arrows[*i];
-                if a.is_moving() || trail.last() != Some(&a.pos) {
+                // Plantée dans un cube, elle bouge avec lui sans laisser de trace.
+                let landed = self.prev.get(*i).is_none_or(Arrow::is_moving);
+                if a.is_moving() || (landed && trail.last() != Some(&a.pos)) {
                     trail.push(a.pos);
                 }
             }
@@ -235,6 +242,7 @@ impl Flight {
         if self.world.is_idle() {
             self.prev.clone_from(&self.world.arrows);
             self.prev_animals.clone_from(&self.world.animals);
+            self.prev_toys.clone_from(&self.world.toys);
             self.restart_clock();
         }
         events
@@ -280,9 +288,17 @@ impl Flight {
                         Some(p) if p.in_animal.is_some() => self.between(p.pos, cur.pos, alpha),
                         _ => cur.pos + self.effects.sinking.at(&self.world, cur.pos),
                     };
+                    // Dans un cube qui bouge, elle le suit sans à-coups.
+                    let (pos, angle) = match prev {
+                        Some(p) if p.state == ArrowState::Stuck && self.world.toys_moving() => {
+                            let turn = V::from_angle(cur.angle - p.angle).angle();
+                            (p.pos.lerp(cur.pos, alpha), p.angle + turn * alpha)
+                        }
+                        _ => (pos, cur.angle),
+                    };
                     Arrow {
                         pos,
-                        angle: cur.angle + quiver(age),
+                        angle: angle + quiver(age),
                         ..*cur
                     }
                 }
@@ -343,6 +359,18 @@ impl Flight {
             .collect()
     }
 
+    /// Boules et cubes à afficher, interpolés comme les flèches.
+    pub fn displayed_toys(&self) -> Vec<Toy> {
+        let alpha = (self.accumulator * TICK_RATE).clamp(0.0, 1.0);
+        (self.world.toys.iter().zip(&self.prev_toys))
+            .map(|(cur, prev)| Toy {
+                pos: prev.pos.lerp(cur.pos, alpha),
+                angle: prev.angle + (cur.angle - prev.angle) * alpha,
+                ..*cur
+            })
+            .collect()
+    }
+
     /// Entre `a` et `b` ; sur Boucle, par-dessus le bord s'il le faut.
     fn between(&self, a: V, b: V, alpha: f32) -> V {
         let step = b - a;
@@ -367,6 +395,7 @@ impl Flight {
         if same {
             self.smoothly(|f| {
                 f.prev_animals.clone_from(&world.animals);
+                f.prev_toys.clone_from(&world.toys);
                 f.world = world;
                 f.resting = 0.0;
                 f.restart_clock();

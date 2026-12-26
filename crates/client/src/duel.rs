@@ -23,6 +23,7 @@ use crate::offscreen;
 use crate::planets;
 use crate::render;
 use crate::sound::{self, Sound};
+use crate::toybox;
 use crate::victory;
 use crate::view::View;
 use ballistic_core::{
@@ -997,6 +998,7 @@ impl Duel {
         self.flight.effects.snow.draw(world, self.view);
         animals::burrows(world, px);
         insects::draw(world, &self.flight.effects, self.view);
+        toybox::solid(&self.flight.displayed_toys(), px);
         render::extras(world, px);
         self.flight.effects.draw_stones(px);
         if matches!(self.phase, Phase::Intro { .. } | Phase::Balloons { .. }) {

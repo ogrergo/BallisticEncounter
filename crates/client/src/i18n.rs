@@ -75,8 +75,8 @@ const DICT: &[(&str, &str)] = &[
         "A mountain between the archers: lob your shots",
     ),
     (
-        "Murs et plafond : les flèches y rebondissent",
-        "Walls and ceiling: arrows bounce off them",
+        "Murs qui rebondissent, cubes et boules à pousser sur l'autre",
+        "Bouncy walls, blocks and balls to push onto the other",
     ),
     (
         "Chaque planète attire les flèches : mets-les en orbite",
