@@ -63,6 +63,9 @@ const BLACK_HOLE_BALLOON_DRIFT: f32 = 0.25;
 /// [`BLACK_HOLE_SWALLOW`]) perd 1 PV.
 const BLACK_HOLE_EDGE: f32 = 0.3;
 const BLACK_HOLE_BALLOON_MAX_SPEED: f32 = 12.0;
+/// Une flèche perce un ballon dès que sa pointe passe à moins de cette marge
+/// (m) de son bord : un ballon frôlé éclate aussi.
+const BALLOON_MARGIN: f32 = 0.2;
 /// Le puits d'un trou noir planté reste-t-il jusqu'à la fin de la manche ?
 /// Non (choix de Louis) : il attire encore jusqu'à la fin du tour, puis
 /// s'éteint : la flèche reste plantée comme une autre.
@@ -2510,7 +2513,7 @@ impl World {
         let mut j = 0;
         while j < self.balloons.len() {
             let b = self.balloons[j];
-            if segment_circle(p0, p1, b.pos, b.radius).is_none() {
+            if segment_circle(p0, p1, b.pos, b.radius + BALLOON_MARGIN).is_none() {
                 j += 1;
                 continue;
             }

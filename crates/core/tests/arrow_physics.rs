@@ -195,3 +195,23 @@ fn deflected_arrow_pops_balloons() {
         .any(|(_, e)| matches!(e, Event::BalloonPopped { .. })));
     assert!(w.archers[0].special.is_some());
 }
+
+/// Une flèche qui frôle un ballon le perce ; une flèche qui passe nettement à
+/// côté le laisse.
+#[test]
+fn grazing_arrow_pops_balloons() {
+    let cfg = Config::default();
+    let popped = |gap: f32| {
+        let mut w = flat_duel(&cfg);
+        let at = Vec2::new(30.0, 8.0);
+        w.arrows.push(tumbling(at, Vec2::new(40.0, 0.0), 0.0, 0.0));
+        w.balloons.push(Balloon {
+            pos: at + Vec2::new(1.0, 0.7 + gap),
+            radius: 0.7,
+        });
+        w.play_turn(&[None, None], &cfg);
+        w.balloons.is_empty()
+    };
+    assert!(popped(0.1), "frôlé");
+    assert!(!popped(0.4), "à côté");
+}
