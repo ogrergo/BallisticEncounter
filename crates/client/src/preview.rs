@@ -10,6 +10,7 @@ use crate::render;
 use crate::scene::paint::{Paint, TEXT};
 use crate::scene::vignette;
 use crate::style::{self, Pen};
+use crate::toybox;
 use crate::view::View;
 use ballistic_core::{Archer, Character, Config, Settings, World, MAX_PLAYERS};
 use macroquad::prelude::*;
@@ -103,6 +104,7 @@ impl Preview {
         still.snow.draw(&self.world, view);
         animals::burrows(&self.world, px);
         insects::draw(&self.world, &still, view);
+        toybox::solid(&self.world.toys, px);
         render::extras(&self.world, px);
         let shown = animals::resting(&self.world);
         animals::draw(&self.world, &shown, px);

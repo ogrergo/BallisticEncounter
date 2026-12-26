@@ -138,6 +138,7 @@ fn best_shot_around(world: &World, me: usize, victim: usize, cfg: &Config) -> Sh
 /// victime pendant le vol ; 0 si elle la touche.
 fn miss_distance(world: &World, me: usize, victim: usize, shot: Shot, cfg: &Config) -> f32 {
     let mut w = world.clone();
+    w.freeze_toys();
     let i = w.fire(me, shot, cfg);
     let center = w.archers[victim].hitbox(cfg).center();
     let mut closest = f32::INFINITY;

@@ -3,13 +3,14 @@
 //! murs en coussins qui s'écrasent quand une flèche y rebondit.
 //!
 //! Les jouets du fond sont pâles et sans contour : les flèches passent
-//! devant. Tout est cosmétique ; les souris mécaniques sont des animaux de la
-//! simulation (voir `animals`).
+//! devant. Les boules et les cubes cernés, eux, sont solides et bougent : ils
+//! viennent de la simulation (`World::toys`), comme les souris mécaniques
+//! (voir `animals`). Le reste est cosmétique.
 
 use crate::hills::hash;
 use crate::style::{mix, rgb, round_rect, Pen};
 use crate::view::View;
-use ballistic_core::{Event, MapKind, ObstacleLook, World, CUBE_WALL};
+use ballistic_core::{Event, MapKind, ObstacleLook, Toy, ToyKind, World, CUBE_WALL};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
 
@@ -368,59 +369,22 @@ fn drawings((lo, hi): (Vec2, Vec2), pen: Pen) {
     }
 }
 
-/// Cubes, ballons, toupies et diables, au fond de la pièce.
+/// Toupies et diables, au fond de la pièce : ni boule ni cube, pour ne pas les
+/// confondre avec ceux qui arrêtent les flèches.
 fn toys_behind(world: &World, (lo, hi): (Vec2, Vec2), pen: Pen, t: f32) {
     let salt = world.seed as i32 % 1000;
     let wide = hi.x - lo.x;
-    const PLACES: i32 = 6;
+    const PLACES: i32 = 5;
     let first = (hash(salt, 131) * 4.0) as i32;
     for i in 0..PLACES {
         let u = (i as f32 + 0.3 + 0.4 * hash(salt + i, 132)) / PLACES as f32;
         let at = Place::new(vec2(lo.x + wide * u, lo.y), 0.0, 1.6);
-        match (first + i) % 4 {
-            0 => blocks(at, pen),
-            1 => beach_ball(at, hash(salt + i, 133) * TAU, pen),
-            2 => spinning_top(at, pen, t + i as f32),
-            _ => gift(at, pen),
+        if (first + i) % 2 == 0 {
+            spinning_top(at, pen, t + i as f32);
+        } else {
+            gift(at, pen);
         }
     }
-}
-
-fn blocks(at: Place, pen: Pen) {
-    for (n, (x, y)) in [(-1.1, 0.0), (1.1, 0.0), (0.0, 2.1)]
-        .into_iter()
-        .enumerate()
-    {
-        let c = FABRIC[n];
-        pen.fill(&at.rect((x - 1.05, y), (x + 1.05, y + 2.1), 0.2), pale(c));
-        let face = at.rect((x - 0.72, y + 0.33), (x + 0.72, y + 1.77), 0.12);
-        pen.fill(&face, mix(PAPER, WHITE, 0.4));
-        let mid = (x, y + 1.05);
-        match n {
-            0 => pen.fill(&at.star(mid, 0.6), pale(c)),
-            1 => pen.dot(at.p(mid.0, mid.1), 0.42 * at.k, pale(c)),
-            _ => {
-                let peak = [(x - 0.45, y + 0.7), (x + 0.45, y + 0.7), (x, y + 1.5)];
-                pen.fill(&at.all(&peak), pale(c));
-            }
-        }
-    }
-}
-
-fn beach_ball(at: Place, turn: f32, pen: Pen) {
-    const R: f32 = 1.5;
-    let c = at.p(0.0, R);
-    pen.dot(c, R * at.k, mix(PAPER, WHITE, 0.45));
-    for (i, color) in FABRIC.into_iter().enumerate() {
-        let start = turn + i as f32 * TAU / 3.0;
-        let mut slice = vec![c];
-        slice.extend((0..=8).map(|n| {
-            let a = start + n as f32 / 8.0 * TAU / 6.0;
-            c + Vec2::from_angle(a) * R * at.k
-        }));
-        pen.fill(&slice, pale(color));
-    }
-    pen.dot(c, 0.3 * at.k, mix(PAPER, WHITE, 0.6));
 }
 
 fn spinning_top(at: Place, pen: Pen, t: f32) {
@@ -459,6 +423,50 @@ fn gift(at: Place, pen: Pen) {
     pen.fill(&at.rect((-1.0, 0.0), (1.0, 1.9), 0.15), pale(FABRIC[2]));
     pen.fill(&at.rect((-1.1, 1.75), (1.1, 2.05), 0.1), pale(FABRIC[1]));
     pen.fill(&at.star((0.0, 0.95), 0.6), mix(PAPER, WHITE, 0.6));
+}
+
+/// Les boules et les cubes qui bougent, tels que les touchent les flèches.
+pub fn solid(toys: &[Toy], px: f32) {
+    let pen = Pen::world(px).ink(LINE);
+    for (i, toy) in toys.iter().enumerate() {
+        let at = Place::new(vec2(toy.pos.x, toy.pos.y), toy.angle, toy.half);
+        match toy.kind {
+            ToyKind::Ball => ball(at, pen),
+            ToyKind::Block => block(at, i, pen),
+        }
+    }
+}
+
+/// Un ballon de plage : six quartiers, un sur deux coloré.
+fn ball(at: Place, pen: Pen) {
+    pen.blob(&[(at.at, at.k)], CREAM, 0.0);
+    for (i, color) in FABRIC.into_iter().enumerate() {
+        let start = i as f32 * TAU / 3.0;
+        let mut slice = vec![at.at];
+        slice.extend((0..=12).map(|n| {
+            let a = start + n as f32 / 12.0 * TAU / 6.0;
+            at.p(a.cos(), a.sin())
+        }));
+        pen.fill(&slice, color);
+    }
+    pen.thin(0.7).blob(&[(at.at, 0.2 * at.k)], CREAM, 0.0);
+    // Le reflet ne tourne pas avec elle.
+    pen.dot(at.at + vec2(-0.45, 0.5) * at.k, 0.12 * at.k, WHITE);
+}
+
+/// Un cube en bois, avec son dessin sur la face.
+fn block(at: Place, i: usize, pen: Pen) {
+    let color = FABRIC[i % 3];
+    pen.shape(&at.rect((-1.0, -1.0), (1.0, 1.0), 0.14), color, 0.12);
+    pen.fill(&at.rect((-0.7, -0.7), (0.7, 0.7), 0.12), CREAM);
+    match i % 3 {
+        0 => pen.fill(&at.star((0.0, 0.0), 0.6), color),
+        1 => pen.dot(at.at, 0.4 * at.k, color),
+        _ => {
+            let peak = [(-0.45, -0.35), (0.45, -0.35), (0.0, 0.45)];
+            pen.fill(&at.all(&peak), color);
+        }
+    }
 }
 
 /// Un mobile pendu au plafond, qui se balance de l'angle `swing`.

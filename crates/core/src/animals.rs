@@ -507,6 +507,7 @@ impl World {
                 let far = |p: Vec2, gap: f32| (p.x - x).abs() > gap;
                 if self.animals.iter().all(|a| far(a.pos, MOUSE_GAP))
                     && (self.archers.iter()).all(|a| far(a.pos, MOUSE_ARCHER_GAP))
+                    && !self.toy_at(x, MOUSE_WALL_GAP, 1.0)
                 {
                     let at = Vec2::new(x, self.terrain.height_at(x) + MOUSE_BODY);
                     let mut mouse = Animal::new(AnimalKind::Mouse, at);
@@ -675,7 +676,13 @@ impl World {
             let next = a.pos.x + side * MOUSE_WALL_GAP;
             let wall = a.kind == AnimalKind::Mouse && (next < 0.0 || next > cfg.map_width);
             let others = self.animals.iter().enumerate();
-            archer || wall || others.into_iter().any(|(j, b)| j != k && ahead(b.pos))
+            let toy = (self.toys.iter()).any(|t| {
+                let room = t.reach() + MOUSE_WALL_GAP;
+                (t.pos.x - a.pos.x) * side > 0.0
+                    && (t.pos.x - a.pos.x).abs() < room
+                    && t.pos.y - t.reach() < a.pos.y + MOUSE_BODY
+            });
+            archer || wall || toy || others.into_iter().any(|(j, b)| j != k && ahead(b.pos))
         };
         if speed > 0.0 && blocked(a.facing) {
             if blocked(-a.facing) {

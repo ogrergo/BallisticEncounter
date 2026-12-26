@@ -25,6 +25,7 @@ mod pond;
 mod rng;
 mod rules;
 mod terrain;
+mod toys;
 mod trees;
 mod world;
 
@@ -45,6 +46,7 @@ pub use pond::Pond;
 pub use rng::Rng;
 pub use rules::{Mechanic, Rules};
 pub use terrain::Terrain;
+pub use toys::{Toy, ToyClock, ToyKind, CRUSH_SPEED};
 pub use trees::{Branch, Tier, Tree, TreeKind};
 pub use world::{
     crescendo_spread, min_archer_gap, Archer, Arrow, ArrowKind, ArrowState, Balloon, BowPose,

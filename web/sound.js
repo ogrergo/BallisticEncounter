@@ -108,6 +108,12 @@
             N(c, o, t, 0.05, "highpass", 2500, 3500, 0.7, 0.5, 0.001);
             O(c, o, t + 0.11, 0.06, "sine", 2500, 2450, 0.1, 0.001);
         }],
+        // Un gros jouet en bois ou en caoutchouc qui cogne : sourd et rond.
+        cogne: [2, 2, 0.35, function (c, o, t) {
+            O(c, o, t, 0.3, "sine", 120, 46, 0.9);
+            O(c, o, t, 0.08, "triangle", 260, 130, 0.35);
+            N(c, o, t, 0.09, "lowpass", 700, 200, 0.7, 0.6);
+        }],
         muret: [3, 1, 1.4, function (c, o, t) {
             N(c, o, t, 0.5, "lowpass", 900, 180, 0.8, 0.8);
             for (var i = 0; i < 15; i++) {
